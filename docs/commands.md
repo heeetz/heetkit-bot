@@ -298,7 +298,7 @@ with empty rules. Filters control the bot's behavior in chat.
 4. Select **Save filters**. If a rule fails validation, correct the line shown.
 
 Rules also match common evasions: Latin/Cyrillic look-alike letters, styled or
-full-width letters, invisible characters and spaced-out letters such as `w.o.r.d`.
+full-width letters, invisible characters and three or more spaced-out letters such as `w.o.r.d`.
 Case-sensitive regex rules match only the original text. Rare false positives are
 possible where a word in one alphabet looks like a blocked word in another.
 
