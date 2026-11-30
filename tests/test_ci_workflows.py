@@ -30,7 +30,7 @@ def workflow(name):
 
 @pytest.mark.parametrize("paths,expected", [
     (["README.md", "docs/development.md"], (False, False, True)),
-    (["AGENTS.md", "CLAUDE.md"], (False, False, True)),
+    (["AGENTS.md", "CLAUDE.md", "DESIGN.md"], (False, False, True)),
     (["app/commands/fun.py"], (True, False, True)),
     (["tests/behavior.py"], (True, False, False)),
     (["frontend/src/pages/FiltersPage.tsx"], (False, True, True)),

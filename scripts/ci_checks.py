@@ -122,7 +122,7 @@ def select_checks(paths: list[str], *, root: Path = ROOT, missing_base: bool = F
         elif path.startswith(("docs/releases/", ".github/ISSUE_TEMPLATE/")):
             plan.reasons["inputs"].add("machine-consumed release or issue metadata")
             plan.orchestration = True
-        elif (path in {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "CLAUDE.md",
+        elif (path in {"README.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "CLAUDE.md", "DESIGN.md",
                       ".github/pull_request_template.md"}
               or path.startswith("docs/") and (path.endswith(".md") or path.startswith("docs/assets/"))):
             plan.reasons["inputs"].add("lightweight documentation and metadata checks")

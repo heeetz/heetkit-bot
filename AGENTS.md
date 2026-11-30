@@ -72,6 +72,7 @@ management API). Details: [docs/development.md](docs/development.md#development-
 
 Stack: React + TypeScript (Vite), tokens in `frontend/src/styles.css`, strings in
 `frontend/src/i18n/` (en, uk, ru; terms in the private glossary).
+Full rules, layouts, component states and the current audit: [DESIGN.md](DESIGN.md).
 
 - **Tokens only.** Colors `--page --panel --hover --separator --input-border --text
   --muted --primary --success --error`; spacing `--space-1..6` (4-24 px). No new hex
