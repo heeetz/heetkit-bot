@@ -3,8 +3,7 @@
 This guide is the rule for every visible change in the management panel. Desktop
 (pywebview) and Server (browser) render the same React app from `frontend/`, so one
 rule covers both hosts. [AGENTS.md](AGENTS.md#4-ui-design-system) keeps the short
-version; this file has the detail. Section 12 lists where the current code differs
-from this guide and how to fix it.
+version; this file has the detail.
 
 Read sections 1-2 before any UI work, then the sections for the parts you touch.
 
@@ -38,9 +37,8 @@ Read sections 1-2 before any UI work, then the sections for the parts you touch.
 ## 3. Foundations (tokens)
 
 All tokens live in `:root` in [`frontend/src/styles.css`](frontend/src/styles.css).
-Dark theme only (`color-scheme: dark`). Rows marked **add** are not in the code yet
-(see audit A9-A12); use the listed value through the token once it exists, and add
-the token in the same change that first needs it.
+Dark theme only (`color-scheme: dark`). Components use `var(--token)` only; a value
+that has no token gets one here first.
 
 ### 3.1 Color
 
@@ -56,12 +54,12 @@ the token in the same change that first needs it.
 | `--primary` | `#7C3AED` | Primary buttons, active nav item, checked switch, focused input border |
 | `--success` | `#34D399` | Saved, online, allowed |
 | `--error` | `#F87171` | Errors, invalid fields, destructive text |
-| `--warning` **add** | `#F0C66B` | Unavailable, runtime-only, needs attention (today hard-coded 12 times) |
-| `--primary-soft` **add** | `#302656` | Subtle selected or "unsaved" badge fill |
-| `--link` **add** | `#C4B5FD` | Text links and link-style buttons |
-| `--success-surface` / `--success-border` **add** | `#122C22` / `#286849` | Success notice and toast |
-| `--error-surface` / `--error-border` **add** | `#321721` / `#7E3445` | Error notice and toast |
-| `--warning-surface` / `--warning-border` **add** | `#292214` / `#765D30` | Warning notice (privacy, unavailable) |
+| `--warning` | `#F0C66B` | Unavailable, runtime-only, needs attention |
+| `--primary-soft` | `#302656` | Subtle selected or "unsaved" badge fill |
+| `--link` | `#C4B5FD` | Text links and link-style buttons |
+| `--success-surface` / `--success-border` | `#122C22` / `#286849` | Success notice and toast |
+| `--error-surface` / `--error-border` | `#321721` / `#7E3445` | Error notice and toast |
+| `--warning-surface` / `--warning-border` | `#292214` / `#765D30` | Warning notice (privacy, unavailable) |
 
 Rules:
 
@@ -94,11 +92,11 @@ Measured contrast (WCAG 2.2):
 | `--space-2` | 8 px | Label to control; gap between buttons; small grid gaps |
 | `--space-3` | 12 px | Gap between fields; row padding in lists and tables |
 | `--space-4` | 16 px | Card padding; gap between cards; gap between groups in a card |
-| `--space-5` **add** | 20 px | Dialog side padding; heading to content in a card |
+| `--space-5` | 20 px | Dialog side padding; heading to content in a card |
 | `--space-6` | 24 px | Page padding; page title to first card |
 
-- Use only these steps. 7, 9, 10, 13, 14, 18, 22 and 26 px exist in the code today
-  (audit A12); round to the nearest step when you touch them.
+- Use only these steps, through the tokens. Hairlines (1-2 px) and fixed sizes of
+  controls are not spacing.
 - Do not use `rem`: the root font size is 14 px, so `1rem` is 14 px and does not map
   to the scale.
 - Vertical rhythm inside a card: title block, `--space-5`, content groups separated
@@ -106,41 +104,42 @@ Measured contrast (WCAG 2.2):
 
 ### 3.3 Radius
 
-| Token **add** | Value | Use |
+| Token | Value | Use |
 | --- | --- | --- |
-| `--radius-sm` | 6 px | Inline tags (command type label, log event kind) |
-| `--radius-md` | 8 px | Buttons, inputs, selects, menus, tooltips, small tables |
-| `--radius-lg` | 10 px | Tiles, rows and notices inside a card |
-| `--radius-xl` | 14 px | Cards and dialogs |
-| `--radius-pill` | 999 px | Pills, switch track, status dots (`50%`) |
+| `--radius-sm` | 4 px | Inline tags (command type label, log event kind), menu options |
+| `--radius-md` | 8 px | Buttons, inputs, selects, menus, tooltips; tiles, rows, notices and tables inside a card |
+| `--radius-lg` | 12 px | Cards, dialogs, the logo |
+| `--radius-pill` | 999 px | Pills, switch track; circles use `50%` |
 
-Nested radius goes down one step per level: card `xl` > tile `lg` > control `md`.
+The grid is 8/12: anything inside a card uses `--radius-md`, the card itself
+`--radius-lg`. No other radius values.
 
 ### 3.4 Typography
 
-Font: `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-sans-serif`, base 14 px / 1.5. Inter is not bundled, so Windows usually renders
-Segoe UI (audit A21). Monospace (`--font-mono` **add**): `"Cascadia Code",
-"SFMono-Regular", Consolas, monospace`.
+Font (`--font-sans`): Inter Variable, bundled with the app from
+`@fontsource-variable/inter` (SIL OFL 1.1), so Desktop and Server render the same
+letters; system fonts are only the fallback. No fonts load from the network. Base
+14 px / 1.5. Monospace (`--font-mono`): `"Cascadia Code", "SFMono-Regular", Consolas,
+monospace`.
 
-| Role | Size / weight | Element |
+| Role | Size token / weight | Element |
 | --- | --- | --- |
-| Page title | 28 / 700 | `h1` in `.page-header`, one per page |
-| Card title | 20 / 700 | `h2` (default), accordion title |
-| Group or dialog title | 18 / 700 | `h3`, dialog `h2`, dense dashboard tile titles |
-| Compact title | 16 / 700 | Small single-row cards (memory limits, interface settings) |
-| Body | 14 / 400 | Text, controls, table cells |
-| Field label | 13 / 700, `--muted` | `.form-field` label, `.dashboard-label` |
-| Secondary | 13 / 400, `--muted` | Hints, `.section-copy`, `.setting-effect`, captions |
-| Micro | 12 / 700 | Table headers in dense tables, chips, language switcher |
-| Metric | 24 / 700, tabular numbers | One key number per tile |
+| Page title | `--font-display` 28 / 700 | `h1` in `.page-header`, one per page |
+| Card title | `--font-2xl` 20 / 700 | `h2` (default), accordion title |
+| Group or dialog title | `--font-xl` 18 / 700 | `h3`, dialog `h2`, dense dashboard tile titles |
+| Compact title | `--font-lg` 16 / 700 | Small single-row cards (memory limits, interface settings) |
+| Body | `--font-md` 14 / 400 | Text, controls, table cells |
+| Field label | `--font-sm` 13 / 700, `--muted` | `.form-field` label, `.dashboard-label` |
+| Secondary | `--font-sm` 13 / 400, `--muted` | Hints, `.section-copy`, `.setting-effect`, captions |
+| Micro | `--font-xs` 12 / 700 | Table headers in dense tables, chips, language switcher |
+| Metric | `--font-metric` 24 / 700, tabular numbers | One key number per tile |
 
 - Weights: 400, 600 and 700 only.
 - No text below 12 px. No uppercase strings and no `text-transform: uppercase`.
 - Numbers that update or line up use `font-variant-numeric: tabular-nums`.
 - Monospace only for code-like content: filter rules, raw logs, command syntax,
   prompts and instructions sent to a model. Ordinary messages (announcements,
-  Playground questions, notes) use the body font (audit A20).
+  Playground questions, notes) use the body font.
 - Long text wraps with `overflow-wrap: anywhere`; single-line values (select value,
   status grid values, log fields) truncate with an ellipsis and keep the full value
   available (title, details or tooltip).
@@ -148,9 +147,8 @@ Segoe UI (audit A21). Monospace (`--font-mono` **add**): `"Cascadia Code",
 ### 3.5 Elevation, overlays and motion
 
 - Surfaces are flat: cards use a 1 px `--separator` border and no shadow.
-- Only overlays float: dialogs and toasts use one shadow, `0 22px 70px rgba(0,0,0,.6)`
-  (**add** `--shadow-overlay`); the dialog backdrop is `rgba(5, 8, 14, .74)` (**add**
-  `--backdrop`).
+- Only overlays float: dialogs and toasts use one shadow, `--shadow-overlay`; the dialog backdrop is
+  `--backdrop`.
 - Layers: page content < sidebar on phones (20) < select menu and toast (1000) <
   help tooltip (1100). Native `<dialog>` sits in the top layer.
 - Motion: 140-160 ms `ease` for carets, switches and disclosure chevrons only.
@@ -187,7 +185,7 @@ Segoe UI (audit A21). Monospace (`--font-mono` **add**): `"Cascadia Code",
 - One `h1` with the section name, then cards in reading order. A page action that
   concerns the whole page (Dashboard "Update available") sits right of the `h1`.
 - Page-level controls that filter everything below (Analytics window) form a
-  toolbar card at the top, not loose controls on the page background (audit A16).
+  toolbar card at the top, not loose controls on the page background.
 - Notes that explain a card belong inside that card, not between cards.
 - Order cards by frequency: daily controls, then configuration, then Advanced and
   destructive tools last.
@@ -195,7 +193,7 @@ Segoe UI (audit A21). Monospace (`--font-mono` **add**): `"Cascadia Code",
 ### 4.3 Card anatomy
 
 ```
-┌ card (padding 16, radius 14, --panel, 1px --separator) ──────────────┐
+┌ card (padding 16, radius 12, --panel, 1px --separator) ──────────────┐
 │ Title  [?]  [badge]                              [primary action]    │  .section-heading
 │ One-line description in --muted (max 72ch)                          │  .section-copy
 │                                                                      │  20
@@ -218,7 +216,7 @@ Segoe UI (audit A21). Monospace (`--font-mono` **add**): `"Cascadia Code",
   - `card table-card` / `logs-card`: zero padding, the table or console runs edge
     to edge, heading padded inside.
   - Tiles inside a card (`.setup-item`, `.twitch-status-grid > div`,
-    `.language-policy-status > div`): `--radius-lg`, padding 12-16, `--separator`
+    `.language-policy-status > div`): `--radius-md`, padding 12-16, `--separator`
     border, same `--panel` fill.
 - **Two-column cards** (Dashboard session, Filters intro, AI behavior, memory limits,
   interface settings) split with a 1 px `--separator` line between columns; below
@@ -268,7 +266,7 @@ Use only these thresholds:
 | `@container command-list` 800 / 640 | card | Commands table stacks row buttons, then turns rows into cards |
 
 - Write range syntax: `(width < 620px)`. A rule lives in one query, not in both a
-  media and a container query (audit A22).
+  media and a container query.
 - A new threshold needs a reason in a comment and a line in this table.
 
 ### 5.3 Patterns that change with width
@@ -283,7 +281,7 @@ Use only these thresholds:
   section list becomes a wrapped tab row above the panel.
 - **Toasts**: top right, 420 px wide; on phones full width minus 28 px.
 - **Horizontal scroll** is allowed only inside a table wrapper or the phone nav, and
-  then must show that more content exists (a fade or a cut item) (audit A8, A25).
+  then must show that more content exists (a fade or a cut item).
 
 ## 6. Components
 
@@ -299,8 +297,8 @@ Use these from `frontend/src/components/` and the shared classes in `styles.css`
 | `ghost destructive` | Ghost with `--error` text | Row-level Delete/Remove |
 | `danger` | `--error` fill, `--page` text | Only the confirm button of a destructive `Confirmation` |
 
-- Height 40 px minimum (`min-height: 40px`), radius `--radius-md`, padding 9 × 12
-  (primary 10 × 16 today; audit A13 aligns them).
+- Height 40 px minimum (`min-height: 40px`), radius `--radius-md`, padding 8 × 12,
+  the same for every variant.
 - At most one `primary` per card, dialog footer or row of actions.
 - Disabled: native `disabled`, opacity .52, `cursor: not-allowed`. Explain why
   nearby when the reason is not obvious ("Save Twitch setup first").
@@ -318,7 +316,7 @@ Markup: `label.form-field` > label text > control > hint/error.
 - Label above the control, 13 px / 700 / `--muted`, gap 8 px.
 - Controls: height 40 px, padding 10 × 12, `--page` fill, 1 px `--input-border`,
   radius `--radius-md`; focus = `--primary` border plus the 2 px `--text` focus ring.
-  One definition for all inputs and selects (audit A14).
+  One definition for all inputs and selects.
 - Hint below (`.custom-field-hint`, 13 px muted). Do not write hints that repeat the
   label.
 - Error: invalid control gets `aria-invalid="true"` and an `--error` border; the
@@ -354,7 +352,7 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
   default; navigation to its subsection opens it.
 - **Native `<details>`**: small optional blocks inside a card (variable table, event
   details, collection details). Use the `.disclosure` look scoped by class, not a
-  global `details > summary` rule (audit A6).
+  global `details > summary` rule.
 - **Advanced**: one disclosure at the end of the page or card, labelled
   "Advanced: <what>".
 
@@ -368,7 +366,7 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
 - **`Confirmation`** for every confirm: title states the action ("Remove OpenAI
   key?"), one sentence of consequence, buttons Cancel (secondary, focused first) and
   a confirm button labelled with the action ("Remove key"), `danger` when it destroys
-  data. Never `window.confirm` (audit A3, A4).
+  data (`confirmLabel` prop). Never `window.confirm`.
 - No dialog opens another dialog except `Confirmation`.
 - Inline editors (`.custom-command-editor`, `.restriction-editor`) are a bordered
   `--primary` frame inside the card; prefer `EditorDialog` for new editors.
@@ -377,20 +375,21 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
 
 | Situation | Pattern |
 | --- | --- |
-| Action succeeded | `FeedbackToast` success, auto-dismiss 10 s, or a short status line next to the button ("Saved") |
-| Action failed | `FeedbackToast` error (stays until dismissed) or `.inline-error` next to the control that failed |
+| Action succeeded | `FeedbackToast` success or a short status line next to the button ("Saved") |
+| Action failed | `FeedbackToast` error, or `.inline-error` next to the control that failed when the user must fix something there |
 | Field invalid | Field error (6.2); disable Save only when the reason is shown |
-| Persistent condition (unavailable, privacy, data loss) | Notice box: tone surface + border + text, `--radius-lg`, inside the card it concerns |
+| Persistent condition (unavailable, privacy, data loss) | Notice box: tone surface + border + text, `--radius-md`, inside the card it concerns |
 | Long operation | Busy label on the button; `aria-busy` on the dialog or region |
 
 - Errors come as codes from the backend and are translated in
   `frontend/src/i18n/backendErrors.ts`; never show raw English from the backend.
 - Toasts: `role="status"` (polite) for success, `role="alert"` for errors. One toast
-  at a time per page.
+  at a time, same place on every page. Both kinds close themselves after 10 s so
+  they do not clutter the screen, and `×` closes them earlier.
 
 ### 6.7 Badges, pills and status
 
-One badge component with tones (audit A15):
+One badge component with tones:
 
 | Tone | Text / fill | Examples |
 | --- | --- | --- |
@@ -407,7 +406,7 @@ One badge component with tones (audit A15):
 
 ### 6.8 Tables and lists
 
-- Frame: 1 px `--separator`, `--radius-lg`, `overflow: hidden`; header row on
+- Frame: 1 px `--separator`, `--radius-md`, `overflow: hidden`; header row on
   `--hover`, 12-13 px muted; rows separated by 1 px `--separator`; cell padding
   9-12 × 12; hover and `:focus-within` highlight with `--hover`.
 - `table-layout: fixed` with explicit widths for state and action columns; text
@@ -422,14 +421,13 @@ One badge component with tones (audit A15):
 ### 6.9 Empty, loading and unavailable states
 
 - **Empty list**: one `.empty-state-inline` block in place of the list (dashed
-  `--separator` border, `--radius-lg`, padding 16): a bold line naming what is
+  `--separator` border, `--radius-md`, padding 16): a bold line naming what is
   missing and one muted line with the next step, plus the create button if the card
   has none.
 - **Loading**: the same block with the loading text from the catalog; keep the card
   height stable.
 - **Unavailable data** (no channel, no coverage): say why once in the card and what
-  to do; do not fill a table or metric tiles with "Unavailable" in every cell
-  (audit A18).
+  to do; do not fill a table or metric tiles with "Unavailable" in every cell.
 - A zero that was measured is shown as `0`; missing data is shown as "No data", never
   as `0`.
 
@@ -452,7 +450,7 @@ keyboard inspection.
   `Select`). Disclosure carets drawn with borders in CSS should move to the same SVG.
 - **Glyphs**: `×` for close and dismiss, `?` for help, `✓` for the selected option.
   Each glyph button has an `aria-label`. No emoji in the UI.
-- **Logo**: `icon.png`, 38 px with radius 11 in the brand button; the login card uses
+- **Logo**: `icon.png`, 38 px with `--radius-lg` in the brand button; the login card uses
   the same mark.
 - Decorative images get `alt=""`.
 
@@ -501,9 +499,10 @@ Target: WCAG 2.2 AA on both hosts.
   on the active nav item and `location` on subsections, `aria-invalid` on invalid
   fields, `aria-busy` on busy regions, `aria-live` for status and errors.
 - **Hidden text**: one global `.visually-hidden` utility for screen-reader-only
-  text (audit A1).
+  text.
 - **Motion**: honour `prefers-reduced-motion`.
-- **Time limits**: error messages do not disappear on their own (audit A5).
+- **Time limits**: toasts close after 10 s; anything the user must fix stays inline
+  next to its control, so nothing needed is lost when a toast closes.
 - **Language**: `<html lang>` follows the UI language (set by `applyLanguage`).
 
 ## 10. Hosts
@@ -514,7 +513,7 @@ Target: WCAG 2.2 AA on both hosts.
 | Top | Sidebar only | Session bar above the shell (sign out) |
 | Host-only UI | Desktop settings, profile location, updates | Sign-in screen, session bar |
 | Language | Saved in `config.json`, tray follows | Saved in this browser's local storage |
-| Font | Usually Segoe UI on Windows | Inter if installed, else system font |
+| Font | Bundled Inter | Bundled Inter |
 
 Shared UI is previewed on both hosts. Host-only differences are hidden by
 capability, not by separate components.
@@ -535,51 +534,7 @@ capability, not by separate components.
 - [ ] Keyboard path, focus ring, labels and `aria-expanded` checked.
 - [ ] Both hosts previewed for shared UI.
 
-## 12. Audit 2026-11-30
-
-Method: read every stylesheet (`styles.css` and five feature sheets, about 1,600
-lines) and the shared components; ran the Server panel with a synthetic profile and
-captured each page in English and Russian at 1180 and 390 px. Desktop was not run in
-this audit. Nothing was changed in code; each finding lists a proposed fix.
-
-Priority: **P1** affects accessibility, language or correctness; **P2** visible
-inconsistency; **P3** maintenance.
-
-| Id | Pri | Finding | Evidence | Proposed fix |
-| --- | --- | --- | --- | --- |
-| A1 | P1 | `.sr-only` has no global rule. It is defined four times, each scoped (commands table, announcements table, command dialog), plus a separate `.visually-hidden`. The opt-out table uses `sr-only` for its actions header outside those scopes, so the header text renders visibly (by code reading; needs opted-out users to reproduce). | `styles.css:287`, `:1063`; `announcement-editor.css:24`; `commands-refresh.css:1`; `OptOutManagement.tsx:110` | Keep one global `.visually-hidden`, replace every `sr-only`, delete the scoped copies. |
-| A2 | P1 | English text in CSS: the phone layout of the opt-out table prefixes a cell with `content: 'Opt-out (local): '`, untranslated and naming a column that shows a date. | `styles.css:1010` | Use `data-label` from the catalog, as the announcements table does (`announcement-editor.css:43`). |
-| A3 | P1 | Ten confirmations use native `window.confirm`: unthemed, buttons in the OS/browser language, no action-named confirm button, different look per host. | `AISetupPanel.tsx:165`; `AIPage.tsx:297, 397, 433`; `SettingsPage.tsx:164, 182, 199, 211, 220, 320` | Replace with `Confirmation`. |
-| A4 | P1 | `Confirmation` always labels the confirm button "Confirm". | `Confirmation.tsx` | Add a required `confirmLabel` prop with action wording. |
-| A5 | P1 | Error toasts dismiss themselves after 10 s like success toasts; a user who looks away loses the error. | `FeedbackToast.tsx:24` | Auto-dismiss success only; errors stay until dismissed. |
-| A6 | P1 | A global `details > summary` rule adds 16/48 px padding and a chevron to every `<details>`. Log "Event details" and Analytics "Daily values and coverage" are indented away from their content, and "Advanced: reset all built-ins" renders as a nested box with a stray divider inside its card. | `styles.css:930-934`; Commands, Logs, Analytics screenshots | Scope the look to a `.disclosure` class; render "Advanced" as an `Accordion` card. |
-| A7 | P1 | Small targets: memory-limits help button 22 px (below the 24 px minimum); language switcher 32 px; subnav rows about 30 px, also on phones. | `ai-setup.css:150`; `styles.css:57, 1039` | 24 px minimum for icon buttons; 40 px rows for nav on phones. |
-| A8 | P2 | Phone nav scrolls sideways with no cue; the subsection row cuts the last item mid-word, and the active item may be off screen. | 390 px Commands screenshot | Wrap subsections; scroll the active section into view; edge fade on the section scroller. |
-| A9 | P2 | About 55 distinct hex colors outside the tokens: warning `#F0C66B` (12 uses) plus `#FBBF24` once, tone surfaces and borders, `#302656` (4), link `#C4B5FD`, hover `#8B72DA`, log and type palettes. | `grep -o '#[0-9a-f]\{6\}'` over `frontend/src` | Add the tokens marked **add** in 3.1; put the data palette in one block. |
-| A10 | P2 | 13 different radii (4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15 px, 50 %, 999 px); cards 15, dialogs 14 and 12, buttons 8 and 9. | all stylesheets | Radius tokens (3.3). |
-| A11 | P2 | 13 font sizes (10-28 px) and 7 weights (400-800, including 650 and 750). Card titles on one page differ: AI setup 20, AI behavior 18, Conversation memory 16; dialog title 21. | all stylesheets; AI screenshot | Type roles (3.4); no text under 12 px. |
-| A12 | P2 | Spacing outside the scale (7, 9, 10, 13, 14, 18, 20, 22, 26, 28 px) and 92 `rem` values in `settings-layout.css` and `ai-setup.css`, where `1rem` is 14 px. | all stylesheets | Round to the scale; add `--space-5`; convert `rem` to tokens. |
-| A13 | P2 | Buttons differ in radius and padding (`primary`/`danger` 9 px, 10 × 16; `secondary`/`ghost` 8 px, 9 × 12). Destructive actions have four looks: `danger` fill, `ghost destructive`, the outlined `.analytics-reset`, `.command-remove`. The primary look is rebuilt by hand for two select triggers. | `styles.css:153-158, 309, 376`; `analytics.css:475`; `ai-setup.css:31` | One button set (6.1); a `primary` variant of `Select`. |
-| A14 | P2 | Inputs are styled in at least six places with different borders (`--separator` vs `--input-border`), fills (`--page` vs `--panel`), radii (8/9) and heights (38/40). | `styles.css:136, 251, 362, 589, 711, 719, 915-919` | One control rule (6.2). |
-| A15 | P2 | About ten badge/pill classes; `.read-only-badge` and `.mini-badge` are restyled as pills and then reset to plain text later in the file. | `styles.css:202-207, 415-417, 923-926` | One badge component with tones (6.7). |
-| A16 | P2 | Headings and copy break the patterns: Logs shows an all-caps eyebrow ("OPERATOR ACTIVITY") and "ALL" filter values; Filters uses Title Case "Filter Tester"; AI shows a loose "!ask Enabled" row and Analytics loose controls and notes between cards. | `i18n/logs.ts:6, 15`; `i18n/filters.ts:27`; screenshots | Sentence case, no eyebrow; move page-level controls and notes into cards (4.2). |
-| A17 | P2 | One page mixes three section patterns: Commands has plain cards, an `Accordion` card and a native `<details>` card for the same level of section. | Commands screenshot | Follow 6.4: cards for always-open sections, `Accordion` for long collapsible ones. |
-| A18 | P2 | Five empty-state looks (`.empty-state-inline`, `.command-list-empty`, `.log-empty`, plain muted text, tables filled with "Unavailable"). Analytics with no channel shows rows of "Unavailable" and metric tiles titled "Unknown attempts". | `styles.css:79, 286, 761`; Analytics screenshot | One empty-state pattern (6.9). |
-| A19 | P2 | Toast position depends on the page: `top: 86px` on some layouts, `72px` on phones, `22px` elsewhere. | `styles.css:160-164, 852` | One fixed position under the safe area. |
-| A20 | P2 | Every `.form-field textarea` is monospace, including the Playground question and announcement message; the filter editor uses a different mono stack. | `styles.css:592, 659` | Body font by default; `--font-mono` only for code-like fields. |
-| A21 | P2 | Inter is first in the font stack but not shipped. Windows renders Segoe UI, Linux renders Inter when installed, so cloud previews do not match Desktop. | `styles.css:27` | Owner choice: bundle Inter (OFL, add notices and packaging) or drop it and use the system stack. |
-| A22 | P3 | 30 distinct media/container queries; the same rule is written for both a media and a container query (AI behavior three times, AI user blocks twice); mixed `max-width` and range syntax; thresholds 310-1000 px. | `ai-setup.css:189-201`; `styles.css:873-880` | Use the breakpoint table (5.2). |
-| A23 | P3 | Duplicate or overridden rules: memory limits and AI behavior overview styled in both `styles.css` and `ai-setup.css`; `.command-fields input.invalid` and `.log-toolbar label` twice; nav active fill set to `#302656` then overridden by `--primary`; six `!important`. | `styles.css:58, 364, 503-505, 707, 718, 916, 922, 1018-1033`; `ai-setup.css:105-170` | Delete the overridden copies when touching the area. |
-| A24 | P3 | Dialog titles differ: `Confirmation` uses `h3`, `EditorDialog` `h2`. | `Confirmation.tsx`, `EditorDialog.tsx` | `h2` in every dialog. |
-| A25 | P2 | Analytics breakdown tables sit in half-width cards at 1180 px and cut columns ("Sk…", "Unknown u…") with no scroll cue. | Analytics screenshot | Stack breakdowns below 1000 px of page width or drop secondary columns. |
-| A26 | P2 | On a fresh profile the Dashboard shows "Getting started" and "Finish Twitch setup" with two buttons for the same step. | Dashboard screenshot | Show one setup prompt at a time. |
-| A27 | P3 | The minimum Desktop window gives about 622 px of page content, right at the 620 px breakpoint; scrollbar width decides whether forms show one or two columns (not verified on Windows). | 5.1 | Check at 900 px on Desktop; move the threshold if layouts flicker between states. |
-
-Suggested order: A1-A6 together (small, user-visible correctness), then the token
-pass A9-A15 page by page with screenshots, then the pattern fixes A16-A26 with each
-feature that touches the page.
-
-## 13. References
+## 12. References
 
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/): contrast 1.4.3 and 1.4.11, focus
   visible 2.4.7, target size 2.5.8, timing 2.2.1.
