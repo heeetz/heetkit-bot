@@ -374,6 +374,7 @@ the product, downloads and a minimal starting flow.
 | Change | Guide |
 | --- | --- |
 | Core lifecycle, ownership and architectural boundaries | This development guide |
+| Panel design, layout, components and UI text | [Design guide](../DESIGN.md) |
 | HTTP behavior, authentication and browser management | [Management API](management-api.md) |
 | Docker storage, secrets, health, backup and recovery | [Docker](docker.md) |
 | Privacy, retention and deletion | [Data and privacy](data-and-privacy.md) |
