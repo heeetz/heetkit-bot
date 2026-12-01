@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
+import { openSection } from './browser-fixture'
 
 for (const host of ['127.0.0.1', '127.0.0.2']) {
   test(`production browser with unrelated cookies signs in and persists edits at ${host}`, async ({ page, context }) => {
@@ -93,7 +94,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const target = page.locator('#twitch-settings')
-      await target.getByRole('button', { name: 'Twitch connection', exact: true }).click()
+      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
       await target.getByRole('combobox', { name: 'Saved channel', exact: true }).click()
       await page.getByRole('option', { name: 'New saved channel', exact: true }).click()
       await target.getByLabel('Target channel login', { exact: true }).fill('otherchannel')
@@ -125,7 +126,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       expect(await readFile(join(profile, 'auth', 'twitchio_tokens.json'), 'utf8')).toContain('synthetic-refresh')
       await page.reload()
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await target.getByRole('button', { name: 'Twitch connection', exact: true }).click()
+      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
       await expect(target.getByRole('combobox', { name: 'Saved channel', exact: true })).toContainText('Renamed channel (active)')
       await expect(target.getByLabel('Target channel login', { exact: true })).toHaveValue('otherchannel')
       page.once('dialog', (dialog) => dialog.accept())
