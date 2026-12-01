@@ -53,6 +53,14 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
       // Bundled Inter (Latin and Cyrillic) loads from the panel under its CSP, not from system fonts.
       expect(await page.evaluate(async () => (await document.fonts.load('14px "Inter Variable"', 'Inter Привіт')).length)).toBeGreaterThanOrEqual(2)
+      // Pages load on first visit; a page file missing after an update offers a reload.
+      const pageScripts = () => page.evaluate(() => performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /Page-[\w-]+\.js$/.test(name)))
+      expect(await pageScripts()).toEqual([])
+      await page.route(/\/assets\/AboutPage-[\w-]+\.js$/, (route) => route.fulfill({ status: 404 }))
+      await page.getByRole('button', { name: 'About', exact: true }).click()
+      await expect(page.getByRole('alert').getByRole('button', { name: 'Reload panel', exact: true })).toBeVisible()
+      await page.unroute(/\/assets\/AboutPage-[\w-]+\.js$/)
+      await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
       const mode = page.getByRole('combobox', { name: 'Operation mode', exact: true })
       await expect(mode).toHaveText('Manual')
       await mode.click()
