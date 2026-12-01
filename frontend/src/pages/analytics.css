@@ -1,6 +1,9 @@
 .analytics-layout { display: grid; gap: var(--space-4); }
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .analytics-toolbar label { min-width: 160px; }
+.analytics-layout .analytics-toolbar-notes { flex: 1 1 280px; align-self: center; }
+.analytics-layout .analytics-toolbar-notes p { margin: 0; }
+.analytics-layout .analytics-toolbar-notes p + p { margin-top: var(--space-1); }
 .analytics-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .analytics-breakdowns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-4); }
 .analytics-layout .card { min-width: 0; }
@@ -28,11 +31,11 @@
 .analytics-values { margin-top: var(--space-3); }
 .analytics-table { overflow: auto; max-width: 100%; }
 .analytics-table:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.analytics-table table { width: 100%; min-width: 450px; border-collapse: separate; border-spacing: 0; }
+.analytics-table table { width: 100%; min-width: 360px; border-collapse: separate; border-spacing: 0; }
 .analytics-table th, .analytics-table td { padding: var(--space-2); text-align: right; border-bottom: 1px solid var(--separator); }
 .analytics-table th:first-child { text-align: left; }
 .analytics-table tbody th { overflow-wrap: anywhere; max-width: 240px; }
-.analytics-table thead th { white-space: nowrap; position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.analytics-table thead th { position: sticky; vertical-align: bottom; top: 0; z-index: 1; background: var(--panel); }
 .analytics-table caption { text-align: left; color: var(--muted); padding: var(--space-2); }
 .leaderboard-section { display: grid; gap: var(--space-3); }
 .leaderboard-row { align-items: stretch; }
@@ -83,6 +86,6 @@
   .analytics-coverage-footer .analytics-reset,
   .analytics-coverage-footer:has(> .analytics-collection-details[open]) .analytics-reset { grid-column: 1; grid-row: 2; justify-self: start; }
 }
-/* Breakdown tables need the full width below 1000 px; leaderboards and tiles split until 620 px. */
-@container page-content (width < 1000px) { .analytics-tables { grid-template-columns: minmax(0, 1fr); } }
+/* Breakdown tables need the full width below 760 px; leaderboards and tiles split until 620 px. */
+@container page-content (width < 760px) { .analytics-tables { grid-template-columns: minmax(0, 1fr); } }
 @container page-content (width < 620px) { .analytics-breakdowns, .analytics-cards { grid-template-columns: minmax(0, 1fr); } }

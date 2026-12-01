@@ -153,9 +153,9 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
   })
   return <div className="analytics-layout" aria-busy={busy}>
     <article className="card analytics-toolbar-card">
-      <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button></div>
-      <p className="muted">{text.leaderboards.timeBasis}</p>
-      {data && Object.keys(totals).length === 0 && <p className="muted" role="status">{text.noActivity}</p>}
+      <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button>
+        <div className="analytics-toolbar-notes"><p className="muted">{text.leaderboards.timeBasis}</p>
+        {data && Object.keys(totals).length === 0 && <p className="muted" role="status">{text.noActivity}</p>}</div></div>
     </article>
     {error && <p role="alert" className="inline-error">{error}</p>}
     {busy && !data && <p role="status">{text.loading}</p>}
