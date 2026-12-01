@@ -118,7 +118,9 @@ The grid is 8/12: anything inside a card uses `--radius-md`, the card itself
 
 Font (`--font-sans`): Inter Variable, bundled with the app from
 `@fontsource-variable/inter` (SIL OFL 1.1), so Desktop and Server render the same
-letters; system fonts are only the fallback. No fonts load from the network. Base
+letters; system fonts are only the fallback. No fonts load from the network. Only the
+upright weight axis ships (`wght.css`, imported once in `App.tsx`), so there is no italic
+face: do not use italic. Base
 14 px / 1.5. Monospace (`--font-mono`): `"Cascadia Code", "SFMono-Regular", Consolas,
 monospace`.
 

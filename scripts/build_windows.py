@@ -37,7 +37,7 @@ def frontend_assets(frontend: Path) -> list[Path]:
     files = [path.relative_to(frontend) for path in frontend.rglob("*") if path.is_file()]
     for relative in files:
         if relative.as_posix() not in ("index.html", "icon.png") and not (
-            relative.parts[0] == "assets" and relative.suffix in (".js", ".css")
+            relative.parts[0] == "assets" and relative.suffix in (".js", ".css", ".woff2")
         ):
             raise RuntimeError(f"Unexpected frontend build output: {relative}")
     if not {"index.html", "icon.png"}.issubset(path.as_posix() for path in files):

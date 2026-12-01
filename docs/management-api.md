@@ -308,10 +308,11 @@ an exact trusted same-origin browser request is allowed, with unrelated cookies
 ignored. A cookie alone cannot authorize reads, login or mutations. No CORS policy or cookie
 is issued. Public static assets carry no configuration or credentials, refuse
 cross-site loading, and use a restrictive content security policy. Only the entry
-page, icon and named compiled JS/CSS assets can be served; profiles, source maps
-and arbitrary paths are excluded. Assets are limited to 4 MiB each. Compiled JS/CSS
-files are named by content hash, so they are sent compressed and the browser may cache
-them; the entry page and every API response stay `no-store` and uncompressed.
+page, icon and named compiled JS/CSS and bundled font (`.woff2`) assets can be served;
+profiles, source maps and arbitrary paths are excluded. Assets are limited to 4 MiB each.
+Compiled assets are named by content hash, so the browser may cache them; JS/CSS are
+sent compressed (fonts already are). The entry page and every API response stay
+`no-store` and uncompressed.
 
 This native Python example reads the private token into memory and does not print
 it. It also avoids environment-configured HTTP proxies:

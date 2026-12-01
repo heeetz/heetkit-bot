@@ -41,6 +41,7 @@ import { common } from './i18n/common'
 import { dashboard } from './i18n/dashboard'
 import { logs as logsCatalog } from './i18n/logs'
 import { catalogFor, useCatalog, useI18n } from './i18n/core'
+import '@fontsource-variable/inter/wght.css'
 import './styles.css'
 
 const sections = ['Dashboard', 'Commands', 'Filters', 'AI', 'Logs', 'Analytics', 'Settings', 'About'] as const
