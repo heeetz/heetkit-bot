@@ -4,6 +4,7 @@ import { defineCatalog } from './core'
 export const shell = defineCatalog({
   en: {
     tagline: 'Twitch bot controls',
+    commandLimits: 'Limits',
     mainNavigation: 'Main navigation',
     sections: {
       Dashboard: 'Dashboard',
@@ -87,6 +88,7 @@ export const shell = defineCatalog({
   },
   uk: {
     tagline: 'Керування Twitch-ботом',
+    commandLimits: 'Ліміти',
     mainNavigation: 'Головна навігація',
     sections: {
       Dashboard: 'Головна',
@@ -170,6 +172,7 @@ export const shell = defineCatalog({
   },
   ru: {
     tagline: 'Управление Twitch-ботом',
+    commandLimits: 'Лимиты',
     mainNavigation: 'Главная навигация',
     sections: {
       Dashboard: 'Главная',

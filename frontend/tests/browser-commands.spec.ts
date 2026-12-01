@@ -148,6 +148,27 @@ test('opt-out withdrawal requires confirmation and sends the selected Twitch use
     .toEqual({ twitch_user_id: '1234', confirmed: true })
 })
 
+test('Limits saves role cooldowns and the reply interval together', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  await page.getByRole('button', { name: 'Limits', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Limits' })
+  const moderatorCooldown = dialog.getByRole('spinbutton', { name: 'Moderators: role cooldown (seconds)' })
+  await expect(moderatorCooldown).toBeDisabled()
+  await dialog.getByText('Moderators', { exact: true }).click()
+  await moderatorCooldown.fill('15')
+  await dialog.getByRole('spinbutton', { name: 'Reply interval' }).fill('12')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(api.calls.filter(({ path }) => path.endsWith('/set_cooldown_priority') || path.endsWith('/set_reply_interval'))
+    .map(({ path, body }) => [path, body])).toEqual([
+    ['/v1/ops/set_cooldown_priority', { roles: { moderator: { enabled: true, cooldown_seconds: 15 },
+      vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } } }],
+    ['/v1/ops/set_reply_interval', { seconds: 12 }],
+  ])
+})
+
 test('opt-out history pages through more than one page of users', async ({ page }) => {
   await server(page)
   const users = Array.from({ length: 60 }, (_, index) => ({

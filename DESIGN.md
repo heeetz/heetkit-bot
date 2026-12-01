@@ -379,6 +379,10 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
 - Fields: 8 px (`--space-2`, the `form-field` gap) from a label to its control, 24 px
   (`--space-6`) from a control or its hint to the next label, so each label reads with
   its own field. Labels add no margin of their own.
+- Fields and groups in a dialog get a short label only. Explanations, examples and
+  effects go in a `HelpTip` beside the label, not as paragraphs above the fields.
+- Page-wide settings that belong to one page (Commands > **Limits**) open from a
+  secondary button right of the `h1` into an `EditorDialog` with one Save.
 - No dialog opens another dialog except `Confirmation`.
 - Inline editors (`.custom-command-editor`, `.restriction-editor`) are a bordered
   `--primary` frame inside the card; prefer `EditorDialog` for new editors.

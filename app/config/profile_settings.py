@@ -12,6 +12,7 @@ def apply_twitch_app_settings(settings: Settings, app_settings: AppSettings) -> 
         if (value := getattr(twitch, name)) is not None
     }
     overrides["reply_interval_seconds"] = app_settings.chat.reply_interval_seconds
+    overrides["cooldown_priority"] = app_settings.cooldown_priority
     return settings.model_copy(update=overrides)
 
 
