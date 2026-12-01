@@ -111,8 +111,9 @@ _CONFUSABLES = str.maketrans({
     "ү": "y", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t",
     "υ": "u", "χ": "x",
 })
-# Single letters joined by separators: "w.o.r.d", "с л о в о", "w_o-r_d".
-_SPACED_LETTERS = re.compile(r"(?<![^\W_])[^\W_](?:[\W_]{1,3}[^\W_](?![^\W_]))+")
+# Three or more single letters joined by separators: "w.o.r.d", "с л о в о", "w_o-r_d".
+# Two ("я в шоке") are ordinary short words.
+_SPACED_LETTERS = re.compile(r"(?<![^\W_])[^\W_](?:[\W_]{1,3}[^\W_](?![^\W_])){2,}")
 _SEPARATORS = re.compile(r"[\W_]+")
 
 
