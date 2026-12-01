@@ -1,16 +1,39 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { common } from '../i18n/common'
 import { useCatalog } from '../i18n/core'
 
-interface ConfirmationProps {
+export interface ConfirmationRequest {
   title: string
   description: string
+  /** The confirm button names the action ("Remove key"), never a bare "Confirm". */
+  confirmLabel: string
   danger?: boolean
+}
+
+interface ConfirmationProps extends ConfirmationRequest {
   onConfirm: () => void
   onCancel: () => void
 }
 
-export default function Confirmation({ title, description, danger = false, onConfirm, onCancel }: ConfirmationProps) {
+/** Asks with the themed dialog and resolves to the answer; render the returned element once. */
+export function useConfirmation(): [(request: ConfirmationRequest) => Promise<boolean>, ReactNode] {
+  const [request, setRequest] = useState<ConfirmationRequest | null>(null)
+  const result = useRef<((confirmed: boolean) => void) | null>(null)
+  useEffect(() => () => { result.current?.(false) }, [])
+  const finish = (confirmed: boolean) => {
+    setRequest(null)
+    result.current?.(confirmed)
+    result.current = null
+  }
+  const ask = (next: ConfirmationRequest) => new Promise<boolean>((resolve) => {
+    result.current?.(false)
+    result.current = resolve
+    setRequest(next)
+  })
+  return [ask, request && <Confirmation {...request} onConfirm={() => finish(true)} onCancel={() => finish(false)} />]
+}
+
+export default function Confirmation({ title, description, confirmLabel, danger = false, onConfirm, onCancel }: ConfirmationProps) {
   const text = useCatalog(common)
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -46,11 +69,11 @@ export default function Confirmation({ title, description, danger = false, onCon
   return (
     <dialog ref={dialog} className="confirmation-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
       onKeyDown={handleKeyDown} onCancel={(event) => { event.preventDefault(); onCancel() }}>
-      <h3 id={titleId}>{title}</h3>
+      <h2 id={titleId}>{title}</h2>
       <p id={descriptionId}>{description}</p>
       <div className="confirmation-actions">
         <button ref={cancel} type="button" className="secondary" onClick={onCancel}>{text.cancel}</button>
-        <button type="button" className={danger ? 'danger' : 'primary'} onClick={onConfirm}>{text.confirm}</button>
+        <button type="button" className={danger ? 'danger' : 'primary'} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </dialog>
   )

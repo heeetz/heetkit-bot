@@ -23,7 +23,7 @@ import HelpTip from './components/HelpTip'
 import NavIcon from './components/NavIcon'
 import BrowserSession from './components/BrowserSession'
 import DesktopStartup from './components/DesktopStartup'
-import Confirmation from './components/Confirmation'
+import Confirmation, { useConfirmation } from './components/Confirmation'
 import { RecentCommands, StreamActivity } from './components/DashboardActivity'
 import DashboardQuickControls from './components/DashboardQuickControls'
 import { useChatLeaderboards } from './useChatLeaderboards'
@@ -109,6 +109,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
 }) {
   const text = useCatalog(dashboard)
   const commonText = useCatalog(common)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt, time } = useI18n()
   const operationText = text.operation
   const browserOperationModes = browserOperationModeValues.map((value) => ({ value, label: operationText.modes[value] }))
@@ -122,7 +123,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
     setRestartError('')
     setRestarting(true)
     try {
-      if (await restartDesktop()) return
+      if (await restartDesktop(confirm)) return
     } catch (reason) {
       setRestartError(reason instanceof Error ? reason.message : catalogFor(dashboard).restartFailed)
     }
@@ -203,8 +204,10 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
       cause: recoveryCause, attempt: recovery.attempt, elapsed: recovery.elapsed_seconds,
     }) + (recovery.next_retry_seconds == null ? '' : fmt(text.nextRetry, { seconds: recovery.next_retry_seconds }))
     : ''
-  const connectionHint = !status || !setup || needsTwitchSetup || pendingRestart
-    ? ''
+  // An unfinished Twitch setup is explained here; the setup guide below holds its only button.
+  const connectionHint = !status || !setup ? ''
+    : needsTwitchSetup ? isBrowserMode() ? text.notice.serverSetup : text.notice.enterSetup
+    : pendingRestart ? ''
     : connectionState === 'auth_required'
       ? isBrowserMode()
         ? operation?.mode === 'disabled' ? text.hints.serverAuthDisabled : text.hints.serverAuth
@@ -259,22 +262,21 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
         </div>}
       </article>
       {setup && <SetupChecklist twitchConfigured={!needsTwitchSetup} twitchAuthorized={Boolean(setup.twitch.saved_bot_authorization)} twitchPending={needsApply} aiConfigured={aiConfigured} onTwitch={() => onNavigate('Settings', 'twitch-settings')} onAI={() => onNavigate('AI', 'ai-models')} />}
-      {(needsTwitchSetup || pendingRestart || pendingReconnect || setupError) && (
+      {(pendingRestart || pendingReconnect || setupError) && (
         <article className="card dashboard-notice setup-card">
           <div>
-            <h2>{setupError ? text.notice.attention : pendingRestart ? text.notice.restart : needsTwitchSetup ? text.notice.finish : text.notice.pending}</h2>
+            <h2>{setupError ? text.notice.attention : pendingRestart ? text.notice.restart : text.notice.pending}</h2>
             <p>{setupError || (pendingRestart
               ? setup?.twitch.requires_restart ? text.notice.restartIdentity : text.notice.restartCleanup
               : isBrowserMode() ? text.notice.serverSetup
-                : needsTwitchSetup ? text.notice.enterSetup
-                  : status?.running
+                : status?.running
                   ? text.notice.reconnect
                   : text.notice.apply)}</p>
             {restartError && <p className="inline-error" role="alert">{restartError}</p>}
           </div>
           <div className="row-actions">
             <button className="secondary" onClick={() => onNavigate('Settings', 'twitch-settings')}>
-              {needsTwitchSetup ? text.notice.configure : text.notice.review}
+              {text.notice.review}
             </button>
             {pendingRestart && <button className="primary" disabled={restarting || Boolean(busy)} onClick={() => void restartTwitch()}>{restarting ? text.notice.restarting : text.notice.restartNow}</button>}
           </div>
@@ -317,6 +319,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
           onOpenAnalytics={() => onNavigate('Analytics', 'analytics-chatters')} />
       </div>
       <RecentCommands onOpenLogs={() => onNavigate('Logs')} />
+      {confirmation}
     </section>
   )
 }
@@ -459,7 +462,7 @@ function LogsPage() {
   return (
     <section className="card logs-card">
       <div className="section-heading">
-        <div><p className="label">{text.eyebrow}</p><h2>{text.title}</h2></div>
+        <h2>{text.title}</h2>
         <div className="row-actions">
           <HelpTip label={text.helpLabel}>
             <ul>{text.help.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -501,12 +504,12 @@ function LogsPage() {
       </div>
       <p className="log-policy" id="log-action-help">{text.actionHelp}</p>
       {requestId && <p className="log-policy">{fmt(text.linkedRequest, { id: requestId })}<button className="secondary" onClick={() => setRequestId('')}>{text.allRequests}</button></p>}
-      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
+      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} confirmLabel={text.exportConfirm} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
       {exportNotice && <p className="log-policy" role="status">{exportNotice}</p>}
       {error && <div className="inline-error log-error">{error}</div>}
       <div className="log-console">
         {visibleEntries.length === 0 && (
-          <p className="log-empty">
+          <p className="empty-state-inline log-empty">
             {entries.length === 0
               ? text.emptyNone
               : text.emptyFiltered}
@@ -524,7 +527,7 @@ function LogsPage() {
               </pre>
               {entry.text !== null && entry.text !== undefined && <pre className="log-raw log-content">{entry.text}</pre>}
               {entry.text_truncated && <p className="inline-error">{text.truncated}</p>}
-              <details className="log-details"><summary>{text.details}</summary>
+              <details className="disclosure log-details"><summary>{text.details}</summary>
                 <dl>{Object.entries(entry.context).map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>
                 {entry.context.request_id && <button className="secondary" onClick={() => {
                   setRequestId(String(entry.context.request_id))
@@ -562,6 +565,14 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
     setSection(nextSection)
     setNavigationTarget({ id: targetId })
   }
+
+  useEffect(() => {
+    // The phone top bar scrolls sideways: keep the active section visible without scrolling the page.
+    const nav = sidebar.current?.querySelector('nav')
+    const active = nav?.querySelector<HTMLElement>('.nav-section > button[aria-current="page"]')
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return
+    nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2
+  }, [section])
 
   useEffect(() => {
     // The Desktop tray opens About when an update is available.

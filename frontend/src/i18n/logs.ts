@@ -3,7 +3,6 @@ import { defineCatalog } from './core'
 /** Logs page controls. Event text, levels and raw messages stay English (task 2.2 scope). */
 export const logs = defineCatalog({
   en: {
-    eyebrow: 'OPERATOR ACTIVITY',
     title: 'Recent activity',
     helpLabel: 'What logs keep',
     help: [
@@ -12,7 +11,7 @@ export const logs = defineCatalog({
       'Delivered means Twitch confirmed the send. Uncertain sends are not retried.',
     ],
     level: 'Level',
-    all: 'ALL',
+    all: 'All',
     command: 'Command',
     commandPlaceholder: 'Name, alias or ID',
     outcome: 'Outcome',
@@ -28,6 +27,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Showing linked request {id}. ',
     allRequests: 'All requests',
     exportTitle: 'Export private activity?',
+    exportConfirm: 'Export',
     exportDescription: {
       one: 'Save {count} filtered event, including viewer names, command inputs and reply text. Review before sharing and delete the file when no longer needed. This copy is outside HeetKit retention.',
       other: 'Save {count} filtered events, including viewer names, command inputs and reply text. Review before sharing and delete the file when no longer needed. This copy is outside HeetKit retention.',
@@ -44,7 +44,6 @@ export const logs = defineCatalog({
     related: 'Show related events',
   },
   uk: {
-    eyebrow: 'АКТИВНІСТЬ',
     title: 'Остання активність',
     helpLabel: 'Що зберігають логи',
     help: [
@@ -53,7 +52,7 @@ export const logs = defineCatalog({
       '«Delivered» означає, що Twitch підтвердив надсилання. Невпевнені надсилання не повторюються.',
     ],
     level: 'Рівень',
-    all: 'УСІ',
+    all: 'Усі',
     command: 'Команда',
     commandPlaceholder: 'Назва, аліас або ID',
     outcome: 'Результат',
@@ -69,6 +68,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Показано пов\'язаний запит {id}. ',
     allRequests: 'Усі запити',
     exportTitle: 'Експортувати приватну активність?',
+    exportConfirm: 'Експортувати',
     exportDescription: {
       one: 'Зберегти {count} відфільтровану подію з іменами глядачів, текстом команд і відповідей. Перегляньте файл перед тим, як ділитися, і видаліть, коли він стане не потрібен. Ця копія не підпадає під правила зберігання HeetKit.',
       few: 'Зберегти {count} відфільтровані події з іменами глядачів, текстом команд і відповідей. Перегляньте файл перед тим, як ділитися, і видаліть, коли він стане не потрібен. Ця копія не підпадає під правила зберігання HeetKit.',
@@ -87,7 +87,6 @@ export const logs = defineCatalog({
     related: 'Показати пов\'язані події',
   },
   ru: {
-    eyebrow: 'АКТИВНОСТЬ',
     title: 'Последняя активность',
     helpLabel: 'Что хранят логи',
     help: [
@@ -96,7 +95,7 @@ export const logs = defineCatalog({
       '«Delivered» значит, что Twitch подтвердил отправку. Неуверенные отправки не повторяются.',
     ],
     level: 'Уровень',
-    all: 'ВСЕ',
+    all: 'Все',
     command: 'Команда',
     commandPlaceholder: 'Название, алиас или ID',
     outcome: 'Результат',
@@ -112,6 +111,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Показан связанный запрос {id}. ',
     allRequests: 'Все запросы',
     exportTitle: 'Экспортировать приватную активность?',
+    exportConfirm: 'Экспортировать',
     exportDescription: {
       one: 'Сохранить {count} отфильтрованное событие с именами зрителей, текстом команд и ответов. Проверьте файл перед тем, как делиться, и удалите, когда он станет не нужен. Эта копия не подпадает под правила хранения HeetKit.',
       few: 'Сохранить {count} отфильтрованных события с именами зрителей, текстом команд и ответов. Проверьте файл перед тем, как делиться, и удалите, когда он станет не нужен. Эта копия не подпадает под правила хранения HeetKit.',

@@ -305,7 +305,7 @@ export default function FiltersPage({ active }: FiltersPageProps) {
         </div>
       </EditorDialog>}
       {active && confirmDiscard && <Confirmation title={text.discardTitle}
-        description={text.discardDescription} danger onConfirm={discardEdits} onCancel={() => setConfirmDiscard(false)} />}
+        description={text.discardDescription} confirmLabel={common.discardChanges} danger onConfirm={discardEdits} onCancel={() => setConfirmDiscard(false)} />}
     </div>
   )
 }

@@ -14,7 +14,7 @@ import Switch from '../components/Switch'
 import AIPlayground from '../components/AIPlayground'
 import AISetupPanel from '../components/AISetupPanel'
 import AIBehaviorSection from '../components/AIBehaviorSection'
-import Confirmation from '../components/Confirmation'
+import Confirmation, { useConfirmation } from '../components/Confirmation'
 import EditorDialog, { EditorSections } from '../components/EditorDialog'
 import HelpTip from '../components/HelpTip'
 import AIMemoryLimits from '../components/AIMemoryLimits'
@@ -101,6 +101,7 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
   const [playgroundSource, setPlaygroundSource] = useState<'personality' | 'profile' | 'language' | null>(null)
   const text = useCatalog(aiText)
   const common = useCatalog(commonText)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt, number, language: uiLanguage, locale } = useI18n()
   const labelFor = (code: string) => languageName(code, languageCatalogue.find((item) => item.code === code)?.label, uiLanguage, locale)
 
@@ -294,7 +295,8 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
       return false
     }
     if (action === 'reset' && (!personality.is_builtin
-      || !window.confirm(fmt(text.personality.confirmReset, { name: selected })))) {
+      || !await confirm({ title: fmt(text.personality.confirmReset.title, { name: selected }),
+        description: text.personality.confirmReset.description, confirmLabel: common.reset, danger: true }))) {
       return false
     }
     setBusy(action)
@@ -394,7 +396,8 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
   const deletePersonality = async () => {
     const personality = data?.personalities.find((item) => item.name === selected)
     if (!personality || personality.is_builtin
-      || !window.confirm(fmt(text.personality.confirmDelete, { name: selected }))) {
+      || !await confirm({ title: fmt(text.personality.confirmDelete.title, { name: selected }),
+        description: text.personality.confirmDelete.description, confirmLabel: common.delete, danger: true })) {
       return
     }
     setBusy('delete')
@@ -430,7 +433,7 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
     if (!data) {
       return false
     }
-    if (action === 'reset' && !window.confirm(text.profile.confirmReset)) {
+    if (action === 'reset' && !await confirm({ ...text.profile.confirmReset, confirmLabel: common.reset, danger: true })) {
       return false
     }
     setBusy(`profile:${action}`)
@@ -848,10 +851,6 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
     <section className="ai-layout" aria-busy={loading}>
       <FeedbackToast error={behaviorSection ? '' : error} notice={behaviorSection ? '' : notice}
         onDismiss={() => { setError(''); setNotice('') }} />
-      <div className="ai-page-status" aria-label={text.page.commandStatus}>
-        <p><strong>!ask</strong><span className={status?.enabled ? 'status-good' : ''}>{status ? status.enabled ? common.enabled : common.disabled : unavailable}</span></p>
-        <button className="secondary" type="button" onClick={onOpenPlayground}>{text.page.goToPlayground}</button>
-      </div>
       <AISetupPanel instructionsTarget={instructionsTarget} discardInstructions={discardVersion}
         onInstructionsDirtyChange={setInstructionsDirty} onInstructionsBusyChange={setInstructionsBusy}
         active={active} onDirtyChange={setSetupDirty}
@@ -898,8 +897,9 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
         {notice && <p className="ai-behavior-notice" role="status">{notice}</p>}
       </EditorDialog>}
       {confirmDiscard && <Confirmation title={text.page.discardTitle}
-        description={text.page.discardDescription} danger
+        description={text.page.discardDescription} confirmLabel={common.discardChanges} danger
         onConfirm={discardBehavior} onCancel={() => setConfirmDiscard(false)} />}
+      {confirmation}
     </section>
   )
 }

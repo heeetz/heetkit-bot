@@ -1054,7 +1054,7 @@ export const commandsText = defineCatalog({
       variableTime: 'Текущее время на компьютере с HeetKit',
       variableGame: 'Категория стрима',
       variableTitle: 'Название стрима',
-      variableUptime: 'Сколько идёт стрим, или offline',
+      variableUptime: 'Сколько идет стрим, или offline',
       variableRandom: 'Случайное целое число из диапазона',
       variablePick: 'Один вариант наугад',
       responseType: 'Тип ответа',

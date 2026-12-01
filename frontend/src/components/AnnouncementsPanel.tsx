@@ -230,20 +230,20 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     {loadError && <p className="inline-error" role="alert">{loadError}</p>}
     {notice && <p role="status">{notice}</p>}
     {saved === null ? <p className="muted">{text.loading}</p> : <>
-      {saved.length === 0 && !draft && <p className="muted">{text.empty}</p>}
+      {saved.length === 0 && !draft && <p className="empty-state-inline">{text.empty}</p>}
       {(saved.length > 0 || draft) && <div className="announcement-collection custom-command-list">
         {draft && (!draft.id || !current) && editor}
         {saved.length > 0 && <div className="announcement-table" role="table" aria-label={text.table}>
           <div className="announcement-table-header" role="row">
             <span role="columnheader">{text.columnEnabled}</span><span role="columnheader">{text.columnName}</span>
             <span role="columnheader">{text.columnType}</span><span role="columnheader">{text.columnSchedule}</span>
-            <span role="columnheader">{text.columnMessage}</span><span role="columnheader"><span className="sr-only">{text.columnActions}</span></span>
+            <span role="columnheader">{text.columnMessage}</span><span role="columnheader"><span className="visually-hidden">{text.columnActions}</span></span>
           </div>
           {saved.map((item) => item.id === draft?.id ? <div key={item.id}>{editor}</div> : <article className="announcement-row" role="row" key={item.id}>
             <div className="announcement-cell announcement-enabled" role="cell" data-label={text.columnEnabled}>
               <Switch checked={item.enabled} disabled={busy || Boolean(draft)} ariaLabel={fmt(text.enableNamed, { name: item.name })}
                 onCheckedChange={(enabled) => void persist(saved.map((entry) => ({ ...savedInput(entry), ...(entry.id === item.id ? { enabled } : {}) })), fmt(enabled ? text.namedEnabled : text.namedDisabled, { name: item.name }))}>
-                <span className="sr-only">{item.enabled ? text.enabled : text.disabled}</span>
+                <span className="visually-hidden">{item.enabled ? text.enabled : text.disabled}</span>
               </Switch>
             </div>
             <div className="announcement-cell announcement-name" role="rowheader" data-label={text.columnName}><strong>{item.name}</strong></div>
@@ -268,7 +268,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
         </div>}
       </div>}
     </>}
-    {deleting && <Confirmation title={fmt(text.deleteTitle, { name: deleting.name })} description={text.deleteDescription} danger
+    {deleting && <Confirmation title={fmt(text.deleteTitle, { name: deleting.name })} description={text.deleteDescription} confirmLabel={text.delete} danger
       onCancel={() => setDeleting(null)} onConfirm={() => {
         setDeleting(null)
         if (saved) void persist(saved.filter((item) => item.id !== deleting.id).map(savedInput), fmt(text.deleted, { name: deleting.name }))

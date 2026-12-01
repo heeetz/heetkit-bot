@@ -34,7 +34,7 @@ test('Logs filters fixture activity, shows related events and exports only those
 
   await page.getByRole('button', { name: /Export filtered/ }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('dialog', { name: 'Export private activity?' }).getByRole('button', { name: 'Export', exact: true }).click()
   const exported = JSON.parse(await readFile((await (await download).path())!, 'utf8'))
   expect(exported.entries.map(({ id }: { id: number }) => id)).toEqual([1, 2])
   await page.getByRole('button', { name: /Clear view/ }).click()

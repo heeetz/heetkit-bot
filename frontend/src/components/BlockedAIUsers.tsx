@@ -69,7 +69,7 @@ export default function BlockedAIUsers({ active, onOpenAsk }: { active: boolean;
         </li>)}</ul>}
     <div className="ai-access-footer">
       {users === null ? <p className="muted">{text.notLoaded}</p>
-        : users.length === 0 && <p className="muted">{text.empty}</p>}
+        : users.length === 0 && <p className="empty-state-inline">{text.empty}</p>}
       {onOpenAsk && <div className="ai-access-actions"><button className="secondary" onClick={onOpenAsk}>{text.editAccess}</button></div>}
     </div>
   </article>

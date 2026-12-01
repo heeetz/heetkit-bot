@@ -4,7 +4,9 @@ import { defineCatalog } from './core'
 export const common = defineCatalog({
   en: {
     cancel: 'Cancel',
-    confirm: 'Confirm',
+    discardChanges: 'Discard changes',
+    reset: 'Reset',
+    restoreDefaults: 'Restore defaults',
     close: 'Close',
     save: 'Save',
     saving: 'Saving…',
@@ -44,7 +46,9 @@ export const common = defineCatalog({
   },
   uk: {
     cancel: 'Скасувати',
-    confirm: 'Підтвердити',
+    discardChanges: 'Скасувати зміни',
+    reset: 'Скинути',
+    restoreDefaults: 'Скинути до стандартних',
     close: 'Закрити',
     save: 'Зберегти',
     saving: 'Збереження…',
@@ -84,7 +88,9 @@ export const common = defineCatalog({
   },
   ru: {
     cancel: 'Отмена',
-    confirm: 'Подтвердить',
+    discardChanges: 'Отменить изменения',
+    reset: 'Сбросить',
+    restoreDefaults: 'Сбросить по умолчанию',
     close: 'Закрыть',
     save: 'Сохранить',
     saving: 'Сохранение…',

@@ -6,6 +6,7 @@ import Accordion from './Accordion'
 import AIBehaviorSection from './AIBehaviorSection'
 import EditorDialog from './EditorDialog'
 import { Select } from './Select'
+import { useConfirmation } from './Confirmation'
 import { createPortal } from 'react-dom'
 import { aiText } from '../i18n/ai'
 import { catalogFor, useCatalog, useI18n } from '../i18n/core'
@@ -36,6 +37,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   const [discoveries, setDiscoveries] = useState<Partial<Record<AIProviderId, string[]>>>({})
   const [discoveryState, setDiscoveryState] = useState<Partial<Record<AIProviderId, string>>>({})
   const text = useCatalog(aiText).setup
+  const [confirm, confirmation] = useConfirmation()
   const { fmt } = useI18n()
   const generation = useRef<Record<AIProviderId, number>>({})
   const mounted = useRef(true)
@@ -160,8 +162,10 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
       }
     })()
   }
-  const removeProvider = (connection: AIConnectionInfo) => {
-    if (!window.confirm(fmt(text.confirmRemove, { provider: providerName(connection.id), inUse: inUse(connection.id) ? text.inUse : '' }))) return
+  const removeProvider = async (connection: AIConnectionInfo) => {
+    if (!await confirm({ title: fmt(text.confirmRemove.title, { provider: providerName(connection.id) }),
+      description: fmt(text.confirmRemove.description, { inUse: inUse(connection.id) ? text.inUse : '' }),
+      confirmLabel: text.remove, danger: true })) return
     void run(`${connection.id}:remove`, async () => {
       forget(connection.id)
       const result = await (await waitForBridge()).remove_ai_connection(connection.id)
@@ -237,10 +241,10 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
         <section aria-label={text.providers} className="ai-connections">
           <div className="ai-section-title ai-providers-heading"><h3>{text.providers}</h3>
             <HelpTip label={text.providersHelp}><ul><li>{text.providersTip1}</li><li>{text.providersTip2}</li></ul></HelpTip>
-            <Select className="ai-add-provider" aria-label={text.addProvider} value="" valueLabel={text.addProvider} disabled={Boolean(busy) || providers.length >= (data?.max_providers ?? 20)}
+            <Select className="ai-add-provider select-primary" aria-label={text.addProvider} value="" valueLabel={text.addProvider} disabled={Boolean(busy) || providers.length >= (data?.max_providers ?? 20)}
               options={PROVIDER_TYPES.map((type) => ({ value: type, label: typeLabels[type] }))} onChange={(type) => openEditor(type as AIProviderType)} />
           </div>
-          {!providers.length && <p className="settings-hint">{text.noProviders}</p>}
+          {!providers.length && <p className="empty-state-inline">{text.noProviders}</p>}
           {providers.map((provider) => {
             const name = providerName(provider.id)
             return <div className="ai-connection-row" key={provider.id}>
@@ -314,5 +318,6 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
         <p className="settings-hint">{text.sharedHint}</p>
       </>}
     </AIBehaviorSection>, instructionsTarget)}
+    {confirmation}
   </>
 }
