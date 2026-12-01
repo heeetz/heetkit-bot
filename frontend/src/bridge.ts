@@ -363,7 +363,8 @@ export interface ConfigurationImportSection {
   name: string
   incoming_count: number
   current_count: number
-  details?: string[]
+  /** Plain strings are data (names); facts carry a code the panel translates. */
+  details?: (string | { code: string; params: Record<string, string | number> })[]
 }
 
 export interface ConfigurationImportPreviewResponse extends ActionResult {

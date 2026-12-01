@@ -215,8 +215,9 @@ async def test_setup_transfer_preserves_nonsecrets_and_requires_destination_rout
     source.app.settings.ai_provider = "deepseek"
     encoded = source.export()["archive_base64"]
     preview = target.preview(encoded)
-    assert "acknowledged" in str(preview["sections"])
-    assert "Primary: deepseek / deepseek-v4-pro; thinking high; search on" in str(preview["sections"])
+    ai_details = next(section for section in preview["sections"] if section["name"] == "ai")["details"]
+    assert {"code": "fallback_unacknowledged", "params": {}} in ai_details
+    assert {"code": "primary", "params": {"provider": "deepseek", "model": "deepseek-v4-pro", "thinking": "high", "search": "on"}} in ai_details
     target.apply(encoded, preview["preview_token"], True)
     saved = AppSettingsStore(target.settings._section.file).snapshot().ai.setup
     assert saved.primary == setup.primary and saved.fallback == setup.fallback
@@ -784,7 +785,7 @@ async def test_personal_command_restrictions_and_notes_never_transfer(profiles):
     assert "SOURCE PRIVATE NOTE" not in json.dumps(payload)
     assert "command_restrictions" not in payload
     preview = target.preview(encoded)
-    assert any("private notes" in value for value in preview["preserved"])
+    assert "restrictions" in preview["preserved"]
     target.apply(encoded, preview["preview_token"], True)
     assert target.app.services.command_restrictions._path.read_bytes() == original
     assert target.app.services.command_restrictions.match("200", "456", "ask")

@@ -45,7 +45,7 @@ function summarize(entry: CommandEntry, prefix: string, strings: Strings) {
     access: roleLabels[command.permission] ?? command.permission,
     enabled: command.enabled && !builtin?.removed,
     order: entry.type === 'custom' ? entry.item.creation_order ?? 0 : 0,
-    unavailable: builtin?.available === false ? builtin.unavailable_reason || text.unavailable : undefined,
+    unavailable: builtin?.available === false ? strings.page.aiNotConfigured : undefined,
   }
 }
 

@@ -39,6 +39,10 @@ export default function AIPlayground({ active, hasDrafts = false }: { active: bo
   const generation = useRef(0)
   const text = useCatalog(aiText).playground
   const { fmt } = useI18n()
+  const setupText = useCatalog(aiText).setup
+  const levels: Record<string, string> = setupText.thinkingLevels
+  const thinkingLabel = (value: string) => value === 'default' ? setupText.providerDefault
+    : Object.hasOwn(levels, value) ? levels[value] : value
 
   useEffect(() => {
     return () => {
@@ -160,7 +164,7 @@ export default function AIPlayground({ active, hasDrafts = false }: { active: bo
             : text.status[result.status]}</strong>
           {result.generation && <p className="setting-effect">
             {fmt(text.providerModel, { provider: result.generation.provider, model: result.generation.model })}
-            {' · '}{fmt(text.thinking, { value: result.generation.thinking })}
+            {' · '}{fmt(text.thinking, { value: thinkingLabel(result.generation.thinking) })}
             {' · '}{result.generation.fallback_used ? text.fallbackUsed : text.primarySelection}
             {' · '}{fmt(text.searchFetch, { value: searchOutcome(result, text.search) })}
             {result.generation.input_tokens != null && <>{' · '}{fmt(text.inputTokens, { count: String(result.generation.input_tokens) })}</>}
