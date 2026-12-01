@@ -27,8 +27,8 @@ test('Settings saves Twitch identity and completes paste-mode authorization afte
   await connection.getByLabel('Target channel login', { exact: true }).fill('newchannel')
   await connection.getByLabel('Target channel user ID', { exact: true }).fill('201')
   await expectNoOverflow(page)
-  page.once('dialog', (dialog) => dialog.accept())
   await save.click()
+  await page.getByRole('dialog', { name: 'Apply the draft target channel?' }).getByRole('button', { name: 'Apply', exact: true }).click()
   await expect.poll(() => api.calls.find(({ path }) => path === '/v1/ops/update_server_twitch_settings')?.body).toEqual({
     client_id: 'new-client', bot_username: 'newbot', bot_user_id: '101', channel: 'newchannel', channel_user_id: '201',
 })
@@ -176,8 +176,8 @@ test('a managed Twitch credential is replaced, tested and removed without losing
   await check.click()
   await expect.poll(() => api.calls.filter(({ path }) => path.endsWith('_credential')).length).toBe(2)
   await connection.getByText('Secret actions', { exact: true }).click()
-  page.once('dialog', (dialog) => dialog.accept())
   await connection.getByRole('button', { name: 'Remove secret' }).click()
+  await page.getByRole('dialog', { name: 'Remove the stored Twitch Client Secret now?' }).getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(check).toBeDisabled()
   await expect(target).toHaveValue('unsaved_target')
   expect(api.calls.filter(({ path }) => path.endsWith('_credential')).map(({ path, body }) => [path, body])).toEqual([
@@ -187,15 +187,3 @@ test('a managed Twitch credential is replaced, tested and removed without losing
   ])
 })
 
-test('reply interval saves on Enter next to the interface language', async ({ page }) => {
-  const api = await server(page)
-  await signIn(page)
-  await navigate(page, 'Settings')
-  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Twitch connection', exact: true }))
-  const interval = page.locator('#interface-settings').getByRole('spinbutton', { name: 'Reply interval' })
-  await expect(interval).toHaveValue('5')
-  await interval.fill('12')
-  await interval.press('Enter')
-  await expect(page.locator('#interface-settings').getByRole('status')).toHaveText('Saved')
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_reply_interval').map(({ body }) => body)).toEqual([{ seconds: 12 }])
-})

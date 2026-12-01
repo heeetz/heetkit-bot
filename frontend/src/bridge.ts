@@ -82,14 +82,6 @@ export interface CommandInfo {
   enabled: boolean
   available: boolean
   unavailable_reason: string | null
-  response_pool: {
-    responses: string[]
-    defaults: string[]
-    saved: boolean
-    has_saved_override: boolean
-    response_mode: 'random'
-    max_responses: number
-  } | null
   permission: string
   stream_availability?: StreamAvailability
   cooldown: {
@@ -129,6 +121,9 @@ export interface CommandSettingsMetadata {
   reactivate_removed?: boolean
 }
 
+export type PriorityRoleName = 'moderator' | 'vip' | 'subscriber'
+export type CooldownPriority = Record<PriorityRoleName, { enabled: boolean; cooldown_seconds: number }>
+
 export interface CommandsResponse {
   command_prefix: string
   permissions: string[]
@@ -155,6 +150,7 @@ export interface CustomCommandInput {
   burst_count?: number
   burst_allow_override?: boolean
   burst_interval_ms?: number
+  count?: number
 }
 
 export interface CustomCommandInfo extends CustomCommandInput {
@@ -371,7 +367,8 @@ export interface ConfigurationImportSection {
   name: string
   incoming_count: number
   current_count: number
-  details?: string[]
+  /** Plain strings are data (names); facts carry a code the panel translates. */
+  details?: (string | { code: string; params: Record<string, string | number> })[]
 }
 
 export interface ConfigurationImportPreviewResponse extends ActionResult {
@@ -709,9 +706,6 @@ export interface PythonApi {
   restore_builtin_command(commandName: string): Promise<ActionResult>
   save_builtin_enabled(commandName: string, enabled: boolean): Promise<ActionResult>
   reset_all_builtin_commands(preserveEnabled?: boolean): Promise<ActionResult>
-  apply_command_responses(commandName: string, responses: string[]): Promise<ActionResult>
-  save_command_responses(commandName: string, responses: string[]): Promise<ActionResult>
-  reset_command_responses(commandName: string): Promise<ActionResult>
   save_custom_command(command: CustomCommandInput): Promise<ActionResult>
   delete_custom_command(id: string): Promise<ActionResult>
   apply_filters(payload: FilterInput): Promise<FilterActionResult>
@@ -747,6 +741,8 @@ export interface PythonApi {
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>
   set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
+  get_cooldown_priority(): Promise<ActionResult & { roles?: CooldownPriority }>
+  set_cooldown_priority(roles: CooldownPriority): Promise<ActionResult & { roles?: CooldownPriority }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>
   remove_ai_connection(connectionId: AIProviderId): Promise<ActionResult>
   get_setup_guide(): Promise<ActionResult & { dismissed?: boolean; ai_skipped?: boolean }>

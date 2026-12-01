@@ -14,7 +14,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT_PATHS = ("app", "frontend", "Dockerfile", ".dockerignore", "Dockerfile.dockerignore", "LICENSE", "NOTICE",
-                 "packaging/linux/requirements.txt", "packaging/python-bootstrap.txt")
+                 "third_party_licenses/frontend/inter/LICENSE", "packaging/linux/requirements.txt", "packaging/python-bootstrap.txt")
 CONTEXT_DECOYS = (".env", ".git/config", "data/heetkit.db", "auth/twitchio_tokens.json", ".agent/HANDOFF.md",
                   "app/data/twitchio_tokens.json", "app/resources/private.json", "app/resources/frontend/index.html",
                   "frontend/dist/index.html", "frontend/src/private.json", "frontend/.env",

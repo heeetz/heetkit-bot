@@ -1182,7 +1182,6 @@ def test_bridge_gets_commands_from_registry_and_effective_runtime_settings() -> 
                 "enabled": False,
                 "available": True,
                 "unavailable_reason": None,
-                "response_pool": None,
                 "permission": "BROADCASTER",
                 "cooldown": {
                     "per_user_seconds": 3.0,

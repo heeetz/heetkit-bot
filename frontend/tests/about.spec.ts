@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openSection } from './browser-fixture'
 
 test('Windows checks once at startup and only hands off a verified installer', async ({ page }) => {
   await page.goto('/tests/fixture.html?failVerification')
@@ -57,19 +58,18 @@ test('canceling an update restart preserves an unsaved Settings draft', async ({
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click()
   const twitch = page.getByRole('main').getByRole('button', { name: 'Twitch connection', exact: true })
-  if (await twitch.getAttribute('aria-expanded') !== 'true') await twitch.click()
+  await openSection(twitch)
   const channel = page.getByLabel('Target channel login')
   await channel.fill('unsaved_channel')
   await navigation.getByRole('button', { name: 'About', exact: true }).click()
   const install = page.getByRole('button', { name: 'Update & restart' })
   await install.click()
   await expect(page.getByRole('progressbar', { name: 'Installer download' })).toBeVisible()
-  const prompt = page.waitForEvent('dialog')
-  // Resolving the synthetic download opens the synchronous browser confirmation.
-  const finish = page.evaluate(() => { queueMicrotask(() => Reflect.get(window, 'finishUpdateDownload')()) })
-  const dialog = await prompt
-  await dialog.dismiss()
-  await finish
+  // Resolving the synthetic download asks before unsaved drafts are lost.
+  await page.evaluate(() => Reflect.get(window, 'finishUpdateDownload')())
+  const prompt = page.getByRole('dialog', { name: 'Discard unsaved changes and restart?' })
+  await expect(prompt.getByRole('button', { name: 'Discard and restart', exact: true })).toBeVisible()
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(install).toBeEnabled()
   expect(await page.evaluate(() => Reflect.get(window, 'updateCalls'))).toEqual([
     ['check_for_updates'], ['prepare', '0.2.0'],

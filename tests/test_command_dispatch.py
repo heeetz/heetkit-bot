@@ -4,6 +4,7 @@ import logging
 import asyncio
 import json
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
@@ -11,17 +12,20 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.commands.ai import register_ai_commands
-from app.commands.fun import FATES, register_fun_commands
+from app.commands.fun import register_fun_commands
+from app.fate_command import DEFAULT_FATES
 from app.commands.info import command_help_page, register_info_commands, register_weather_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore
 from app.config.settings import Settings
+from app.config.cooldown_priority import CooldownPriority, PriorityRole
 from app.container import build_application
 from app.services.contracts import AIReply, WeatherReport
 from app.services.ai_request_policy import AIRequestPolicy
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
 from app.services.weather import WeatherLocationError, WeatherServiceError
+from app.services.twitch import StreamInfo
 from app.runtime_state import RuntimeState
 from app.twitch.client import process_twitch_message
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -31,6 +35,7 @@ from app.utils.cooldown import CooldownManager, CooldownPolicy
 from app.utils.logging import OperatorActivityHandler, RecentLogBuffer
 from app.utils.output_limiter import OutputLimiter
 from app.config_file import ConfigFile
+from config_helpers import write_section
 
 
 @pytest.fixture(autouse=True)
@@ -73,17 +78,6 @@ def build_dispatcher(
         output_limiter=output_limiter,
         runtime_state=runtime_state,
     )
-
-
-class FixedRuntimeState:
-    def __init__(self, elapsed_seconds: int) -> None:
-        self._elapsed_seconds = elapsed_seconds
-
-    def elapsed_seconds(self) -> int:
-        return self._elapsed_seconds
-
-    def is_command_enabled(self, command_name: str) -> bool:
-        return True
 
 
 class FakeWeatherService:
@@ -218,9 +212,27 @@ async def test_application_help_reuses_persisted_custom_store_after_restart() ->
         transport = FakeChatTransport("!commands", is_moderator=True)
         await restarted.dispatcher.dispatch(transport.message, restarted.services)
         assert "!hello" in transport.replies[0] and "!welcome" not in transport.replies[0]
-        assert restarted.custom_commands.list() == (command,)
+        assert restarted.custom_commands.get_by_name("hello") == command
     finally:
         await restarted.shutdown()
+
+
+async def test_custom_command_from_older_version_keeps_a_new_builtin_name(tmp_path) -> None:
+    from app.runtime_paths import RuntimePaths
+    write_section(RuntimePaths.default().config_file, "custom_commands", {"version": 2, "commands": [{
+        "id": "00000000-0000-4000-8000-000000000001", "name": "title", "enabled": True, "responses": ["My title"],
+        "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": ["game"]}]})
+    for content in ("!title", "!game"):  # The second start keeps the saved state.
+        application = build_application(Settings(_env_file=None))
+        try:
+            state = application.services.runtime_state
+            assert state.get_command_settings("title").removed and state.get_command_settings("game").removed
+            assert not state.get_command_settings("uptime").removed
+            transport = FakeChatTransport(content)
+            await application.dispatcher.dispatch(transport.message, application.services)
+            assert transport.replies == ["My title"]
+        finally:
+            await application.shutdown()
 
 
 @pytest.mark.parametrize("content", ["!ask prompt", "!query prompt", "!ping", "!custom", "ordinary reaction"])
@@ -242,19 +254,37 @@ async def test_neutral_dispatch_rejects_correlated_output_before_command_or_trig
     assert transport.replies == []
 
 
-async def test_uptime_uses_runtime_state() -> None:
+LIVE_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def freeze_uptime(monkeypatch, seconds):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return LIVE_SINCE + timedelta(seconds=seconds)
+    monkeypatch.setattr("app.services.twitch.datetime", Clock)
+
+
+@pytest.mark.parametrize(("content", "info", "reply"), [
+    ("!uptime", StreamInfo("Run", "Celeste", LIVE_SINCE), "Live for 1h 01m 01s"),
+    ("!uptime", StreamInfo("Run", "Celeste"), "The stream is offline."),
+    ("!title", StreamInfo("Any% practice", "Celeste"), "Title: Any% practice"),
+    ("!title", StreamInfo(None, None), "No stream title is set."),
+    ("!game", StreamInfo("Run", "Celeste"), "Category: Celeste"),
+    ("!game", StreamInfo("Run", None), "No stream category is set."),
+    ("!game", None, None),
+    ("!game now", StreamInfo("Run", "Celeste"), "Usage: !game"),
+])
+async def test_stream_info_commands_read_the_channel(monkeypatch, content, info, reply) -> None:
+    freeze_uptime(monkeypatch, 3661)
     registry = CommandRegistry()
     register_info_commands(registry)
-    transport = FakeChatTransport("!uptime", is_moderator=True)
-    services = cast(
-        ApplicationServices,
-        SimpleNamespace(runtime_state=FixedRuntimeState(3_661)),
-    )
+    transport = FakeChatTransport(content)
+    services = cast(ApplicationServices, SimpleNamespace(
+        twitch=SimpleNamespace(get_stream_info=AsyncMock(return_value=info))))
 
-    handled = await build_dispatcher(registry).dispatch(transport.message, services)
-
-    assert handled is True
-    assert transport.replies == ["Uptime: 1h 01m 01s"]
+    assert await build_dispatcher(registry).dispatch(transport.message, services) is True
+    assert transport.replies == ([] if reply is None else [reply])
 
 
 def test_runtime_state_uptime_starts_at_state_construction(
@@ -269,36 +299,15 @@ def test_runtime_state_uptime_starts_at_state_construction(
     assert runtime_state.elapsed_seconds() == 10
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        ("!fate extra", "Usage: !fate"),
-    ],
-)
-async def test_fun_commands_report_usage_when_arguments_are_missing(
-    content: str,
-    expected: str,
-) -> None:
-    registry = CommandRegistry()
-    register_fun_commands(registry)
-    register_weather_commands(registry)
-    transport = FakeChatTransport(content)
-
-    await build_dispatcher(registry).dispatch(transport.message, cast(ApplicationServices, object()))
-
-    assert transport.replies == [expected]
-
-
-async def test_fate_replies_with_a_known_prediction(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("HEETKIT_DATA_DIR", str(tmp_path))
-    registry = CommandRegistry()
-    register_fun_commands(registry)
-    transport = FakeChatTransport("!fate")
-
-    await build_dispatcher(registry).dispatch(transport.message, cast(ApplicationServices, object()))
-
-    assert transport.replies[0].startswith("@viewer, ")
-    assert transport.replies[0].removeprefix("@viewer, ") in FATES
+async def test_new_profile_fate_is_a_custom_command_with_a_mention() -> None:
+    application = build_application(Settings(_env_file=None))
+    try:
+        transport = FakeChatTransport("!fate")
+        await application.dispatcher.dispatch(transport.message, application.services)
+        assert transport.replies == [f"@viewer {DEFAULT_FATES[0]}"]
+        assert "fate" not in application.registry.names()
+    finally:
+        await application.shutdown()
 
 
 @pytest.mark.parametrize("query,report,conditions", [
@@ -615,7 +624,7 @@ async def test_unsent_weather_reply_releases_slot_and_leaves_global_cooldown_unt
 def test_application_registers_phase_two_commands() -> None:
     registry = build_application(Settings(_env_file=None)).registry
 
-    assert {"ping", "help", "uptime", "fate", "weather"} <= set(registry.names())
+    assert {"ping", "help", "uptime", "title", "game", "weather"} <= set(registry.names())
     assert registry.get("commands") is registry.get("help")
     assert not {"commands", "forecast", "percent", "c", "8ball"} & set(registry.names())
 
@@ -881,6 +890,38 @@ async def test_bypass_user_bypasses_only_ask_cooldown() -> None:
     assert len(ai.calls) == 2
     assert await replies("!weather London", "viewer")
     assert await replies("!weather London", "bypass-user") == []  # The bypass covers only !ask.
+
+
+async def test_priority_roles_share_a_role_cooldown_and_still_start_the_global_one(tmp_path) -> None:
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom.json"), set())
+    store.save({"name": "hello", "aliases": [], "enabled": True, "responses": ["Hi"], "permission": "USER",
+                "per_user_seconds": 60, "global_seconds": 30})
+    now = 100.0
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(clock=lambda: now),
+                                   logging.getLogger("tests.commands"), "!", custom_commands=store)
+    priority = CooldownPriority(moderator=PriorityRole(enabled=True, cooldown_seconds=10),
+                                vip=PriorityRole(enabled=True, cooldown_seconds=0))
+    services = SimpleNamespace(filter_manager=FilterManager(), settings=SimpleNamespace(cooldown_priority=priority))
+
+    async def answered(viewer, **roles):
+        sent = []
+        async def respond(content):
+            sent.append(content)
+            return SimpleNamespace(sent=True, id="reply")
+        message = IncomingChatMessage("channel", "!hello", ChatAuthor(viewer, viewer, **roles), respond, channel_id="1")
+        await dispatcher.dispatch(message, services)
+        return bool(sent)
+
+    assert await answered("mod1", is_moderator=True)
+    assert not await answered("viewer")  # The moderator's use started the global cooldown.
+    assert not await answered("mod2", is_moderator=True)  # Moderators share one role cooldown.
+    assert await answered("vip1", is_vip=True) and await answered("vip1", is_vip=True)  # 0 = no role cooldown.
+    assert not await answered("sub", is_subscriber=True)  # Unchecked roles wait like everyone else.
+    now += 10
+    assert await answered("mod2", is_moderator=True)  # Global cooldown still runs for everyone else.
+    assert not await answered("viewer")
+    now += 30
+    assert await answered("viewer")
 
 
 async def test_output_limiter_blocks_until_the_interval_has_passed() -> None:

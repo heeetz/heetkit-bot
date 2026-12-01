@@ -1,7 +1,7 @@
 """In-memory command cooldown tracking."""
 
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from time import monotonic
 
@@ -42,6 +42,8 @@ class CooldownManager:
         # None identifies a global window; user IDs identify per-user windows.
         self._uses: OrderedDict[tuple[str, str | None], float] = OrderedDict()
         self._commands: dict[str, _CommandCooldown] = {}
+        # (command, role) -> last use; bounded by commands x priority roles.
+        self._role_uses: dict[tuple[str, str], float] = {}
 
     def check_and_record(
         self,
@@ -74,6 +76,35 @@ class CooldownManager:
         if policy.per_user_seconds > 0:
             self._record(user_key, now, policy)
         return CooldownResult(allowed=True)
+
+    def check_and_record_role(
+        self,
+        command_name: str,
+        roles: Sequence[tuple[str, float]],
+        policy: CooldownPolicy,
+        *,
+        defer_global: bool = False,
+    ) -> CooldownResult:
+        """Skip the personal and global windows; use the first free role window.
+
+        The use still starts the command's global window for everyone else.
+        """
+        now = self._clock()
+        command = self._commands.get(command_name)
+        if command is not None:
+            command.policy = policy
+        self._expire(now)
+        wait = None
+        for role, seconds in roles:
+            remaining = self._remaining(now, self._role_uses.get((command_name, role)), seconds)
+            if remaining > 0:
+                wait = remaining if wait is None else min(wait, remaining)
+                continue
+            self._role_uses[(command_name, role)] = now
+            if policy.global_seconds > 0 and not defer_global:
+                self._record((command_name, None), now, policy)
+            return CooldownResult(allowed=True)
+        return CooldownResult(allowed=False, retry_after=wait or 0.0)
 
     def record_global(self, command_name: str, policy: CooldownPolicy) -> None:
         if policy.global_seconds > 0:

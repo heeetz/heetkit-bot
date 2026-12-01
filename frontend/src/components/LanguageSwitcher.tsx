@@ -3,7 +3,6 @@ import { shell } from '../i18n/app'
 import { type Language, languageCodes, languageNames, languages, useCatalog, useLanguage } from '../i18n/core'
 import { chooseLanguage } from '../i18n/language'
 import { Select } from './Select'
-import ReplyIntervalSetting from './ReplyIntervalSetting'
 
 /** Saves in place; a failed Desktop save keeps the new language for this session. */
 function useLanguageChoice() {
@@ -40,7 +39,7 @@ export function InterfaceLanguageField({ id = 'interface-language' }: { id?: str
   </div>
 }
 
-/** Slim Settings row shared by Desktop and Server: interface language and reply interval side by side. */
+/** Slim Settings row shared by Desktop and Server: the language copy on the left, its picker on the right. */
 export function InterfaceLanguageSettings({ server = false }: { server?: boolean }) {
   const text = useCatalog(shell).language
   return <section className="card settings-page interface-language-card" id="interface-settings" aria-labelledby="interface-settings-heading">
@@ -51,6 +50,5 @@ export function InterfaceLanguageSettings({ server = false }: { server?: boolean
       </div>
       <InterfaceLanguageField />
     </div>
-    <ReplyIntervalSetting />
   </section>
 }

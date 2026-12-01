@@ -428,16 +428,22 @@ No license-audit tool has been added as a runtime dependency.
 ## Frontend production / bundled inventory
 
 The tables were checked against [the frontend lockfile](frontend/package-lock.json)
-(**125 packages**). React, React DOM and Scheduler are its three production packages.
+(**126 packages**). React, React DOM, Scheduler and the Inter font
+(`@fontsource-variable/inter`) are its four production packages.
 React's JSX runtime is part of React. The v1.5.4 ZIP's generated JavaScript includes
 Vite's module-preload helper. The preserved Vite license matches the installed 7.3.7
-package's license byte for byte. No remote fonts or icon libraries are declared.
+package's license byte for byte. Inter's variable `wght` font files (`.woff2`, Latin,
+Cyrillic, Greek and Vietnamese ranges) are bundled into the frontend build, so no fonts
+load from the network; its SIL Open Font License 1.1 text ships with Windows builds under
+`third_party_licenses/` and in the Docker image as `/opt/heetkit/licenses/Inter-OFL.txt`.
+No icon libraries are declared.
 The app's tracked icon assets are project resources.
 
 | Package | Locked version | License | Preserved text |
 | --- | --- | --- | --- |
 | react | 19.3.0 | MIT | [License](third_party_licenses/frontend/react/LICENSE) |
 | react-dom | 19.3.0 | MIT | [License](third_party_licenses/frontend/react-dom/LICENSE) |
+| @fontsource-variable/inter (Inter font) | 5.3.0 | SIL OFL 1.1 | [License](third_party_licenses/frontend/inter/LICENSE) |
 | scheduler | 0.28.0 | MIT | [License](third_party_licenses/frontend/scheduler/LICENSE) |
 | vite (generated helper only) | 7.3.7 | MIT (Vite core), with bundled-tool notices preserved | [License collection](third_party_licenses/frontend/vite/LICENSE.md) |
 

@@ -28,6 +28,7 @@ def test_staging_keeps_tray_and_public_defaults_but_ignores_profile_decoys(tmp_p
     (frontend / "index.html").write_text("<html></html>", encoding="utf-8")
     (frontend / "icon.png").write_bytes(b"synthetic icon")
     (frontend / "assets/app.js").write_text("// synthetic", encoding="utf-8")
+    (frontend / "assets/inter.woff2").write_bytes(b"synthetic font")
     for relative in ("data/owner.db", ".agent/HANDOFF.md", "app/resources/app_settings.json", "app/resources/filters/private.json"):
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,6 +37,7 @@ def test_staging_keeps_tray_and_public_defaults_but_ignores_profile_decoys(tmp_p
     builder.stage_resources(stage)
     assert (stage / "app/resources/tray.png").read_bytes() == (ROOT / "app/resources/tray.png").read_bytes()
     assert (stage / "app/resources/frontend/index.html").is_file()
+    assert (stage / "app/resources/frontend/assets/inter.woff2").is_file()
     assert (stage / "licenses/windows-redistribution.json").read_text() == "synthetic notice"
     assert not any(b"private decoy" in p.read_bytes() for p in stage.rglob("*") if p.is_file())
     (frontend / "owner-settings.json").write_text("private decoy", encoding="utf-8")

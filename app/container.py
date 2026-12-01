@@ -20,8 +20,9 @@ from app.command_restrictions import CommandRestrictionStore
 from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
-from app.fun_settings import FunSettingsStore
+from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
+from app.fate_command import FATE_ID, install_fate
 from app.config.settings import Settings
 from app.database.database import Database
 from app.database.repository import AIMemoryRepository, UserRepository
@@ -50,7 +51,6 @@ class Application:
     registry: CommandRegistry
     dispatcher: CommandDispatcher
     custom_commands: CustomCommandStore | None = None
-    fun_settings: FunSettingsStore | None = None
     announcements: AnnouncementStore | None = None
     ai_playground: AIPlayground = field(init=False)
     announcement_scheduler: AnnouncementScheduler | None = field(init=False, default=None)
@@ -132,8 +132,7 @@ def build_application(settings: Settings) -> Application:
         safety_salt_path=paths.auth / "ai_safety_salt",
     )
     registry = CommandRegistry()
-    fun_settings = FunSettingsStore(config)
-    register_fun_commands(registry, fun_settings)
+    register_fun_commands(registry)
     register_weather_commands(registry)
     register_info_commands(registry)
     register_ai_commands(registry)
@@ -142,14 +141,18 @@ def build_application(settings: Settings) -> Application:
     creation_order = CommandCreationOrder()
     custom_commands = CustomCommandStore(
         config,
-        {name for definition in registry.definitions() for name in (definition.name, *definition.aliases)},
+        {name for definition in registry.definitions() for name in (definition.name, *definition.aliases)}
+        - YIELDING_BUILTINS,
         namespace_lock=runtime_state.command_namespace_lock,
         creation_order=creation_order,
     )
     migrate_tg(custom_commands, config)
-    fun_settings._payload.pop("tg_message", None)
+    install_fate(custom_commands, config)
     runtime_state.bind_custom_commands(custom_commands)
     runtime_state.configure_commands(registry.definitions())
+    for name in YIELDING_BUILTINS:
+        if custom_commands.get_by_name(name) and not runtime_state.has_saved_command_override(name):
+            runtime_state.remove_builtin_command(name)
     services = ApplicationServices(
         users=user_repository,
         memory=memory,
@@ -166,6 +169,7 @@ def build_application(settings: Settings) -> Application:
         analytics=analytics,
     )
     services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, settings.twitch_channel_user_id)
+    services.command_restrictions.rename_command("fate", f"custom:{FATE_ID}")
     message_triggers = MessageTriggerStore(config, creation_order=creation_order)
     dispatcher = CommandDispatcher(
         registry=registry,
@@ -188,6 +192,5 @@ def build_application(settings: Settings) -> Application:
         registry=registry,
         custom_commands=custom_commands,
         dispatcher=dispatcher,
-        fun_settings=fun_settings,
         announcements=AnnouncementStore(config),
     )

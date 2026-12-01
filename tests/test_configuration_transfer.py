@@ -1,5 +1,6 @@
 """Portable Desktop/Server compatibility and hostile input, without live accounts."""
 
+from dataclasses import asdict
 import base64
 import io
 import json
@@ -85,14 +86,45 @@ async def test_import_legacy_community_command_as_custom_burst(profiles):
     payload, _, _ = unpack_configuration(source.export()["archive_base64"])
     payload["commands"]["tg"] = {**payload["commands"]["ping"], "primary_name": "tg",
         "aliases": ["community"], "burst_interval_ms": 200, "burst_max_count": 20}
-    payload["responses"]["tg"] = ["Community {sender}"]
+    payload["responses"] = {"fate": ["Old fate"], "tg": ["Community {sender}"]}
     encoded = pack_configuration(payload)
     target.apply(encoded, target.preview(encoded)["preview_token"], True)
     command = target.custom.get_by_name("community")
     assert (command.name, command.response_mode, command.burst_max_count, command.burst_interval_ms) == ("tg", "burst", 20, 200)
     assert command.responses == ("Community {{sender}}",)
     assert "tg" not in target.snapshot()["commands"]
-    assert "tg" not in target.snapshot()["responses"]
+    assert "responses" not in target.snapshot()
+
+
+async def test_older_export_custom_title_keeps_its_name(profiles):
+    source, target = profiles("source-1-7"), profiles("destination-1-7")
+    payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    del payload["commands"]["title"], payload["commands"]["game"]
+    payload["custom_commands"] = [{"id": "00000000-0000-4000-8000-000000000002", "name": "title", "enabled": True,
+        "responses": ["Old title"], "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": []}]
+    encoded = pack_configuration(payload)
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    assert target.custom.get_by_name("title").responses == ("Old title",)
+    assert target.state.get_command_settings("title").removed
+    assert not target.state.get_command_settings("game").removed
+
+
+async def test_import_legacy_fate_as_custom_random_command(profiles):
+    from app.fate_command import FATE_ID
+    source, target = profiles("legacy-fate"), profiles("destination-fate")
+    payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    payload["custom_commands"] = [item for item in payload["custom_commands"] if item["id"] != FATE_ID]
+    payload["commands"]["fate"] = {**payload["commands"]["ping"], "primary_name": "fate", "aliases": ["destiny"],
+                                   "permission": "USER", "send_as": "reply"}
+    payload["responses"] = {"fate": ["Old {fate}", "Second"]}
+    encoded = pack_configuration(payload)
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    command = target.custom.get_by_name("destiny")
+    assert (command.id, command.name, command.response_mode, command.send_as) == (FATE_ID, "fate", "random", "reply")
+    assert command.responses == ("Old {{fate}}", "Second")
+    assert "fate" not in target.snapshot()["commands"]
+    target.custom.delete(FATE_ID)
+    assert "fate" in target.custom.installed_defaults
 
 
 async def test_openai_transfer_retains_options_clears_consent_excludes_keys_and_rolls_back(profiles, monkeypatch):
@@ -184,8 +216,9 @@ async def test_setup_transfer_preserves_nonsecrets_and_requires_destination_rout
     source.app.settings.ai_provider = "deepseek"
     encoded = source.export()["archive_base64"]
     preview = target.preview(encoded)
-    assert "acknowledged" in str(preview["sections"])
-    assert "Primary: deepseek / deepseek-v4-pro; thinking high; search on" in str(preview["sections"])
+    ai_details = next(section for section in preview["sections"] if section["name"] == "ai")["details"]
+    assert {"code": "fallback_unacknowledged", "params": {}} in ai_details
+    assert {"code": "primary", "params": {"provider": "deepseek", "model": "deepseek-v4-pro", "thinking": "high", "search": "on"}} in ai_details
     target.apply(encoded, preview["preview_token"], True)
     saved = AppSettingsStore(target.settings._section.file).snapshot().ai.setup
     assert saved.primary == setup.primary and saved.fallback == setup.fallback
@@ -199,14 +232,13 @@ async def test_setup_transfer_preserves_nonsecrets_and_requires_destination_rout
 
 def seed(transfer):
     state = transfer.state
-    state.apply_command_settings("fate", primary_name="fortune", aliases=["destiny"], display_name="Destiny", enabled=False)
+    state.apply_command_settings("followage", primary_name="fortune", aliases=["destiny"], display_name="Destiny", enabled=False)
     state.create_ai_personality("Portable", "Be concise.")
     state.apply_ai_personality("Portable", "Use a friendly style.")
     state.apply_profile_instructions("Profile instructions.")
     transfer.custom.save({"name": "hello", "enabled": True, "responses": ["Hi {sender}!"],
                           "permission": "USER", "per_user_seconds": 2, "global_seconds": 1,
                           "aliases": ["greeting"]})
-    transfer.fun.apply(["Portable fate"], "fate")
     transfer.blocks.block("blocked_viewer", "12345")
     transfer.triggers.save([{"id": "hello", "enabled": True, "match_mode": "exact", "text": "hello",
                             "case_sensitive": False, "probability": 1, "cooldown_seconds": 5,
@@ -248,7 +280,7 @@ async def test_both_provider_choices_transfer_without_credentials_and_legacy_sta
 async def test_desktop_export_server_preview_import_round_trip_and_restart(profiles):
     source = profiles("desktop")
     seed(source)
-    source.state.apply_command_settings("fate", send_as="reply")
+    source.state.apply_command_settings("followage", send_as="reply")
     # Exercise the actual desktop adapter: submit the shared coroutine through a
     # synthetic host, without opening a window or accessing keyrings/accounts.
     def submit(coroutine):
@@ -263,7 +295,7 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     random_responses = [f"Random reply {index} to {{sender}}" for index in range(30)]
     assert bridge.save_custom_command({
         "name": "randompool", "enabled": True, "response_mode": "random", "responses": random_responses, "send_as": "mention",
-        "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": [],
+        "count": 42, "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": [],
     }) == {"ok": True}
     destination = source.config.parent / "portable.zip"
     bridge._window = type("Window", (), {"create_file_dialog": lambda *args, **kwargs: (str(destination),)})()
@@ -275,8 +307,8 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     encoded = base64.b64encode(destination.read_bytes()).decode()
     payload, manifest, _ = unpack_configuration(encoded)
     assert manifest["format_version"] == 1
-    assert payload["commands"]["fate"]["aliases"] == ["destiny"]
-    assert payload["commands"]["fate"]["primary_name"] == "fortune"
+    assert payload["commands"]["followage"]["aliases"] == ["destiny"]
+    assert payload["commands"]["followage"]["primary_name"] == "fortune"
     assert next(item for item in payload["custom_commands"] if item["name"] == "randompool")["responses"] == random_responses
     assert "secret-client-sentinel" not in json.dumps(payload)
     assert "secret-gemini-sentinel" not in json.dumps(payload)
@@ -297,7 +329,7 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     preview = target.preview(encoded)
     assert file_state(target) == before
     assert not (target.config / "import-backups").exists()
-    assert len(preview["sections"]) == 9 and preview["preserved"] and preview["effects"]
+    assert len(preview["sections"]) == 8 and preview["preserved"] and preview["effects"]
     server = ApplicationManagement(target.app, target.settings)
     server._configuration_transfer = target
     result = await server.apply_configuration_import(encoded, preview["preview_token"], True)
@@ -329,11 +361,12 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
         assert replacement.custom_commands.get_by_name("randompool").responses == tuple(random_responses)
         assert replacement.custom_commands.get_by_name("randompool").response_mode == "random"
         assert replacement.custom_commands.get_by_name("randompool").send_as == "mention"
+        assert replacement.custom_commands.get_by_name("randompool").count == 42
         assert replacement.services.runtime_state.active_ai_personality == "Portable"
         assert replacement.services.runtime_state.profile_instructions == "Profile instructions."
-        assert replacement.services.runtime_state.get_command_settings("fate").aliases == ("destiny",)
-        assert replacement.services.runtime_state.get_command_settings("fate").primary_name == "fortune"
-        assert replacement.services.runtime_state.get_command_settings("fate").send_as == "reply"
+        assert replacement.services.runtime_state.get_command_settings("followage").aliases == ("destiny",)
+        assert replacement.services.runtime_state.get_command_settings("followage").primary_name == "fortune"
+        assert replacement.services.runtime_state.get_command_settings("followage").send_as == "reply"
         assert replacement.services.command_restrictions.match(target.app.settings.twitch_channel_user_id, "12345", "ask", "renamed")
         assert replacement.dispatcher._message_triggers.list()[0].id == "hello"
         assert not AppSettingsStore(target.settings._section.file).snapshot().ai.memory_enabled
@@ -343,11 +376,11 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     assert unpack_configuration(target.export()["archive_base64"])[0] == {**payload, "blocked_users": []}
 
 
-async def test_import_rejects_thirty_one_random_templates_without_writes(profiles):
+async def test_import_rejects_too_many_random_templates_without_writes(profiles):
     transfer = profiles("profile")
     seed(transfer)
     payload, _, _ = unpack_configuration(transfer.export()["archive_base64"])
-    payload["custom_commands"][0].update(response_mode="random", responses=[f"Reply {index}" for index in range(31)])
+    payload["custom_commands"][0].update(response_mode="random", responses=[f"Reply {index}" for index in range(101)])
     before = file_state(transfer)
     snapshot = transfer.snapshot()
     with pytest.raises(ValueError) as error:
@@ -371,7 +404,7 @@ async def test_confirmation_is_bound_to_archive_and_destination(profiles, change
     elif change == "state_changed":
         transfer.state.apply_profile_instructions("Changed since preview")
     elif change == "disk_changed":
-        transfer.fun.section.path.write_text('{"version":1,"fates":["External edit"]}')
+        transfer.config_file.path.write_text('{"schema_version":1,"external":true}')
     elif change == "expired":
         _, digest, fingerprint = transfer.pending[token]
         transfer.pending[token] = (0, digest, fingerprint)
@@ -452,17 +485,17 @@ async def test_domain_security_and_regression_validation(profiles, change):
     elif change == "primary_custom_alias":
         payload["commands"]["ask"]["primary_name"] = "greeting"
     elif change == "primary_duplicate_alias":
-        payload["commands"]["fate"].update(primary_name="destiny", aliases=["destiny"])
+        payload["commands"]["followage"].update(primary_name="destiny", aliases=["destiny"])
     elif change == "primary_empty":
-        payload["commands"]["fate"]["primary_name"] = ""
+        payload["commands"]["followage"]["primary_name"] = ""
     elif change == "primary_invalid":
-        payload["commands"]["fate"]["primary_name"] = "two words"
+        payload["commands"]["followage"]["primary_name"] = "two words"
     elif change == "primary_case":
-        payload["commands"]["fate"]["primary_name"] = "ASK"
+        payload["commands"]["followage"]["primary_name"] = "ASK"
     elif change == "collision":
-        payload["commands"]["fate"]["aliases"] = ["ask"]
+        payload["commands"]["followage"]["aliases"] = ["ask"]
     elif change == "custom_collision":
-        payload["custom_commands"][0]["name"] = "fate"
+        payload["custom_commands"][0]["name"] = "followage"
     elif change == "privacy_collision":
         payload["custom_commands"][0]["aliases"] = ["optout"]
     elif change == "invalid_template":
@@ -499,7 +532,6 @@ async def test_failure_restores_disk_and_unsaved_runtime_exactly(profiles, failu
     seed(source)
     target = profiles("target")
     target.state.apply_profile_instructions("Keep unsaved destination")
-    target.fun.apply(["Keep unsaved fate"], "fate")
     before = file_state(target)
     active = target.snapshot()
     encoded = source.export()["archive_base64"]
@@ -580,7 +612,7 @@ async def test_deflated_compatible_archive_and_saved_edit_after_import(profiles)
     target.apply(encoded, token, True)
     # Imported collections continue to use ordinary edits/persistence, including
     # aliases, permission floors and custom command IDs; no parallel store exists.
-    target.custom.save({**target.custom.list()[0].to_json(), "responses": ["Edited {sender}"]})
+    target.custom.save({**target.custom.get_by_name("hello").to_json(), "responses": ["Edited {sender}"]})
     target.state.save_ai_personality("Portable", "Edited style")
     target.state.set_ai_enabled(False)
     assert target.custom.get_by_name("hello").responses == ("Edited {sender}",)
@@ -596,9 +628,9 @@ async def test_legacy_command_archive_defaults_to_factory_primary_names(profiles
         value.pop("primary_name")
     encoded = pack_configuration(payload)
     target.apply(encoded, target.preview(encoded)["preview_token"], True)
-    fate = target.state.get_command_settings("fate")
-    assert fate.primary_name == "fate"
-    assert fate.aliases == ("destiny",) and not fate.enabled
+    followage = target.state.get_command_settings("followage")
+    assert followage.primary_name == "followage"
+    assert followage.aliases == ("destiny",) and not followage.enabled
     assert target.state.get_command_settings("ask").primary_name == "ask"
 
 
@@ -606,7 +638,7 @@ async def test_rollback_storage_failure_retains_exact_original_backups(profiles,
     source = profiles("source")
     seed(source)
     target = profiles("target")
-    target.fun.save(["Destination fate"], "fate")
+    target.state.save_profile_instructions("Destination instructions")
     before = file_state(target)
     encoded = source.export()["archive_base64"]
     token = target.preview(encoded)["preview_token"]
@@ -630,7 +662,7 @@ async def test_rollback_storage_failure_retains_exact_original_backups(profiles,
             assert (backup / item["backup"]).read_bytes() == data
 
 
-async def test_unrelated_fun_and_app_policy_fields_are_preserved(profiles):
+async def test_unrelated_sections_and_app_policy_fields_are_preserved(profiles):
     transfer = profiles("profile")
     transfer.settings.update_ai_memory(enabled=True)
     path = transfer.settings._section.path
@@ -638,13 +670,34 @@ async def test_unrelated_fun_and_app_policy_fields_are_preserved(profiles):
     existing["ai"]["cooldown_bypass_user_id"] = "999"
     write_section(path, "app", existing)
     transfer.settings = AppSettingsStore(transfer.settings._section.file)
-    write_section(path, "fun", {"version": 1, "future_option": "keep"})
+    write_section(path, "future_section", {"version": 1, "future_option": "keep"})
     encoded = transfer.export()["archive_base64"]
     token = transfer.preview(encoded)["preview_token"]
     transfer.apply(encoded, token, True)
-    assert read_section(path, "fun")["future_option"] == "keep"
+    assert read_section(path, "future_section")["future_option"] == "keep"
     assert transfer.settings.snapshot().ai.cooldown_bypass_user_id == "999"
     assert read_section(path, "app")["ai"]["cooldown_bypass_user_id"] == "999"
+
+
+async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(profiles):
+    source, target = profiles("priority-source"), profiles("priority-target")
+    roles = {"moderator": {"enabled": True, "cooldown_seconds": 15.0},
+             "vip": {"enabled": True, "cooldown_seconds": 0.0},
+             "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
+    source.settings.update_cooldown_priority(roles)
+    encoded = source.export()["archive_base64"]
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    assert asdict(target.settings.snapshot().cooldown_priority) == roles
+    assert target.app.settings.cooldown_priority == target.settings.snapshot().cooldown_priority
+    assert read_section(target.settings._section.path, "app")["cooldown_priority"] == roles
+
+    payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    del payload["cooldown_priority"]  # An archive from 1.7.1 or earlier.
+    other = profiles("priority-older")
+    other.settings.update_cooldown_priority({"subscriber": {"enabled": True, "cooldown_seconds": 5}})
+    encoded = pack_configuration(payload)
+    other.apply(encoded, other.preview(encoded)["preview_token"], True)
+    assert other.settings.snapshot().cooldown_priority.subscriber.enabled
 
 
 @pytest.mark.parametrize("case", ["cancel", "missing_window", "invalid_extension", "write_failure"])
@@ -755,7 +808,7 @@ async def test_personal_command_restrictions_and_notes_never_transfer(profiles):
     assert "SOURCE PRIVATE NOTE" not in json.dumps(payload)
     assert "command_restrictions" not in payload
     preview = target.preview(encoded)
-    assert any("private notes" in value for value in preview["preserved"])
+    assert "restrictions" in preview["preserved"]
     target.apply(encoded, preview["preview_token"], True)
     assert target.app.services.command_restrictions._path.read_bytes() == original
     assert target.app.services.command_restrictions.match("200", "456", "ask")

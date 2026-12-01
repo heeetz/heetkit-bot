@@ -62,6 +62,8 @@ def test_regex_budget_is_shared_across_patterns(monkeypatch: pytest.MonkeyPatch)
         ("\U0001d400\U0001d40b\U0001d40f\U0001d407\U0001d400", "words", "alpha"),
         ("FREE FOLLOWЕRS", "phrases", "free followers"),
         ("prefix ВАD42", "patterns", r"bad\d+"),
+        # Two single letters are ordinary short words, not a spaced-out one.
+        ("o k", None, None),
         ("Тесто и альфа-версия", None, None),
         ("Alphabet and tests are harmless", None, None),
         ("", None, None),
@@ -69,7 +71,7 @@ def test_regex_budget_is_shared_across_patterns(monkeypatch: pytest.MonkeyPatch)
 )
 def test_evaluation_reports_the_rule_used_by_live_filtering(text, category, rule) -> None:
     manager = FilterManager()
-    manager.replace_blocked_words(["alpha", "тест", "приклад"])
+    manager.replace_blocked_words(["alpha", "тест", "приклад", "ok"])
     manager.replace_blocked_phrases(["free followers", "плохая фраза", "небажана фраза"])
     manager.add_blocked_pattern(r"bad\d+")
 

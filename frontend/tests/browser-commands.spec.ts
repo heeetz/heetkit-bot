@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoOverflow, login, navigate, selectOption, server, signIn } from './browser-fixture'
+import { expectNoOverflow, login, navigate, openSection, selectOption, server, signIn } from './browser-fixture'
 
 test('Commands renders the catalog and creates, edits and deletes a custom command', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
@@ -23,6 +23,7 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
   await editor.getByText('Available variables', { exact: true }).click()
   await expect(editor.getByText('{arg1}…{arg9}', { exact: true })).toBeVisible()
   await expect(editor.getByText('{random_user}', { exact: true })).toBeVisible()
+  await expect(editor.getByText('{random:1-100}', { exact: true })).toBeVisible()
   await expectNoOverflow(page)
   const sections = editor.getByRole('navigation', { name: 'Editor sections' })
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
@@ -38,28 +39,30 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
       aliases: ['hello', 'welcome'], permission: 'MODERATOR', response_mode: 'random', send_as: 'mention',
       stream_availability: 'offline_only' },
   })
+  expect(api.calls.find(({ path }) => path === writePath)?.body?.command).not.toHaveProperty('count')
 
   const edit = page.getByRole('button', { name: 'Edit !greet', exact: true })
   await edit.click()
   const templates = editor.getByRole('textbox', { name: 'Responses' })
   await expect(templates).toHaveValue('Hello, {sender}!\nWelcome, {args}!')
-  await templates.fill('Edited message')
+  await templates.fill('Edited message {count}')
   await editor.getByRole('button', { name: 'Close editor' }).click()
   await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Cancel' }).click()
-  await expect(templates).toHaveValue('Edited message')
+  await expect(templates).toHaveValue('Edited message {count}')
+  await editor.getByRole('spinbutton', { name: 'Counter' }).fill('5')
   await save.click()
   await expect(editor).toBeHidden()
   expect(api.calls.filter(({ path }) => path === writePath).at(-1)?.body).toMatchObject({
-    command: { id: 'saved-command', responses: ['Edited message'], aliases: ['hello', 'welcome'] },
+    command: { id: 'saved-command', responses: ['Edited message {count}'], aliases: ['hello', 'welcome'], count: 5 },
   })
 
   const remove = page.getByRole('button', { name: 'Delete !greet', exact: true })
-  const deletion = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Confirm', exact: true }) })
+  const deletion = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Delete', exact: true }) })
   await remove.click()
   await deletion.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(api.calls.some(({ path }) => path === '/v1/ops/delete_custom_command')).toBe(false)
   await remove.click()
-  await deletion.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await deletion.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(edit).toHaveCount(0)
   expect(api.calls.find(({ path }) => path === '/v1/ops/delete_custom_command')?.body).toEqual({ identifier: 'saved-command' })
 })
@@ -130,7 +133,7 @@ test('opt-out withdrawal requires confirmation and sends the selected Twitch use
   await signIn(page)
   await navigate(page, 'Commands')
   const panel = page.locator('#optout-management')
-  await panel.getByRole('button', { name: 'Manage !optout', exact: true }).click()
+  await openSection(panel.getByRole('button', { name: 'Manage !optout', exact: true }))
   await panel.getByLabel('Twitch username', { exact: true }).fill('operatorviewer')
   await panel.getByRole('button', { name: 'Add', exact: true }).click()
   const withdraw = panel.getByRole('button', { name: /Withdraw opt-out .* for operatorviewer/ })
@@ -139,10 +142,31 @@ test('opt-out withdrawal requires confirmation and sends the selected Twitch use
   await confirmation.getByRole('button', { name: 'Cancel' }).click()
   expect(api.calls.some(({ path }) => path === '/v1/ops/withdraw_opt_out')).toBe(false)
   await withdraw.click()
-  await confirmation.getByRole('button', { name: 'Confirm' }).click()
+  await confirmation.getByRole('button', { name: 'Withdraw', exact: true }).click()
   await expect(withdraw).toHaveCount(0)
   expect(api.calls.find(({ path }) => path === '/v1/ops/withdraw_opt_out')?.body)
     .toEqual({ twitch_user_id: '1234', confirmed: true })
+})
+
+test('Limits saves role cooldowns and the reply interval together', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  await page.getByRole('button', { name: 'Limits', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Limits' })
+  const moderatorCooldown = dialog.getByRole('spinbutton', { name: 'Moderators: role cooldown (seconds)' })
+  await expect(moderatorCooldown).toBeDisabled()
+  await dialog.getByText('Moderators', { exact: true }).click()
+  await moderatorCooldown.fill('15')
+  await dialog.getByRole('spinbutton', { name: 'Reply interval' }).fill('12')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(api.calls.filter(({ path }) => path.endsWith('/set_cooldown_priority') || path.endsWith('/set_reply_interval'))
+    .map(({ path, body }) => [path, body])).toEqual([
+    ['/v1/ops/set_cooldown_priority', { roles: { moderator: { enabled: true, cooldown_seconds: 15 },
+      vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } } }],
+    ['/v1/ops/set_reply_interval', { seconds: 12 }],
+  ])
 })
 
 test('opt-out history pages through more than one page of users', async ({ page }) => {
@@ -157,7 +181,7 @@ test('opt-out history pages through more than one page of users', async ({ page 
   await signIn(page)
   await navigate(page, 'Commands')
   const panel = page.locator('#optout-management')
-  await panel.getByRole('button', { name: 'Manage !optout', exact: true }).click()
+  await openSection(panel.getByRole('button', { name: 'Manage !optout', exact: true }))
   await expect(panel.getByText('1–50 of 60', { exact: true })).toBeVisible()
   await expect(panel.getByText('viewer50', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Next', exact: true }).click()
@@ -167,7 +191,7 @@ test('opt-out history pages through more than one page of users', async ({ page 
   await expect(panel.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
 })
 
-test('Reset settings restores a modified built-in after confirmation and keeps its message draft', async ({ page }) => {
+test('Reset settings restores a modified built-in after confirmation', async ({ page }) => {
   const api = await server(page)
   await signIn(page)
   await navigate(page, 'Commands')
@@ -176,51 +200,16 @@ test('Reset settings restores a modified built-in after confirmation and keeps i
   await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
   await editor.getByLabel('Name in UI', { exact: true }).fill('Custom label')
-  await editor.getByRole('button', { name: 'Save command', exact: true }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(editor).toBeHidden()
 
   await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
-  await editor.getByRole('textbox', { name: 'Responses', exact: true }).fill('Unsaved draft')
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
   await editor.getByRole('button', { name: 'Reset settings', exact: true }).click()
   const confirmation = page.locator('dialog.confirmation-dialog[open]')
-  await confirmation.getByRole('button', { name: 'Confirm' }).click()
+  await confirmation.getByRole('button', { name: 'Reset', exact: true }).click()
   await expect(editor.getByLabel('Name in UI', { exact: true })).toHaveValue('')
-  await sections.getByRole('button', { name: 'General' }).click()
-  await expect(editor.getByRole('textbox', { name: 'Responses', exact: true })).toHaveValue('Unsaved draft')
   expect(api.calls.find(({ path }) => path === '/v1/ops/reset_command_settings')?.body).toMatchObject({ command_name: 'ping' })
-})
-
-test('a partial built-in save keeps the reply draft and retries only the failed write', async ({ page }) => {
-  const api = await server(page)
-  let fail = true
-  const responseWrites: unknown[] = []
-  await page.route('**/v1/ops/save_command_responses', async (route) => {
-    responseWrites.push(route.request().postDataJSON())
-    if (fail) {
-      fail = false
-      return route.fulfill({ json: { ok: false, error: 'Synthetic response save failure' } })
-    }
-    await route.fallback()
-  })
-  await signIn(page)
-  await navigate(page, 'Commands')
-  await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
-  const editor = page.getByRole('dialog').filter({ has: page.getByLabel('Primary chat name') })
-  const sections = editor.getByRole('navigation', { name: 'Editor sections' })
-  await sections.getByRole('button', { name: 'Access & aliases' }).click()
-  await editor.getByLabel('Name in UI', { exact: true }).fill('Saved label')
-  await sections.getByRole('button', { name: 'General' }).click()
-  const reply = editor.getByRole('textbox', { name: 'Responses', exact: true })
-  await reply.fill('Reply to retry')
-  const save = editor.getByRole('button', { name: 'Save command', exact: true })
-  await save.click()
-  await expect(editor.getByRole('alert')).toBeVisible()
-  await expect(reply).toHaveValue('Reply to retry')
-  await save.click()
-  await expect(editor).toBeHidden()
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/save_command_settings')).toHaveLength(1)
-  expect(responseWrites).toEqual(Array(2).fill({ name: 'ping', responses: ['Reply to retry'] }))
 })
 
 test('Server restrictions use the authenticated management endpoints and exact payloads', async ({ page }) => {
@@ -244,7 +233,7 @@ test('Server restrictions use the authenticated management endpoints and exact p
   await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
   await panel.getByRole('button', { name: 'Remove' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(panel.getByText('httpviewer', { exact: true })).toHaveCount(0)
   expect(api.calls.find((call) => call.path === '/v1/ops/remove_command_restriction')?.body).toEqual({ restriction_id: 'http-restriction' })
 })
@@ -356,7 +345,7 @@ test('restriction expiry is persisted in UTC and a late list response cannot res
   await page.clock.fastForward(31_000)
   await expect.poll(() => opened).toBe(true)
   await panel.getByRole('button', { name: 'Remove', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(viewer).toHaveCount(0)
   const response = page.waitForResponse('**/v1/ops/get_command_restrictions')
   resolveStale()

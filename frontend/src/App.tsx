@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import SetupChecklist from './components/SetupChecklist'
 import {
   type AIProviderSettings,
@@ -15,12 +15,6 @@ import {
   twitchConnectionLabel,
   waitForBridge,
 } from './bridge'
-import CommandsPage from './pages/CommandsPage'
-import AIPage from './pages/AIPage'
-import AnalyticsPage from './pages/AnalyticsPage'
-import FiltersPage from './pages/FiltersPage'
-import SettingsPage from './pages/SettingsPage'
-import AboutPage from './pages/AboutPage'
 import FeedbackToast from './components/FeedbackToast'
 import LogEventSummary, { logEventClassNames } from './components/LogEventSummary'
 import { Select } from './components/Select'
@@ -29,7 +23,7 @@ import HelpTip from './components/HelpTip'
 import NavIcon from './components/NavIcon'
 import BrowserSession from './components/BrowserSession'
 import DesktopStartup from './components/DesktopStartup'
-import Confirmation from './components/Confirmation'
+import Confirmation, { useConfirmation } from './components/Confirmation'
 import { RecentCommands, StreamActivity } from './components/DashboardActivity'
 import DashboardQuickControls from './components/DashboardQuickControls'
 import { useChatLeaderboards } from './useChatLeaderboards'
@@ -41,7 +35,39 @@ import { common } from './i18n/common'
 import { dashboard } from './i18n/dashboard'
 import { logs as logsCatalog } from './i18n/logs'
 import { catalogFor, useCatalog, useI18n } from './i18n/core'
+// Page styles stay in the first stylesheet, before styles.css, so lazy pages keep the cascade order.
+import './components/announcement-editor.css'
+import './pages/commands-refresh.css'
+import './components/ai-setup.css'
+import './pages/analytics.css'
+import './components/settings-layout.css'
+import '@fontsource-variable/inter/wght.css'
 import './styles.css'
+
+function PageLoadFailed() {
+  const text = useCatalog(common)
+  return <div className="card" role="alert"><p>{text.pageLoadFailed}</p>
+    <button className="secondary" onClick={() => window.location.reload()}>{text.reloadPanel}</button></div>
+}
+
+// Pages load on first visit, so the Dashboard starts from a smaller bundle. After an
+// update the old page files are gone; the open panel then offers a reload.
+function lazyPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  return lazy(() => load().catch(() => ({ default: PageLoadFailed as ComponentType<P> })))
+}
+
+const CommandsPage = lazyPage(() => import('./pages/CommandsPage'))
+const FiltersPage = lazyPage(() => import('./pages/FiltersPage'))
+const AIPage = lazyPage(() => import('./pages/AIPage'))
+const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'))
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'))
+const AboutPage = lazyPage(() => import('./pages/AboutPage'))
+const CommandLimitsDialog = lazyPage(() => import('./components/CommandLimitsDialog'))
+
+function PageLoading({ children }: { children: ReactNode }) {
+  const text = useCatalog(common)
+  return <Suspense fallback={<p className="muted" role="status">{text.loading}</p>}>{children}</Suspense>
+}
 
 const sections = ['Dashboard', 'Commands', 'Filters', 'AI', 'Logs', 'Analytics', 'Settings', 'About'] as const
 type Section = (typeof sections)[number]
@@ -84,6 +110,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
 }) {
   const text = useCatalog(dashboard)
   const commonText = useCatalog(common)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt, time } = useI18n()
   const operationText = text.operation
   const browserOperationModes = browserOperationModeValues.map((value) => ({ value, label: operationText.modes[value] }))
@@ -97,7 +124,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
     setRestartError('')
     setRestarting(true)
     try {
-      if (await restartDesktop()) return
+      if (await restartDesktop(confirm)) return
     } catch (reason) {
       setRestartError(reason instanceof Error ? reason.message : catalogFor(dashboard).restartFailed)
     }
@@ -178,8 +205,10 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
       cause: recoveryCause, attempt: recovery.attempt, elapsed: recovery.elapsed_seconds,
     }) + (recovery.next_retry_seconds == null ? '' : fmt(text.nextRetry, { seconds: recovery.next_retry_seconds }))
     : ''
-  const connectionHint = !status || !setup || needsTwitchSetup || pendingRestart
-    ? ''
+  // An unfinished Twitch setup is explained here; the setup guide below holds its only button.
+  const connectionHint = !status || !setup ? ''
+    : needsTwitchSetup ? isBrowserMode() ? text.notice.serverSetup : text.notice.enterSetup
+    : pendingRestart ? ''
     : connectionState === 'auth_required'
       ? isBrowserMode()
         ? operation?.mode === 'disabled' ? text.hints.serverAuthDisabled : text.hints.serverAuth
@@ -234,22 +263,21 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
         </div>}
       </article>
       {setup && <SetupChecklist twitchConfigured={!needsTwitchSetup} twitchAuthorized={Boolean(setup.twitch.saved_bot_authorization)} twitchPending={needsApply} aiConfigured={aiConfigured} onTwitch={() => onNavigate('Settings', 'twitch-settings')} onAI={() => onNavigate('AI', 'ai-models')} />}
-      {(needsTwitchSetup || pendingRestart || pendingReconnect || setupError) && (
+      {(pendingRestart || pendingReconnect || setupError) && (
         <article className="card dashboard-notice setup-card">
           <div>
-            <h2>{setupError ? text.notice.attention : pendingRestart ? text.notice.restart : needsTwitchSetup ? text.notice.finish : text.notice.pending}</h2>
+            <h2>{setupError ? text.notice.attention : pendingRestart ? text.notice.restart : text.notice.pending}</h2>
             <p>{setupError || (pendingRestart
               ? setup?.twitch.requires_restart ? text.notice.restartIdentity : text.notice.restartCleanup
               : isBrowserMode() ? text.notice.serverSetup
-                : needsTwitchSetup ? text.notice.enterSetup
-                  : status?.running
+                : status?.running
                   ? text.notice.reconnect
                   : text.notice.apply)}</p>
             {restartError && <p className="inline-error" role="alert">{restartError}</p>}
           </div>
           <div className="row-actions">
             <button className="secondary" onClick={() => onNavigate('Settings', 'twitch-settings')}>
-              {needsTwitchSetup ? text.notice.configure : text.notice.review}
+              {text.notice.review}
             </button>
             {pendingRestart && <button className="primary" disabled={restarting || Boolean(busy)} onClick={() => void restartTwitch()}>{restarting ? text.notice.restarting : text.notice.restartNow}</button>}
           </div>
@@ -292,6 +320,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
           onOpenAnalytics={() => onNavigate('Analytics', 'analytics-chatters')} />
       </div>
       <RecentCommands onOpenLogs={() => onNavigate('Logs')} />
+      {confirmation}
     </section>
   )
 }
@@ -434,7 +463,7 @@ function LogsPage() {
   return (
     <section className="card logs-card">
       <div className="section-heading">
-        <div><p className="label">{text.eyebrow}</p><h2>{text.title}</h2></div>
+        <h2>{text.title}</h2>
         <div className="row-actions">
           <HelpTip label={text.helpLabel}>
             <ul>{text.help.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -476,12 +505,12 @@ function LogsPage() {
       </div>
       <p className="log-policy" id="log-action-help">{text.actionHelp}</p>
       {requestId && <p className="log-policy">{fmt(text.linkedRequest, { id: requestId })}<button className="secondary" onClick={() => setRequestId('')}>{text.allRequests}</button></p>}
-      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
+      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} confirmLabel={text.exportConfirm} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
       {exportNotice && <p className="log-policy" role="status">{exportNotice}</p>}
       {error && <div className="inline-error log-error">{error}</div>}
       <div className="log-console">
         {visibleEntries.length === 0 && (
-          <p className="log-empty">
+          <p className="empty-state-inline log-empty">
             {entries.length === 0
               ? text.emptyNone
               : text.emptyFiltered}
@@ -499,7 +528,7 @@ function LogsPage() {
               </pre>
               {entry.text !== null && entry.text !== undefined && <pre className="log-raw log-content">{entry.text}</pre>}
               {entry.text_truncated && <p className="inline-error">{text.truncated}</p>}
-              <details className="log-details"><summary>{text.details}</summary>
+              <details className="disclosure log-details"><summary>{text.details}</summary>
                 <dl>{Object.entries(entry.context).map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>
                 {entry.context.request_id && <button className="secondary" onClick={() => {
                   setRequestId(String(entry.context.request_id))
@@ -518,7 +547,8 @@ function LogsPage() {
 
 function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean }) {
   const [section, setSection] = useState<Section>('Dashboard')
-  const [aboutVisited, setAboutVisited] = useState(false)
+  // A visited page stays mounted while hidden, so its drafts survive switching pages.
+  const [visited, setVisited] = useState<ReadonlySet<Section>>(() => new Set(['Dashboard']))
   const [navigationTarget, setNavigationTarget] = useState<{ id?: string } | null>(null)
   const main = useRef<HTMLElement | null>(null)
   const sidebar = useRef<HTMLElement | null>(null)
@@ -528,14 +558,23 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const [actionBusy, setActionBusy] = useState('')
   const updates = useUpdateCheck(windowsDesktop)
   const shellText = useCatalog(shell)
+  const [limitsOpen, setLimitsOpen] = useState(false)
   const commonText = useCatalog(common)
   const dashboardText = useCatalog(dashboard)
 
   const navigate = (nextSection: Section, targetId?: string) => {
-    if (nextSection === 'About') setAboutVisited(true)
+    setVisited((current) => current.has(nextSection) ? current : new Set(current).add(nextSection))
     setSection(nextSection)
     setNavigationTarget({ id: targetId })
   }
+
+  useEffect(() => {
+    // The phone top bar scrolls sideways: keep the active section visible without scrolling the page.
+    const nav = sidebar.current?.querySelector('nav')
+    const active = nav?.querySelector<HTMLElement>('.nav-section > button[aria-current="page"]')
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return
+    nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2
+  }, [section])
 
   useEffect(() => {
     // The Desktop tray opens About when an update is available.
@@ -756,7 +795,10 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         <div className="page-content">
           <header className="page-header"><h1>{shellText.sections[section]}</h1>
             {section === 'Dashboard' && windowsDesktop && updates.result?.update_available && <button type="button" className="secondary dashboard-update"
-              onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}</header>
+              onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}
+            {section === 'Commands' && <button type="button" className="secondary" aria-haspopup="dialog"
+              onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button>}</header>
+          {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
           <FeedbackToast error={error} onDismiss={() => setError('')} />
           {section === 'Dashboard' && (
             <Dashboard
@@ -771,13 +813,13 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               onNavigate={navigate}
             />
           )}
-          <div hidden={section !== 'Commands'}><CommandsPage active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></div>
-          <div hidden={section !== 'Filters'}><FiltersPage active={section === 'Filters'} /></div>
-          <div hidden={section !== 'AI'}><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></div>
+          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage active={section === 'Filters'} /></PageLoading></div>}
+          {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
-          {section === 'Analytics' && <AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} />}
-          <div hidden={section !== 'Settings'}><SettingsPage active={section === 'Settings'} status={status} /></div>
-          {aboutVisited && <div hidden={section !== 'About'}><AboutPage updates={updates} /></div>}
+          {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}
+          {visited.has('Settings') && <div hidden={section !== 'Settings'}><PageLoading><SettingsPage active={section === 'Settings'} status={status} /></PageLoading></div>}
+          {visited.has('About') && <div hidden={section !== 'About'}><PageLoading><AboutPage updates={updates} /></PageLoading></div>}
         </div>
       </main>
     </div>

@@ -308,10 +308,20 @@ an exact trusted same-origin browser request is allowed, with unrelated cookies
 ignored. A cookie alone cannot authorize reads, login or mutations. No CORS policy or cookie
 is issued. Public static assets carry no configuration or credentials, refuse
 cross-site loading, and use a restrictive content security policy. Only the entry
-page, icon and named compiled JS/CSS assets can be served; profiles, source maps
-and arbitrary paths are excluded. Assets are limited to 4 MiB each. Compiled JS/CSS
-files are named by content hash, so they are sent compressed and the browser may cache
-them; the entry page and every API response stay `no-store` and uncompressed.
+page, icon and named compiled JS/CSS and bundled font (`.woff2`) assets can be served;
+profiles, source maps and arbitrary paths are excluded. Assets are limited to 4 MiB each.
+Compiled assets are named by content hash, so the browser may cache them; JS/CSS are
+sent compressed (fonts already are). The entry page and every API response stay
+`no-store` and uncompressed. Each panel page is its own compiled file, loaded the first
+time the page opens; if a panel left open across an update cannot load a page, it
+offers to reload.
+
+Authenticated requests are limited to 120 per minute for each session (and for the
+management token itself) and 600 per minute for all of them together, at most 16 at
+a time. A visible Dashboard tab uses about 40 per minute, so several open tabs or
+devices do not slow each other down. Over the limit the API answers 429
+`management_request_limit_reached`. Unauthenticated and asset requests have their
+own separate 120-per-minute limits.
 
 This native Python example reads the private token into memory and does not print
 it. It also avoids environment-configured HTTP proxies:
@@ -368,7 +378,7 @@ with `{}`.
 | `cancel_twitch_authorization` | `{}` | cancels this session's pending attempt |
 | `get_app_status` | Running, Twitch connection state, session uptime, account/channel and `operation` policy/monitor status | ? |
 | `export_configuration` | `{}` | returns `filename` and ZIP `archive_base64` |
-| `preview_configuration_import` | `archive_base64` | validates ZIP and returns a ten-minute `preview_token`, source `application_version`, `format_version`, replacement `sections` with counts/details, `effects` and `preserved` settings |
+| `preview_configuration_import` | `archive_base64` | validates ZIP and returns a ten-minute `preview_token`, source `application_version`, `format_version`, replacement `sections` with counts/details, `effects` and `preserved` settings. Section names, `effects` and `preserved` are stable codes; a detail is either plain data (a name) or `{code, params}`, and the panel shows both in its UI language |
 | `apply_configuration_import` | The same `archive_base64`, `preview_token` and `confirmed: true` | saves/applies only after revalidation against the preview and unchanged destination |
 | `get_reply_interval`, `set_reply_interval` | `{}` / `seconds` (integer 0–60) | minimum pause between bot replies; saves and applies at once; installation-local, not exported |
 | `start_bot`, `stop_bot` | `{}` | clear or save the manual stop (`paused`) and reconcile, `changed` and current `operation`; completion is asynchronous |
@@ -378,9 +388,6 @@ with `{}`.
 | `save_builtin_enabled` | Stable `command_name` and boolean `enabled`. Saves only the enabled state and clears legacy removal when enabling. A name conflict returns an error and leaves the command disabled. | ? |
 | `reset_command_settings`, `remove_builtin_command`, `restore_builtin_command` | `command_name`. Reset accepts `preserve_enabled: true` to keep the enabled state. Factory administrative permission floors remain enforced. | ? |
 | `apply_command_settings`, `reset_all_builtin_commands` | Apply uses the same settings as Save for the session. Reset all restores factory settings and responses and accepts `preserve_enabled: true` to keep each enabled state. | ? |
-| `save_command_responses` | `name` (`fate`), `responses` (list of text) | ? |
-| `reset_command_responses` | `name` | ? |
-| `apply_command_responses` | Same as responses Save, session-only | ? |
 | `get_custom_commands` | Commands, allowed template variables and permissions. Optional `creation_order` orders entries created in the profile alongside chat reactions. | ? |
 | `get_announcements`, `save_announcements` | Read: saved schedules plus transient `status` (`next_run_at`, `last_sent_at`, `last_outcome`, `eligible_messages`). Save: complete `announcements` list, at most 50 | each has UUID `id` (null/omitted for new rows), `name` (80 UTF-8 bytes), `enabled`, `messages` (1–30 single lines, 450 UTF-8 bytes each), `message_mode` (`single`/`random`), optional `delivery_mode` (`regular`/`highlighted`, defaults to `regular` for older clients/archives), `interval_seconds` (60–86400), `min_messages` (0–1000), `stream_availability` (`anytime`/`live_only`/`offline_only`). Saved edits restart full intervals; both hosts enforce announcement availability. Highlighted sends use the configured user token and channel accent; 401/403 produce `authorization_required`/`permission_denied`, without Regular fallback. Body limit: 768 KiB. See [announcements](commands.md#scheduled-announcements). |
 | `save_custom_command` | `command` object in the existing command format: `name`, `enabled`, `responses`, `permission`, `per_user_seconds`, `global_seconds`, `aliases` | an existing `id` edits that command; existing optional response-mode/burst fields are supported |

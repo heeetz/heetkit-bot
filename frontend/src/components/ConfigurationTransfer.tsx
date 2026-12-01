@@ -1,9 +1,11 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { useCatalog, useI18n } from '../i18n/core'
 import { settingsText } from '../i18n/settings'
+import { aiText } from '../i18n/ai'
 
 import {
   type ConfigurationImportPreviewResponse,
+  type ConfigurationImportSection,
   waitForBridge,
 } from '../bridge'
 
@@ -54,7 +56,18 @@ export default function ConfigurationTransfer() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const text = useCatalog(settingsText).transfer
+  const ai = useCatalog(aiText)
   const { fmt } = useI18n()
+  const label = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : key
+  const detailText = (item: NonNullable<ConfigurationImportSection['details']>[number]) => {
+    if (typeof item === 'string') return item
+    const params = { ...item.params }
+    if (typeof params.thinking === 'string') params.thinking = params.thinking === 'default' ? ai.setup.providerDefault : label(ai.setup.thinkingLevels, params.thinking)
+    if (typeof params.search === 'string') params.search = label(text.details, params.search)
+    if (typeof params.mode === 'string') params.mode = label({ auto: ai.language.auto, limited: ai.language.limited }, params.mode)
+    if (item.code === 'count' && typeof params.name === 'string') params.name = label(text.details, params.name)
+    return Object.hasOwn(text.details, item.code) ? fmt((text.details as Record<string, string>)[item.code], params) : item.code
+  }
 
   const resetSelection = () => {
     setSelection(null)
@@ -206,13 +219,13 @@ export default function ConfigurationTransfer() {
             <table>
               <thead><tr><th>{text.included}</th><th>{text.incoming}</th><th>{text.current}</th></tr></thead>
               <tbody>{selection.preview.sections.map((section) => (
-                <tr key={section.name}><td><strong>{section.name}</strong>{section.details && section.details.length > 0
-                  ? <span className="configuration-import-details">{section.details.join(' · ')}</span> : null}</td><td>{section.incoming_count}</td><td>{section.current_count}</td></tr>
+                <tr key={section.name}><td><strong>{label(text.sectionNames, section.name)}</strong>{section.details && section.details.length > 0
+                  ? <span className="configuration-import-details">{section.details.map(detailText).join(' · ')}</span> : null}</td><td>{section.incoming_count}</td><td>{section.current_count}</td></tr>
               ))}</tbody>
             </table>
           </div>
-          {selection.preview.effects.length > 0 && <div><strong>{text.effects}</strong><ul>{selection.preview.effects.map((effect) => <li key={effect}>{effect}</li>)}</ul></div>}
-          {selection.preview.preserved.length > 0 && <div><strong>{text.preserved}</strong><ul>{selection.preview.preserved.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+          {selection.preview.effects.length > 0 && <div><strong>{text.effects}</strong><ul>{selection.preview.effects.map((effect) => <li key={effect}>{label(text.effectItems, effect)}</li>)}</ul></div>}
+          {selection.preview.preserved.length > 0 && <div><strong>{text.preserved}</strong><ul>{selection.preview.preserved.map((item) => <li key={item}>{label(text.preservedItems, item)}</li>)}</ul></div>}
           <p className="configuration-import-confirmation">{text.confirmation}</p>
           <div className="settings-actions">
             <button className="secondary" disabled={Boolean(busy)} onClick={cancelImport}>{text.cancelImport}</button>

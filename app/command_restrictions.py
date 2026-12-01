@@ -207,6 +207,14 @@ class CommandRestrictionStore:
                 raise UserError("command_restrictions.migrating_ai_blocks_exceeds_private_restriction")
             return rules
 
+    def rename_command(self, old: str, new: str) -> None:
+        """Point restrictions at a command's new id, for example a built-in turned custom."""
+        with self._lock:
+            rules = tuple(replace(rule, command_ids=tuple(new if item == old else item for item in rule.command_ids))
+                          if old in rule.command_ids else rule for rule in self._rules)
+            if rules != self._rules:
+                self._save(rules)
+
     def remove(self, identifier: object) -> None:
         with self._lock:
             self.get(identifier)

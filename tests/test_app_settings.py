@@ -10,6 +10,8 @@ from typing import cast
 
 import pytest
 
+from app.config.cooldown_priority import CooldownPriority, PriorityRole
+
 from app.app_settings import (
     APP_SETTINGS_VERSION,
     AIModelPair,
@@ -74,6 +76,7 @@ def test_partial_and_invalid_app_settings_fall_back_individually(
                 "startup": {"auto_start_bot": "yes", "paused": "yes"},
                 "ai": {"memory_enabled": "yes"},
                 "chat": {"reply_interval_seconds": 61},
+                "cooldown_priority": {"moderator": {"enabled": True, "cooldown_seconds": -5}},
             })
 
     with caplog.at_level(logging.WARNING):
@@ -95,15 +98,19 @@ def test_app_settings_store_saves_atomically_and_reloads(tmp_path) -> None:
         auto_start_bot=True,
     )
     store.update_paused(True)
-    updated = store.update_reply_interval(12)
+    store.update_reply_interval(12)
     with pytest.raises(ValueError):
         store.update_reply_interval(61)
+    updated = store.update_cooldown_priority({"moderator": {"enabled": True, "cooldown_seconds": 10}})
+    with pytest.raises(ValueError):
+        store.update_cooldown_priority({"vip": {"enabled": "yes"}})
 
     assert updated == AppSettings(
         window=WindowSettings(start_minimized=True, minimize_to_tray=True),
         startup=StartupSettings(auto_start_bot=True, paused=True),
         ai=AISettings(memory_enabled=False),
         chat=ChatSettings(reply_interval_seconds=12),
+        cooldown_priority=CooldownPriority(moderator=PriorityRole(enabled=True, cooldown_seconds=10)),
     )
     assert AppSettingsStore(ConfigFile(settings_path)).snapshot() == updated
     assert read_section(settings_path, "app") == {
@@ -136,6 +143,11 @@ def test_app_settings_store_saves_atomically_and_reloads(tmp_path) -> None:
         },
         "interface": {"language": "en"},
         "chat": {"reply_interval_seconds": 12},
+        "cooldown_priority": {
+            "moderator": {"enabled": True, "cooldown_seconds": 10},
+            "vip": {"enabled": False, "cooldown_seconds": 0.0},
+            "subscriber": {"enabled": False, "cooldown_seconds": 0.0},
+        },
     }
     assert list(tmp_path.glob(".app_settings.json.*.tmp")) == []
 

@@ -41,6 +41,7 @@ app/resources/filters/**
 !app/resources/filters/blocked_patterns.txt
 !LICENSE
 !NOTICE
+!third_party_licenses/frontend/inter/LICENSE
 !frontend/
 frontend/**
 !frontend/package.json

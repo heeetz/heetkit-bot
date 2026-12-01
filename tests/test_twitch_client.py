@@ -302,7 +302,6 @@ async def test_filter_diagnostic_stays_suppressed_when_privacy_lookup_fails():
 async def test_real_ingress_exposes_wait_and_quarantine_without_dispatching_dropped_input(tmp_path, caplog):
     from app.commands.fun import register_fun_commands
     from app.commands.registry import CommandRegistry
-    from app.fun_settings import FunSettingsStore
     from app.custom_commands import CustomCommandStore
     from app.services.twitch import TwitchAPIService
     from app.utils.cooldown import CooldownManager
@@ -318,7 +317,7 @@ async def test_real_ingress_exposes_wait_and_quarantine_without_dispatching_drop
     services = SimpleNamespace(users=users, filter_manager=AllowingFilterManager(), settings=settings,
                                twitch=TwitchAPIService(), runtime_state=None)
     registry = CommandRegistry()
-    register_fun_commands(registry, FunSettingsStore(ConfigFile(tmp_path / "fun.json")))
+    register_fun_commands(registry)
     custom = CustomCommandStore(ConfigFile(tmp_path / "custom.json"), set(registry.names()))
     custom.save(dict(name="tg", enabled=True, responses=["Synthetic reply"], permission="MODERATOR",
                      aliases=[], per_user_seconds=0, global_seconds=0, response_mode="burst"))
@@ -469,13 +468,12 @@ async def test_manual_bot_account_messages_reach_filters_persistence_and_dispatc
 async def test_duplicate_burst_delivery_does_not_start_a_second_burst(tmp_path, arguments, count) -> None:
     from app.commands.fun import register_fun_commands
     from app.commands.registry import CommandRegistry
-    from app.fun_settings import FunSettingsStore
     from app.custom_commands import CustomCommandStore
     from app.utils.cooldown import CooldownManager
 
     settings = build_settings()
     registry = CommandRegistry()
-    register_fun_commands(registry, FunSettingsStore(ConfigFile(tmp_path / "fun.json")))
+    register_fun_commands(registry)
     state = RuntimeState()
     state.configure_commands(registry.definitions())
     custom = CustomCommandStore(ConfigFile(tmp_path / "custom.json"), set(registry.names()))

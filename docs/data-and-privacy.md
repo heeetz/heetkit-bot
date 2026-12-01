@@ -55,7 +55,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 
 | Location | Stored data | Retention |
 | --- | --- | --- |
-| `config/config.json` | Commands, settings (including the manual stop and reply interval), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
+| `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
@@ -196,8 +196,9 @@ also deletes opt-outs and allows recollection. Confirm the local scope privately
 
 Use **Settings > Configuration transfer** to export a ZIP, preview it on the destination
 and confirm import. Included collections replace destination settings. The preview
-expires after ten minutes. Commands, response pools, personalities, instructions, AI
-settings, filters, triggers and schedules transfer, including applied session edits.
+expires after ten minutes. Commands, command counters, personalities, instructions, AI
+settings, role cooldowns, filters, triggers and schedules transfer, including applied session
+edits.
 
 Keys, OAuth, management credentials, personal databases, opt-outs, private restrictions,
 machine paths and host preferences are excluded. Text in configuration can still be
@@ -228,7 +229,13 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
+The first start after the Fate change turns the former `!fate` built-in into an
+ordinary custom Random command with the same name, aliases, access, cooldowns and
+text. It first copies `config.json` into `config/backup-fate/`. A profile with more
+than 100 Fate responses keeps the first 100 and logs how many were dropped; the
+full list stays in that backup. Older versions do not read the new command.
+
 Unreadable/future settings stay intact and refuse saves/resets. Stop, back up and repair
 only the named file. Lossy saves retain exact `<filename>.<unique-id>.recovery` copies;
-these, `backup-1.6/` and import backups have no automatic expiry. Review/delete them separately.
+these, `backup-1.6/`, `backup-fate/` and import backups have no automatic expiry. Review/delete them separately.
 Rotate exposed credentials at their provider and follow [SECURITY.md](../SECURITY.md).

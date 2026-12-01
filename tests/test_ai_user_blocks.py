@@ -19,7 +19,6 @@ from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.config.settings import Settings
 from app.runtime_paths import RuntimePaths, prepare_runtime_data
 from app.runtime_state import RuntimeState
-from app.fun_settings import FunSettingsStore
 from app.services.ai_request_policy import AIRequestPolicy
 from app.services.contracts import AIReply
 from app.services.filter_manager import FilterManager
@@ -35,7 +34,7 @@ def setup(root):
     registry = CommandRegistry()
     register_ai_commands(registry)
     register_info_commands(registry)
-    register_fun_commands(registry, FunSettingsStore(ConfigFile(root / "fun.json")))
+    register_fun_commands(registry)
     with_alias = CommandRegistry()
     for definition in registry.definitions():
         with_alias.register(replace(definition, aliases=("question",)) if definition.name == "ask" else definition)

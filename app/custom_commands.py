@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import random
+import re
+from datetime import datetime
 from string import Formatter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -27,7 +29,17 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 2
 MAX_RESPONSE_LENGTH = CHAT_RESPONSE_BYTES
 MAX_POSITIONAL_ARGUMENTS = 9
-VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user")
+MAX_RESPONSES = 100
+VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user",
+             "channel", "time", "game", "title", "uptime", "count")
+# Variables that take a value after a colon: {random:1-100}, {pick:a|b|c}.
+OPTION_VARIABLES = ("random", "pick")
+STREAM_VARIABLES = frozenset({"game", "title", "uptime"})
+MAX_RANDOM_BOUND = 1_000_000_000
+MAX_COUNT = 1_000_000_000
+# A moderator's first argument that changes a counter instead of adding one: +N, -N or =N.
+COUNT_ADJUSTMENT = re.compile(r"[+\-=]\d{1,10}")
+_RANDOM_RANGE = re.compile(r"\s*(-?\d{1,10})\s*-\s*(-?\d{1,10})\s*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +58,12 @@ class CustomCommand:
     burst_max_count: int = 10
     stream_availability: str = "anytime"
     send_as: str = "chat"
+    count: int = 0
     creation_order: int = 0
+
+    @property
+    def uses_count(self) -> bool:
+        return any("count" in template_variables(response) for response in self.responses)
 
     def to_json(self, *, include_order: bool = True) -> dict[str, object]:
         result: dict[str, object] = {
@@ -69,9 +86,26 @@ class CustomCommand:
             result["stream_availability"] = self.stream_availability
         if self.send_as != "chat":
             result["send_as"] = self.send_as
+        if self.count:
+            result["count"] = self.count
         if include_order and self.creation_order:
             result["creation_order"] = self.creation_order
         return result
+
+
+def _random_range(spec: str) -> tuple[int, int]:
+    match = _RANDOM_RANGE.fullmatch(spec)
+    low, high = (int(match[1]), int(match[2])) if match else (1, 0)
+    if low > high or max(abs(low), abs(high)) > MAX_RANDOM_BOUND:
+        raise UserError("custom_commands.random_variable_needs_range", variable="{random}", example="{random:1-100}")
+    return low, high
+
+
+def _pick_options(spec: str) -> list[str]:
+    options = [option.strip() for option in spec.split("|") if option.strip()]
+    if len(options) < 2:
+        raise UserError("custom_commands.pick_variable_needs_two_options", variable="{pick}", example="{pick:yes|no}")
+    return options
 
 
 def _response(value: object) -> str:
@@ -79,17 +113,30 @@ def _response(value: object) -> str:
         fields = list(Formatter().parse(value))
     except ValueError:
         raise UserError("custom_commands.response_has_invalid_variable_placeholder")
-    if any(name is not None and (name not in VARIABLES or spec or conversion)
-           for _, name, spec, conversion in fields):
-        raise UserError("custom_commands.response_contains_unknown_variable")
+    for _, name, spec, conversion in fields:
+        if name is None:
+            continue
+        if conversion or "{" in spec or "}" in spec:
+            raise UserError("custom_commands.response_has_invalid_variable_placeholder")
+        if name == "random":
+            _random_range(spec)
+        elif name == "pick":
+            _pick_options(spec)
+        elif name not in VARIABLES or spec:
+            raise UserError("custom_commands.response_contains_unknown_variable")
     return value.strip()
+
+
+def template_variables(template: str) -> set[str]:
+    """Names used by a validated template, for loading only the data it needs."""
+    return {name for _, name, _, _ in Formatter().parse(template) if name}
 
 
 class CustomCommandModel(SettingsModel):
     id: UUID
     name: CommandName
     enabled: StrictBool
-    responses: Annotated[list[Annotated[StrictStr, Field(max_length=2000), AfterValidator(single_line)]], Field(strict=True, min_length=1, max_length=30)]
+    responses: Annotated[list[Annotated[StrictStr, Field(max_length=2000), AfterValidator(single_line)]], Field(strict=True, min_length=1, max_length=MAX_RESPONSES)]
     permission: PermissionName
     per_user_seconds: CooldownSeconds
     global_seconds: CooldownSeconds
@@ -101,6 +148,7 @@ class CustomCommandModel(SettingsModel):
     burst_max_count: Annotated[StrictInt, Field(ge=1, le=20)] = 10
     stream_availability: StreamAvailability = "anytime"
     send_as: SendAs = "chat"
+    count: Annotated[StrictInt, Field(ge=0, le=MAX_COUNT)] = 0
     creation_order: CreationOrder = 0
 
     @model_validator(mode="after")
@@ -135,14 +183,25 @@ def parse_custom_command(raw: object, *, command_id: str | None = None) -> Custo
 
 
 def render_response(command: CustomCommand, arguments: str, sender: str, random_user: str,
-                    *, template: str | None = None) -> str:
+                    *, template: str | None = None, values: dict[str, str] | None = None) -> str:
+    """Expand a validated template; ``values`` adds channel and stream data."""
     parts = arguments.split()
-    values = {"sender": sender, "target": (parts[0].lstrip("@") or sender) if parts else sender,
-              "args": arguments, "random_user": random_user}
-    values.update({f"arg{i}": parts[i - 1] if i <= len(parts) else "" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)})
+    known = {"sender": sender, "target": (parts[0].lstrip("@") or sender) if parts else sender,
+             "args": arguments, "random_user": random_user, **(values or {})}
+    known.update({f"arg{i}": parts[i - 1] if i <= len(parts) else "" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)})
     template = template if template is not None else random.choice(command.responses)
-    expanded = template.format_map(values)
-    return expanded.encode("utf-8")[:MAX_RESPONSE_LENGTH].decode("utf-8", errors="ignore").strip()
+    expanded = []
+    for literal, name, spec, _ in Formatter().parse(template):
+        expanded.append(literal)
+        if name == "random":
+            expanded.append(str(random.randint(*_random_range(spec))))
+        elif name == "pick":
+            expanded.append(random.choice(_pick_options(spec)))
+        elif name == "time":
+            expanded.append(datetime.now().strftime("%H:%M"))
+        elif name is not None:
+            expanded.append(known.get(name, ""))
+    return "".join(expanded).encode("utf-8")[:MAX_RESPONSE_LENGTH].decode("utf-8", errors="ignore").strip()
 
 
 class CustomCommandStore:
@@ -156,6 +215,8 @@ class CustomCommandStore:
         self._lock = namespace_lock if namespace_lock is not None else RLock()
         self._commands: dict[str, CustomCommand] = {}
         self._lookup: dict[str, str] = {}
+        # Shipped default commands already added once; deleting one must not bring it back.
+        self.installed_defaults: tuple[str, ...] = ()
         self._creation_order = creation_order or CommandCreationOrder()
         self._load()
 
@@ -167,7 +228,7 @@ class CustomCommandStore:
         with self._lock:
             return self._commands.get(self._lookup.get(normalize_command_name(name), ""))
 
-    def save(self, raw: object, *, migration_id: str | None = None) -> CustomCommand:
+    def save(self, raw: object, *, migration_id: str | None = None, install: str | None = None) -> CustomCommand:
         if not isinstance(raw, dict):
             raise UserError("custom_commands.custom_command_must_be_an_object")
         with self._lock:
@@ -176,16 +237,43 @@ class CustomCommandStore:
                 raise UserError("custom_commands.unknown_custom_command_id")
             if requested_id is not None:
                 current = self._commands[requested_id]
-                raw = {"stream_availability": current.stream_availability, "send_as": current.send_as, **raw}
+                # An edit keeps the live counter unless it sends a new value.
+                raw = {"stream_availability": current.stream_availability, "send_as": current.send_as,
+                       "count": current.count, **raw}
             command = parse_custom_command({**raw, "creation_order": 0}, command_id=requested_id or migration_id or str(uuid4()))
             order = self._commands[requested_id].creation_order if requested_id is not None else self._creation_order.next()
             command = replace(command, creation_order=order)
             updated = dict(self._commands)
             updated[command.id] = command
             self._validate_collisions(updated)
+            installed = self.installed_defaults if install is None else (*self.installed_defaults, install)
+            self._write(updated, installed)
+            self._publish(updated)
+            self.installed_defaults = installed
+            return command
+
+    def change_count(self, identifier: str, adjustment: str | None = None) -> int | None:
+        """Add one, or apply a COUNT_ADJUSTMENT; return the saved value (None if deleted)."""
+        with self._lock:
+            current = self._commands.get(identifier)
+            if current is None:
+                return None
+            if adjustment is None:
+                value = current.count + 1
+            elif adjustment[0] == "=":
+                value = int(adjustment[1:])
+            else:
+                value = current.count + int(adjustment)
+            updated = {**self._commands, identifier: replace(current, count=min(max(value, 0), MAX_COUNT))}
             self._write(updated)
             self._publish(updated)
-            return command
+            return updated[identifier].count
+
+    def mark_installed(self, name: str) -> None:
+        with self._lock:
+            installed = (*self.installed_defaults, name)
+            self._write(self._commands, installed)
+            self.installed_defaults = installed
 
     def delete(self, identifier: str) -> None:
         with self._lock:
@@ -236,11 +324,18 @@ class CustomCommandStore:
                 continue
             commands[command.id] = command
             used.update((command.name, *command.aliases))
+        installed = payload.get("installed_defaults", [])
+        if isinstance(installed, list):
+            self.installed_defaults = tuple(name for name in installed if isinstance(name, str))
         self._publish(commands)
 
-    def _write(self, commands: dict[str, CustomCommand]) -> None:
-        self._section.save(
-            {"version": SCHEMA_VERSION, "commands": [command.to_json() for command in commands.values()]},
-            recovered={"version": SCHEMA_VERSION, "commands": [command.to_json() for command in self._commands.values()]},
-            version=SCHEMA_VERSION,
-        )
+    def _write(self, commands: dict[str, CustomCommand], installed: tuple[str, ...] | None = None) -> None:
+        installed = self.installed_defaults if installed is None else installed
+        self._section.save(self.payload(commands.values(), installed),
+                           recovered=self.payload(self._commands.values(), self.installed_defaults),
+                           version=SCHEMA_VERSION)
+
+    @staticmethod
+    def payload(commands, installed: tuple[str, ...]) -> dict[str, object]:
+        return {"version": SCHEMA_VERSION, "commands": [command.to_json() for command in commands],
+                **({"installed_defaults": list(installed)} if installed else {})}

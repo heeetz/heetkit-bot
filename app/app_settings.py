@@ -20,6 +20,7 @@ from app.config.ai import AI_MEMORY_ENABLED
 from app.config.privacy import AI_HISTORY_MAX_ENTRIES, AI_CONTEXT_MAX_ENTRIES
 from app.config.ai_setup import AISetup, parse_ai_setup
 from app.config.ai_language import ResponseLanguageSettings, validate_response_language
+from app.config.cooldown_priority import CooldownPriority, parse_cooldown_priority
 
 logger = logging.getLogger(__name__)
 APP_SETTINGS_VERSION = 1
@@ -118,6 +119,7 @@ class AppSettings:
     twitch: TwitchSettings = field(default_factory=TwitchSettings)
     interface: InterfaceSettings = field(default_factory=InterfaceSettings)
     chat: ChatSettings = field(default_factory=ChatSettings)
+    cooldown_priority: CooldownPriority = field(default_factory=CooldownPriority)
 
 
 class WindowSettingsModel(SettingsModel):
@@ -512,7 +514,16 @@ def load_app_settings(section: ConfigSection) -> AppSettings:
         twitch=twitch,
         interface=InterfaceSettings(language=str(interface_language)),
         chat=ChatSettings(**_recover_fields(ChatSettingsModel, _read_section(payload, "chat"))),
+        cooldown_priority=_read_cooldown_priority(payload),
     )
+
+
+def _read_cooldown_priority(payload: dict[str, object]) -> CooldownPriority:
+    try:
+        return parse_cooldown_priority(payload.get("cooldown_priority", {}))
+    except ValueError:
+        logger.warning("Ignoring invalid application setting name=cooldown_priority")
+        return CooldownPriority()
 
 
 def save_app_settings(
@@ -568,6 +579,14 @@ class AppSettingsStore:
         chat = parse(ChatSettingsModel, {"reply_interval_seconds": seconds})
         with self._lock:
             updated = replace(self._settings, chat=ChatSettings(**chat.model_dump()))
+            save_app_settings(self._section, updated, recovered_settings=self._settings)
+            self._settings = updated
+        return updated
+
+    def update_cooldown_priority(self, value: object) -> AppSettings:
+        parsed = parse_cooldown_priority(value)
+        with self._lock:
+            updated = replace(self._settings, cooldown_priority=parsed)
             save_app_settings(self._section, updated, recovered_settings=self._settings)
             self._settings = updated
         return updated

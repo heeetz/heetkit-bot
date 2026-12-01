@@ -1,6 +1,9 @@
 """Custom commands share dispatch policy while remaining validated local data."""
 
 import logging
+import re
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from types import SimpleNamespace
 from typing import cast
 
@@ -10,6 +13,7 @@ from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore, render_response
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
+from app.services.twitch import StreamInfo
 from app.twitch.events import ChatAuthor, IncomingChatMessage
 from app.utils.cooldown import CooldownManager
 from app.utils.output_limiter import OutputLimiter
@@ -39,7 +43,6 @@ def payload(**changes):
 
 @pytest.mark.parametrize("case", ["enabled", "disabled", "customized", "absent"])
 async def test_legacy_tg_converts_once_to_an_ordinary_burst_command(tmp_path, case):
-    from app.fun_settings import FunSettingsStore
     from app.legacy_tg import migrate_tg
     from app.twitch.permissions import Permission
 
@@ -70,7 +73,6 @@ async def test_legacy_tg_converts_once_to_an_ordinary_burst_command(tmp_path, ca
     assert (command.burst_count, command.burst_allow_override, command.burst_max_count, command.burst_interval_ms) == (1, True, 20, 200)
     assert read_section(fun_path, "fun") == {"version": 1, "fates": ["Keep fate"]}
     assert "tg" not in read_section(settings_path, "commands")
-    assert FunSettingsStore(ConfigFile(fun_path)).fates == ("Keep fate",)
     restarted = CustomCommandStore(ConfigFile(custom_path), set())
     migrate_tg(restarted, ConfigFile(fun_path))
     assert restarted.list() == saved
@@ -142,7 +144,93 @@ def test_templates_use_safe_fallbacks_and_bounded_output(tmp_path) -> None:
     assert len(render_response(emoji, "", "caller", "recent").encode("utf-8")) <= 450
 
 
-@pytest.mark.parametrize("count", [1, 10, 11, 30])
+@pytest.mark.parametrize("template,code", [
+    ("{random}", "custom_commands.random_variable_needs_range"),
+    ("{random:10-1}", "custom_commands.random_variable_needs_range"),
+    ("{random:1-x}", "custom_commands.random_variable_needs_range"),
+    ("{random:0-2000000000}", "custom_commands.random_variable_needs_range"),
+    ("{pick:only}", "custom_commands.pick_variable_needs_two_options"),
+    ("{pick: | }", "custom_commands.pick_variable_needs_two_options"),
+    ("{sender:upper}", "custom_commands.response_contains_unknown_variable"),
+    ("{pick:{sender}|b}", "custom_commands.response_has_invalid_variable_placeholder"),
+])
+def test_option_variables_are_validated_on_save(tmp_path, template, code):
+    store = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set())
+    with pytest.raises(ValueError) as error:
+        store.save(payload(responses=[template]))
+    assert error.value.code == code
+
+
+def test_option_and_context_variables_render(tmp_path, monkeypatch):
+    command = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set()).save(payload(
+        responses=["{random:-5--5} {random:1-100} {pick: red | blue } {channel} {game} {{literal}} {time}"]))
+    monkeypatch.setattr("app.custom_commands.random.randint", lambda low, high: high)
+    monkeypatch.setattr("app.custom_commands.random.choice", lambda values: values[-1])
+    rendered = render_response(command, "", "caller", "recent", values={"channel": "streamer", "game": "Celeste"})
+    assert rendered.rsplit(" ", 1)[0] == "-5 100 blue streamer Celeste {literal}"
+    assert re.fullmatch(r"\d\d:\d\d", rendered.rsplit(" ", 1)[1])
+
+
+LIVE_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def freeze_uptime(monkeypatch, seconds):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return LIVE_SINCE + timedelta(seconds=seconds)
+    monkeypatch.setattr("app.services.twitch.datetime", Clock)
+
+
+@pytest.mark.parametrize("template,info,expected,fetched", [
+    ("Now: {game} / {title} / {uptime}", StreamInfo("Speedrun", "Celeste", LIVE_SINCE),
+     "Now: Celeste / Speedrun / 1m 05s", True),
+    ("{uptime}", StreamInfo("Speedrun", None), "offline", True),
+    ("[{game}]", None, "[]", True),
+    ("Hi from {channel}", StreamInfo("x", "y"), "Hi from streamer", False),
+])
+async def test_stream_variables_load_stream_info_only_when_used(tmp_path, monkeypatch, template, info, expected, fetched):
+    freeze_uptime(monkeypatch, 65)
+    store = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set())
+    store.save(payload(responses=[template]))
+    replies = []
+    async def respond(content):
+        replies.append(content)
+    twitch = SimpleNamespace(get_stream_info=AsyncMock(return_value=info))
+    services = SimpleNamespace(filter_manager=FilterManager(), twitch=twitch)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   output_limiter=OutputLimiter(interval=0), custom_commands=store)
+    message = IncomingChatMessage("#streamer", "!greet", ChatAuthor("1", "viewer"), respond)
+    assert await dispatcher.dispatch(message, services)
+    assert replies == [expected]
+    assert twitch.get_stream_info.await_count == (1 if fetched else 0)
+
+
+async def test_counter_adds_one_per_use_moderators_adjust_and_edits_keep_it(tmp_path):
+    path = tmp_path / "config.json"
+    store = CustomCommandStore(ConfigFile(path), set())
+    command = store.save(payload(name="deaths", aliases=[], responses=["Deaths: {count} {args}"]))
+    replies = []
+    async def respond(content):
+        replies.append(content)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   output_limiter=OutputLimiter(interval=0), custom_commands=store)
+    services = SimpleNamespace(filter_manager=FilterManager())
+    viewer, moderator = ChatAuthor("1", "viewer"), ChatAuthor("2", "mod", is_moderator=True)
+    for author, text in ((viewer, "!deaths"), (viewer, "!deaths +5"), (moderator, "!deaths +10 again"),
+                         (moderator, "!deaths -100"), (moderator, "!deaths =1000000001"), (moderator, "!deaths =7")):
+        assert await dispatcher.dispatch(IncomingChatMessage("#streamer", text, author, respond), services)
+    assert replies == ["Deaths: 1", "Deaths: 2 +5", "Deaths: 12 again", "Deaths: 0", "Deaths: 1000000000", "Deaths: 7"]
+    # An edit without a counter keeps the live value; an explicit value replaces it.
+    edited = store.save({**command.to_json(), "responses": ["Deaths now: {count}"]})
+    assert edited.count == 7
+    assert CustomCommandStore(ConfigFile(path), set()).get_by_name("deaths").count == 7
+    assert store.save({**edited.to_json(), "count": 0}).count == 0
+    with pytest.raises(ValueError):
+        store.save({**edited.to_json(), "count": -1})
+
+
+@pytest.mark.parametrize("count", [1, 10, 31, 100])
 def test_random_pool_saves_and_reloads_all_templates(tmp_path, count):
     path = tmp_path / "commands.json"
     responses = [f"Reply {index} to {{sender}}" for index in range(count)]
@@ -151,11 +239,11 @@ def test_random_pool_saves_and_reloads_all_templates(tmp_path, count):
     assert CustomCommandStore(ConfigFile(path), set()).get_by_name("hello") == saved
 
 
-@pytest.mark.parametrize("responses", [[], ["Reply"] * 31])
+@pytest.mark.parametrize("responses", [[], ["Reply"] * 101])
 def test_random_pool_invalid_size_rejected_without_changing_saved_command(tmp_path, responses):
     path = tmp_path / "commands.json"
     store = CustomCommandStore(ConfigFile(path), set())
-    saved = store.save(payload(response_mode="random", responses=["Reply"] * 30))
+    saved = store.save(payload(response_mode="random", responses=["Reply"] * 100))
     before = path.read_bytes()
     with pytest.raises(ValueError) as error:
         store.save({**saved.to_json(), "responses": responses})
@@ -177,9 +265,9 @@ def test_larger_random_pool_preserves_other_custom_limits(tmp_path, changes, mat
     assert error.value.code == match
 
 
-async def test_dispatch_selects_from_entire_thirty_template_pool(tmp_path, monkeypatch):
+async def test_dispatch_selects_from_entire_hundred_template_pool(tmp_path, monkeypatch):
     store = CustomCommandStore(ConfigFile(tmp_path / "commands.json"), set())
-    responses = [f"Reply {index} to {{sender}}" for index in range(29)] + ["{sender} " + "😀" * 200]
+    responses = [f"Reply {index} to {{sender}}" for index in range(99)] + ["{sender} " + "😀" * 200]
     store.save(payload(response_mode="random", responses=responses))
     choices = []
 

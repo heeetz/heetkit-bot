@@ -241,7 +241,8 @@ async def test_analytics_inventory_refresh_disabled_aliases_range_and_popularity
         return (await call("POST", "/v1/ops/get_analytics", json={"days": days}))[1]
 
     initial = await query()
-    assert {row["name"] for row in initial["commands"]} == {definition.name for definition in app.registry.definitions()}
+    assert {row["name"] for row in initial["commands"]} == {definition.name for definition in app.registry.definitions()} | {
+        "custom:" + command.id for command in app.custom_commands.list()}
     assert all(row["metrics"] == {} for row in initial["commands"])
     custom = app.custom_commands.save({"name": "alpha", "enabled": False, "responses": ["Synthetic"],
         "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": ["aliasalpha"]})
@@ -286,12 +287,13 @@ async def test_command_restrictions_authenticated_identity_errors_private_notes_
     assert not unresolved["ok"] and unresolved["error_code"] == "management.could_not_resolve_login_verified_twitch"
     monkeypatch.setattr(app.services.twitch, "resolve_user_id", AsyncMock(return_value="123"))
     # Every factory command stays selectable, even hidden/admin/disabled/removed.
-    app.services.runtime_state.remove_builtin_command("fate")
+    app.services.runtime_state.remove_builtin_command("title")
     app.services.runtime_state.apply_command_settings("ask", primary_name="question")
     result = (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw}))[1]
     assert result["ok"]
-    assert {row["id"] for row in result["commands"]} == {row.name for row in app.registry.definitions()}
-    assert {"ask", "erase", "seen", "help", "fate"} <= {row["id"] for row in result["commands"]}
+    assert {row["id"] for row in result["commands"]} == {row.name for row in app.registry.definitions()} | {
+        "custom:" + command.id for command in app.custom_commands.list()}
+    assert {"ask", "erase", "seen", "help", "title"} <= {row["id"] for row in result["commands"]}
     assert "commands" not in {row["id"] for row in result["commands"]}
     assert next(row["label"] for row in result["commands"] if row["id"] == "ask") == "!question"
     rule = result["restrictions"][0]
@@ -439,6 +441,22 @@ async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     assert AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().chat.reply_interval_seconds == 0
     status, result, _ = await call("POST", "/v1/ops/set_reply_interval", json={"seconds": 61})
     assert status == 400 and result["error_code"] == "validation.maximum" and limiter.interval == 0
+
+
+async def test_role_cooldowns_save_and_apply_to_the_running_dispatcher(api):
+    server, call = api
+    settings = server.runtime.application.settings
+    roles = {"moderator": {"enabled": True, "cooldown_seconds": 10.0},
+             "vip": {"enabled": False, "cooldown_seconds": 0.0},
+             "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
+    status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority", json={"roles": roles})
+    assert status == 200 and result == {"ok": True, "roles": roles}
+    assert settings.cooldown_priority.moderator.cooldown_seconds == 10
+    assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["roles"] == roles
+    assert AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().cooldown_priority.moderator.enabled
+    status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority",
+                                   json={"roles": {"vip": {"enabled": True, "cooldown_seconds": -1}}})
+    assert status == 400 and settings.cooldown_priority.moderator.enabled and not settings.cooldown_priority.vip.enabled
 
 
 async def test_playground_routes_authenticate_and_isolate_the_shared_slot(api):
@@ -766,7 +784,6 @@ async def test_management_applies_and_persists_existing_stores(api):
     await save("/v1/ops/save_builtin_enabled", toggle)
     assert server.runtime.application.services.runtime_state.command_enabled("ping")
     await save("/v1/ops/save_builtin_enabled", {**toggle, "enabled": False})
-    await save("/v1/ops/save_command_responses", {"name": "fate", "responses": ["Synthetic fate"]})
     custom = {"name": "greeting", "enabled": True, "responses": ["Hi {sender}"], "permission": "USER",
               "per_user_seconds": 4, "global_seconds": 2, "aliases": ["salute"], "send_as": "mention"}
     await save("/v1/ops/save_custom_command", {"command": custom})
@@ -833,7 +850,6 @@ async def test_management_applies_and_persists_existing_stores(api):
         assert state.active_ai_personality == "Synthetic"
         assert clone.custom_commands.get_by_name("salute").responses == ("Hi {sender}",)
         assert clone.custom_commands.get_by_name("salute").send_as == "mention"
-        assert clone.fun_settings.snapshot("fate")["responses"] == ["Synthetic fate"]
         assert not clone.services.filter_manager.filter_message("syntheticblocked")
         assert clone.services.command_restrictions.match("200", "123", "ask", "syntheticviewer")
         assert not clone.services.ai_user_blocks.list()
@@ -860,7 +876,19 @@ async def test_serialized_updates_failures_limits_and_safe_logs(api, monkeypatch
     status, body, _ = await call("POST", "/v1/ops/set_ai_memory_enabled", json={"enabled": not persisted})
     assert status == 500 and "private-path-secret-sentinel" not in json.dumps(body)
     assert persisted == server.runtime.application.services.runtime_state.ai_memory_enabled
-    server.requests.extend([asyncio.get_running_loop().time()] * 120)
+    # Each session has its own budget; the shared ceiling still covers them all.
+    _, created, _ = await call("POST", "/v1/session", json={})
+    tab = {"Authorization": "Bearer " + created["token"]}
+    tab_digest = hashlib.sha256(created["token"].encode("ascii")).digest()
+    started = asyncio.get_running_loop().time()
+    assert (await call("POST", "/v1/ops/get_app_status", headers=tab))[0] == 200
+    server.caller_requests[tab_digest].extend([started] * 119)
+    assert (await call("POST", "/v1/ops/get_app_status", headers=tab))[0] == 429
+    assert (await call("POST", "/v1/ops/get_app_status"))[0] == 200
+    assert (await call("POST", "/v1/session/logout_all", json={}))[0] == 200
+    assert (await call("POST", "/v1/ops/get_app_status"))[0] == 200
+    assert tab_digest not in server.caller_requests
+    server.requests.extend([started] * 600)
     assert (await call("POST", "/v1/ops/get_app_status"))[0] == 429
 
 
@@ -1313,20 +1341,23 @@ async def test_built_frontend_delivery_is_allowlisted_and_isolated(api, tmp_path
     (server.frontend / "index.html").write_text('<html><head></head><body><script src="./assets/index-test.js"></script></body></html>')
     (server.frontend / "assets/index-test.js").write_text('console.log("synthetic");')
     (server.frontend / "assets/index-test.css").write_text('body{color:white}')
+    (server.frontend / "assets/inter-test.woff2").write_text('synthetic-font')
     (server.frontend / "assets/private.json").write_text('private-sentinel')
     (server.frontend / "private.txt").write_text('private-sentinel')
     (server.frontend / "assets/index-test.js.map").write_text('private-sentinel')
     url = f"http://127.0.0.1:{server.config.port}"
     async with aiohttp.ClientSession(trust_env=False) as client:
         for path, kind in (("/", "text/html"), ("/index.html", "text/html"),
-                           ("/assets/index-test.js", "text/javascript"), ("/assets/index-test.css", "text/css")):
+                           ("/assets/index-test.js", "text/javascript"), ("/assets/index-test.css", "text/css"),
+                           ("/assets/inter-test.woff2", "font/woff2")):
             async with client.get(url + path) as response:
                 text = await response.text()
                 assert response.status == 200 and response.content_type == kind
                 compiled = path.startswith("/assets/")
                 assert response.headers["Cache-Control"] == (
                     "private, max-age=31536000, immutable" if compiled else "no-store")
-                assert ("Content-Encoding" in response.headers) == compiled
+                # woff2 is already compressed; only JS and CSS are gzipped.
+                assert ("Content-Encoding" in response.headers) == (compiled and kind != "font/woff2")
                 assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
                 csp = response.headers["Content-Security-Policy"]
                 assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp
@@ -1367,8 +1398,7 @@ async def test_browser_presentation_routes_apply_save_and_log_cursor(api, monkey
     assert (await call("POST", "/v1/ops/apply_command_settings", json=command))[0] == 200
     ping = next(item for item in server.service.get_commands()["commands"] if item["name"] == "ping")
     assert not ping["enabled"] and not ping["saved"]
-    for path, data in (("/v1/ops/apply_command_responses", {"name": "fate", "responses": ["Synthetic response"]}),
-                       ("/v1/ops/apply_filters", {"payload": {"words": ["blocked"], "phrases": [], "patterns": []}}),
+    for path, data in (("/v1/ops/apply_filters", {"payload": {"words": ["blocked"], "phrases": [], "patterns": []}}),
                        ("/v1/ops/apply_profile_instructions", {"prompt": "Synthetic instructions"}),
                        ("/v1/ops/apply_personality", {"personality": "neutral", "prompt": "Synthetic prompt"}),
                        ("/v1/ops/reset_all_builtin_commands", {})):

@@ -31,11 +31,7 @@ function summarize(entry: CommandEntry, prefix: string, strings: Strings) {
       ? descriptions[command.name]
       : builtin.description || builtin.help_text
     : undefined
-  const response = entry.type === 'custom'
-    ? entry.item.responses[0]
-    : entry.type === 'builtin'
-      ? entry.item.response_pool?.responses[0]
-      : undefined
+  const response = entry.type === 'custom' ? entry.item.responses[0] : undefined
   return {
     id: entry.type === 'custom' ? entry.item.id : command.name,
     name, sortName: primary,
@@ -49,7 +45,7 @@ function summarize(entry: CommandEntry, prefix: string, strings: Strings) {
     access: roleLabels[command.permission] ?? command.permission,
     enabled: command.enabled && !builtin?.removed,
     order: entry.type === 'custom' ? entry.item.creation_order ?? 0 : 0,
-    unavailable: builtin?.available === false ? builtin.unavailable_reason || text.unavailable : undefined,
+    unavailable: builtin?.available === false ? strings.page.aiNotConfigured : undefined,
   }
 }
 
@@ -94,7 +90,7 @@ export default function CommandList({ entries, prefix, busy, canCreateCommand, c
         <Select aria-label={text.sort} value={sort} options={sortOptions} onChange={setSort} />
       </div>
       <div className="command-list-create">
-        <Select className="command-create-trigger" aria-label={copy.create} value="" placeholder={copy.create}
+        <Select className="command-create-trigger select-primary" aria-label={copy.create} value="" placeholder={copy.create}
           disabled={busy || (!canCreateCommand && !canCreateReaction)}
           options={[
             { value: 'custom', label: copy.createCommand, disabled: !canCreateCommand },
@@ -109,11 +105,11 @@ export default function CommandList({ entries, prefix, busy, canCreateCommand, c
         <thead role="rowgroup"><tr role="row">
           <th scope="col" role="columnheader">{text.columnEnabled}</th><th scope="col" role="columnheader">{text.columnName}</th>
           <th scope="col" role="columnheader">{text.columnType}</th><th scope="col" role="columnheader">{text.columnResponse}</th>
-          <th scope="col" role="columnheader">{text.columnAccess}</th><th scope="col" role="columnheader"><span className="sr-only">{text.columnActions}</span></th>
+          <th scope="col" role="columnheader">{text.columnAccess}</th><th scope="col" role="columnheader"><span className="visually-hidden">{text.columnActions}</span></th>
         </tr></thead>
         <tbody role="rowgroup">{visible.map(({ entry, ...row }) => <tr role="row" key={`${entry.type}:${row.id}`}>
           <td role="cell" className="command-list-state"><Switch checked={row.enabled} disabled={busy} ariaLabel={fmt(text.enableNamed, { name: row.name })}
-            onCheckedChange={(enabled) => onToggle(entry, enabled)}><span className="sr-only">{row.enabled ? text.enabled : text.disabled}</span></Switch></td>
+            onCheckedChange={(enabled) => onToggle(entry, enabled)}><span className="visually-hidden">{row.enabled ? text.enabled : text.disabled}</span></Switch></td>
           <th scope="row" role="rowheader" className="command-list-name">
             <strong>{row.name}</strong>{row.detail && <small>{row.detail}</small>}
           </th>
@@ -131,6 +127,6 @@ export default function CommandList({ entries, prefix, busy, canCreateCommand, c
           </div></td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="command-list-empty muted">{busy && !entries.length ? text.loading : text.empty}</p>}
+    </div> : <p className="empty-state-inline">{busy && !entries.length ? text.loading : text.empty}</p>}
   </section>
 }

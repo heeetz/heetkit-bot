@@ -8,7 +8,6 @@ import pytest
 import keyring
 
 from app.app_settings import AppSettingsStore
-from app.fun_settings import FATES, FunSettingsStore
 from app.config.settings import Settings, load_settings_with_credentials
 from app.credentials import CredentialName, CredentialStore
 from app.runtime_paths import DEFAULT_FILTERS, FILTER_NAMES, RuntimePaths, prepare_runtime_data
@@ -212,14 +211,3 @@ def test_alternate_profile_ignores_dotenv_and_forces_canonical_storage(tmp_path,
     assert settings.gemini_api_key is None
     assert settings.twitch_token_file == str(root / 'auth' / 'twitchio_tokens.json')
     assert settings.database_url.endswith(str(root / 'data' / 'heetkit.db'))
-
-
-def test_fun_responses_are_local_and_neutral_when_missing_or_invalid(tmp_path, monkeypatch):
-    monkeypatch.setenv('HEETKIT_DATA_DIR', str(tmp_path))
-    assert FunSettingsStore(ConfigFile(tmp_path / "config" / "fun_settings.json")).fates == FATES
-    path = tmp_path / 'config' / 'fun_settings.json'
-    path.parent.mkdir()
-    write_section(path, "fun", {'version': 1, 'fates': ['local forecast']})
-    assert FunSettingsStore(ConfigFile(path)).fates == ('local forecast',)
-    path.write_text('{broken')
-    assert FunSettingsStore(ConfigFile(tmp_path / "config" / "fun_settings.json")).fates == FATES

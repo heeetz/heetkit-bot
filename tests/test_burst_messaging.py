@@ -13,7 +13,6 @@ from twitchio.models import SentMessage
 from app.commands.fun import register_fun_commands
 from app.commands.registry import CommandContext, CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore
-from app.fun_settings import FunSettingsStore
 from app.runtime_state import RuntimeState
 from app.services.filter_manager import FilterManager
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -34,8 +33,7 @@ def burst_payload(**changes):
 
 def setup_dispatcher(tmp_path, *, tg_settings=None, **changes):
     registry = CommandRegistry()
-    fun = FunSettingsStore(ConfigFile(tmp_path / "fun.json"))
-    register_fun_commands(registry, fun)
+    register_fun_commands(registry)
     store = CustomCommandStore(ConfigFile(tmp_path / "commands.json"), set(registry.names()))
     store.save(burst_payload(**changes))
     limiter = OutputLimiter(interval=60)

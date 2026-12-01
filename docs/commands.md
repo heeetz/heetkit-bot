@@ -10,6 +10,7 @@ view. Use the question-mark buttons for field help.
 
 - [Create a custom reply](#custom-commands)
 - [Edit a built-in command](#permissions-cooldowns-and-responses)
+- [Let moderators, VIPs or subscribers skip cooldowns](#role-cooldowns)
 - [Schedule an announcement](#scheduled-announcements)
 - [Restrict a user](#user-restrictions)
 - [Set up and test filters](#filters)
@@ -39,7 +40,7 @@ from an allowed account. Check that the bot replies with your Twitch name.
 
 - **Send as** controls how a Single or Random response appears in chat. See
   [delivery options](#delivery-options).
-- **Random** picks one of 1–30 responses. Enter one response per non-empty
+- **Random** picks one of 1–100 responses. Enter one response per non-empty
   line in **Responses**. Commas stay in the text.
 - **Burst** repeats one message. Set **Permission** to **moderator** or
   **broadcaster**. Set **Default repeat count** to 1–10. If you turn on
@@ -66,6 +67,34 @@ a reply that matches one, for example through viewer arguments, is not sent.
 | `{args}` | All arguments. |
 | `{arg1}` through `{arg9}` | Individual arguments. A missing argument becomes blank. |
 | `{random_user}` | A chatter seen in the last 30 minutes, or the sender if there is none. |
+| `{channel}` | The channel name. |
+| `{time}` | The current time (`HH:MM`) on the computer that runs HeetKit. On Server, set `TZ` (for example `TZ: Europe/London` under `environment` in the Compose file); otherwise the container uses UTC. |
+| `{game}` | The stream category. |
+| `{title}` | The stream title. |
+| `{uptime}` | How long the stream has been live, for example `1h 05m 12s`, or `offline`. |
+| `{random:1-100}` | A random whole number from the first to the second number, both included. Negative numbers work, for example `{random:-5-5}`. |
+| `{pick:heads\|tails}` | One of the options separated by `\|`, chosen at random. Spaces around options are trimmed. |
+| `{count}` | The command's counter after this use. See [Counters](#counters). |
+
+`{game}`, `{title}` and `{uptime}` come from Twitch and are refreshed at most every
+90 seconds. They stay blank if Twitch could not be reached. Offline, `{game}` and
+`{title}` show what is set for the next stream.
+
+### Counters
+
+A command that uses `{count}` keeps a counter. Each use adds 1 and the reply
+shows the new value, for example `!hugs` with `Hugs given: {count}`.
+
+Moderators and the broadcaster can change the counter from chat with the first
+argument: `!deaths +1`, `!deaths -2` or `!deaths =0`. The reply shows the new value
+and the change replaces the usual +1. Viewers' `+N` text is an ordinary argument.
+Burst commands add 1 per use and ignore `+N`, `-N` and `=N`. A counter stays from 0
+to 1,000,000,000.
+
+To set the value in the panel, open the command and edit **Counter**. The field
+appears when a response contains `{count}`. Saving other changes keeps uses that
+happened while the editor was open. Counters are saved with the profile and move
+with [configuration transfer](data-and-privacy.md#portable-configuration-transfer).
 
 Use **Edit** to change a saved command. **Save command** saves edits across all
 sections. **Cancel**, Esc and clicking the backdrop close the editor and prompt
@@ -89,7 +118,7 @@ account with the chosen permission.
 4. Open **Access & aliases** and select the minimum role in **Permission**.
 5. Open **General** and set **Per-user cooldown (seconds)**.
 6. Set **Global cooldown (seconds)**.
-7. Select **Save**. For Fate, select **Save command**.
+7. Select **Save** for a built-in or **Save command** for a custom command.
 
 **Check:** Reopen the command to check its saved settings. Try the command
 from an account with the chosen role. If you set a cooldown, try it again
@@ -100,6 +129,32 @@ Broadcaster. A higher role meets a lower requirement. Burst commands and Erase r
 at least Moderator. On Server, check [Stream availability](#server-command-availability)
 if an enabled command stays silent. Also check [filters](#filters) and
 [user restrictions](#user-restrictions).
+
+### Role cooldowns
+
+Let moderators, VIPs or subscribers use commands more often than other viewers.
+
+**In HeetKit:** **Commands > Limits** on Desktop or Server.
+
+1. Open **Commands** and select **Limits**.
+2. Under **Who can skip cooldowns**, turn on **Moderators**, **VIP** or
+   **Subscribers**.
+3. Enter a role cooldown in seconds for each role you turned on. 0 means no
+   role cooldown.
+4. Select **Save**.
+
+A checked role skips the global and per-user cooldown of every command,
+including `!ask`. Its use still starts the global cooldown for everyone else.
+Everyone with that role shares one role cooldown per command. For example,
+with a 10-second moderator cooldown, a second moderator waits 10 seconds after
+the first one, even if the global cooldown for other viewers lasts longer.
+A viewer with several checked roles uses whichever role cooldown is free.
+AI requests from these roles still cost provider tokens. Role cooldowns travel
+with [configuration transfer](data-and-privacy.md#portable-configuration-transfer).
+
+**Check:** From a moderator account, run a command twice within its global
+cooldown. With no role cooldown, both replies arrive, and another viewer still
+waits for the global cooldown.
 
 ### Delivery options
 
@@ -146,32 +201,28 @@ An unavailable command stays silent and uses no cooldown or provider request.
 Its aliases follow the same rule. Desktop ignores this setting for commands.
 Announcements can use stream conditions on both hosts.
 
-### Change Fate text
+### Fate
 
-Use the Fate built-in editor to enter one response per
-non-empty line. Each line can use up to 450 UTF-8
-bytes. **Save command** saves both text and settings. If settings save but
-text fails, correct the text and use **Save command** again. Other built-ins
-generate their own replies.
+New profiles include `!fate` as an ordinary custom Random command. Edit its
+responses like any other custom command, or delete it. Profiles from older
+versions keep their Fate text, aliases, access and cooldowns when it becomes a
+custom command; see [Fate upgrade](data-and-privacy.md#versioned-database-upgrade-and-recovery).
+Built-ins generate their own replies.
 
-**Reset responses** restores the default text.
-**Reset settings** restores the shipped settings for that command and keeps
-its saved text. See [prediction settings upgrades](data-and-privacy.md#backups-and-settings-recovery)
-if you used `!forecast` in an older version.
 
 ### Disable, enable or reset a built-in
 
 Switch off **Enabled** in the list to disable a built-in. To bring it back,
 choose **Disabled** and switch it on. This keeps the command name, aliases,
-access, cooldowns and saved text. Commands removed in older versions also
+access and cooldowns. Commands removed in older versions also
 appear under **Disabled**. If a name or alias is now in use, HeetKit shows the
 conflicting name and leaves the command disabled. Edit the name or alias to
 resolve the conflict before enabling it.
 
 **Reset settings** in an editor restores that built-in's settings and keeps
-its current enabled state and saved text. Under **Advanced: reset all built-ins**,
-**Restore all factory defaults** resets built-in settings and Fate text
-after confirmation. Each built-in keeps its current enabled state.
+its current enabled state. Under **Advanced: reset all built-ins**,
+**Restore all factory defaults** resets built-in settings
+after confirmation. Custom commands, including Fate, stay as they are. Each built-in keeps its current enabled state.
 
 ### Burst limits and spacing
 
@@ -190,9 +241,9 @@ reject individual sends. Check **Logs** if only some messages arrive.
 
 Set the minimum pause between two bot replies in chat.
 
-**In HeetKit:** **Settings > Reply interval** on Desktop or Server.
+**In HeetKit:** **Commands > Limits > Reply interval** on Desktop or Server.
 
-Enter 0–60 seconds (default 5). The value saves immediately and stays on this
+Enter 0–60 seconds (default 5) and select **Save**. The value stays on this
 installation; configuration transfer does not carry it. A reply that would arrive
 sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
 Burst commands keep their own spacing.
@@ -298,7 +349,7 @@ with empty rules. Filters control the bot's behavior in chat.
 4. Select **Save filters**. If a rule fails validation, correct the line shown.
 
 Rules also match common evasions: Latin/Cyrillic look-alike letters, styled or
-full-width letters, invisible characters and spaced-out letters such as `w.o.r.d`.
+full-width letters, invisible characters and three or more spaced-out letters such as `w.o.r.d`.
 Case-sensitive regex rules match only the original text. Rare false positives are
 possible where a word in one alphabet looks like a blocked word in another.
 
@@ -332,14 +383,15 @@ to change the settings.
 | `!ask <question>` | Get an AI reply. See [AI setup](ai-setup.md). | User |
 | `!erase <username>` | Delete a known user's AI memory in this channel. Hidden from help. | Broadcaster (minimum Moderator) |
 | `!followage` | Show how long you have followed the channel. | User |
-| `!fate` | Get a random prediction from the saved responses. | User |
 | `!help [page]` | List public command help. | User |
 | `!optout` | Delete your presence, AI history and leaderboard counts across the profile and stop future identifying storage. | User (self-only) |
 | `!ping` | Check for a `pong` reply. | Moderator |
 | `!rank` | Show your place and message count in this channel’s monthly leaderboard. | User |
 | `!seen <username>` | Show when HeetKit last saw a known chatter in this channel. | User |
 | `!top` | Show the most active chatters in this channel this month. | User |
-| `!uptime` | Show how long the current HeetKit session has run. | Moderator |
+| `!title` | Show the stream title. | User |
+| `!game` | Show the stream category. | User |
+| `!uptime` | Show how long the stream has been live, or that it is offline. | User |
 | `!weather <city>` | Get current weather in English, Russian or Ukrainian. | User |
 
 `!commands [page]` is a default alias for `!help [page]`. Both names use the
@@ -352,6 +404,13 @@ Help lists enabled public commands once under their primary names. An alias
 still works in chat. Server help omits commands that conflict with a confirmed
 stream state. If there are more pages, follow the hint in chat, for example
 `!help 2`. The last page includes `!optout`.
+
+`!title`, `!game` and `!uptime` only read the channel; they cannot change the
+title or category. They share the Twitch data of the `{game}`, `{title}` and
+`{uptime}` variables. If a custom command already used the name `title` or `game`
+before these built-ins existed, it keeps the name and the built-in appears under
+**Disabled**. Rename the built-in to use both. Before this version `!uptime` showed
+how long HeetKit had run; the Dashboard still shows that.
 
 `!erase` removes AI memory for the named viewer in this channel only.
 For a storage opt-out, see [Manage a storage opt-out in HeetKit](data-and-privacy.md#manage-a-storage-opt-out-in-heetkit).

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { type AboutInfo, type DesktopUpdateProgress, isBrowserMode, waitForBridge } from '../bridge'
 import HelpTip from '../components/HelpTip'
+import { useConfirmation } from '../components/Confirmation'
 import { confirmDesktopRestart } from '../desktopRestart'
 import type useUpdateCheck from '../useUpdateCheck'
 import { aboutText } from '../i18n/about'
@@ -12,6 +13,7 @@ function AboutPage({ updates }: { updates: ReturnType<typeof useUpdateCheck> }) 
   const [about, setAbout] = useState<AboutInfo | null>(null)
   const [error, setError] = useState('')
   const text = useCatalog(aboutText)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt } = useI18n()
   const [copied, setCopied] = useState(false)
   const [opening, setOpening] = useState<ExternalDestination | ''>('')
@@ -108,7 +110,7 @@ function AboutPage({ updates }: { updates: ReturnType<typeof useUpdateCheck> }) 
       }, 300)
       const prepared = await api.prepare_desktop_update(version)
       if (!prepared.ok) throw new Error(prepared.error ?? text.downloadFailed)
-      if (!confirmDesktopRestart()) {
+      if (!await confirmDesktopRestart(confirm)) {
         setUpdateError(text.verifiedSaveDrafts)
         return
       }
@@ -137,7 +139,7 @@ function AboutPage({ updates }: { updates: ReturnType<typeof useUpdateCheck> }) 
           <div>
             <p className="label">{text.label}</p>
             <h2>{about?.application_name ?? 'HeetKit'}</h2>
-            <p className="section-copy">{about?.application_subtitle ?? text.subtitle}</p>
+            <p className="section-copy">{text.subtitle}</p>
           </div>
           <span className="mini-badge">{fmt(text.version, { version: about?.version ?? '…' })}</span>
         </div>
@@ -217,6 +219,7 @@ function AboutPage({ updates }: { updates: ReturnType<typeof useUpdateCheck> }) 
           </button>
         </div>
       </article>
+      {confirmation}
     </section>
   )
 }

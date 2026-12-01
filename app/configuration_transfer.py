@@ -24,6 +24,9 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Annotated
+
+from pydantic import Field
 
 from app.errors import UserError, UserOSError
 from app.ai_user_blocks import BlockedAIUser, normalize_ai_username, verified_user_id
@@ -34,17 +37,20 @@ from app.command_settings import CommandSettings, CommandSettingsOverride, merge
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
+from app.config.cooldown_priority import parse_cooldown_priority
+from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
 from app.custom_commands import parse_custom_command
 from app.filter_settings import apply_filter_settings, validate_filter_input
-from app.fun_settings import _validate_responses
-from app.legacy_tg import tg_custom_command
+from app.fate_command import DEFAULT_FATES, FATE_ID, FATE_DEFAULTS, fate_custom_command
+from app.legacy_tg import LegacyMessage, tg_custom_command
 from app.message_triggers import _TRIGGER_FIELDS, parse_message_trigger
 from app.personality_settings import (
     validate_personality_name, validate_personality_prompt, validate_profile_instructions,
 )
 from app.runtime_paths import FILTER_NAMES
 from app.runtime_state import RuntimeState
+from app.settings_models import field_value
 from app.settings_recovery import preserve_settings_recovery
 from app.version import VERSION
 
@@ -54,12 +60,19 @@ MAX_ARCHIVE = 1024 * 1024
 MAX_CONFIGURATION = 768 * 1024
 MAX_LOCAL_FILE = 8 * 1024 * 1024
 MAX_TRANSFER_BODY = 4 * ((MAX_ARCHIVE + 2) // 3) + 1024
-SECTIONS = ("commands", "responses", "custom_commands", "personalities", "ai", "filters", "blocked_users", "triggers", "announcements")
-EFFECTS = ["All included settings are saved and apply to subsequent bot processing immediately.",
-           "In-flight replies may finish with earlier settings. No reconnect or restart is required."]
-PRESERVED = ["Twitch identity, channel and authorization", "Provider and management credentials",
-             "Installation-local command restrictions and private notes (excluded from export)",
-             "SQLite history and privacy policy", "Operation mode, manual stop, reply interval, desktop startup/window settings and machine paths"]
+SECTIONS = ("commands", "custom_commands", "personalities", "ai", "filters", "blocked_users", "triggers", "announcements")
+# Archives up to 1.7.1 also carry built-in !fate settings and answers (and the older !tg message).
+LEGACY_SECTIONS = ("responses",)
+# Added after 1.7.1; an archive without it keeps the destination's role cooldowns.
+OPTIONAL_SECTIONS = ("cooldown_priority",)
+# Stable codes; the panel owns the text in each language (frontend i18n/settings.ts, transfer).
+EFFECTS = ["apply_now", "in_flight"]
+PRESERVED = ["twitch", "credentials", "restrictions", "history", "local_settings"]
+
+
+def _fact(code, **params):
+    """A labelled preview detail; plain strings in details are data such as names."""
+    return {"code": code, "params": params}
 
 
 def _object(pairs):
@@ -102,6 +115,11 @@ def _encode(value):
 def _fields(value, fields):
     if not isinstance(value, dict) or set(value) != set(fields):
         raise UserError("configuration_transfer.unexpected_or_missing_configuration_fields")
+
+
+def _legacy_answers(value, maximum):
+    return field_value(Annotated[list[LegacyMessage], Field(strict=True, min_length=1, max_length=maximum)],
+                       value, "responses")
 
 
 def _list(value, maximum):
@@ -178,7 +196,6 @@ class ConfigurationTransfer:
         self.settings = app_settings
         self.state = application.services.runtime_state
         self.custom = application.custom_commands
-        self.fun = application.fun_settings
         self.blocks = application.services.ai_user_blocks
         self.restrictions = application.services.command_restrictions
         self.triggers = application.dispatcher._message_triggers
@@ -190,7 +207,7 @@ class ConfigurationTransfer:
     @contextmanager
     def locked(self):
         with ExitStack() as stack:
-            for lock in (self.state.command_namespace_lock, self.settings._lock, self.fun._lock,
+            for lock in (self.state.command_namespace_lock, self.settings._lock,
                          self.restrictions._lock, self.blocks._lock, self.triggers._lock, self.announcements._lock,
                          self.config_file.lock):
                 stack.enter_context(lock)
@@ -206,7 +223,6 @@ class ConfigurationTransfer:
                                    "permission": value.permission.name, "aliases": list(value.aliases)}
                          for name in state.runtime_toggleable_commands
                          for value in (state.get_command_settings(name),)},
-            "responses": {"fate": self.fun.snapshot("fate")["responses"]},
             "custom_commands": [item.to_json(include_order=False) for item in self.custom.list()],
             "personalities": asdict(state.get_personality_settings_snapshot()[0]),
             "ai": {"memory_enabled": state.ai_memory_enabled,
@@ -223,19 +239,22 @@ class ConfigurationTransfer:
             "blocked_users": [asdict(item) for item in self.blocks.list()],
             "triggers": [item.to_json(include_order=False) for item in self.triggers.list()],
             "announcements": [item.to_json() for item in self.announcements.list()],
+            "cooldown_priority": asdict(self.settings.snapshot().cooldown_priority),
         }
 
     def validate(self, payload):
         from app.management import ApplicationManagement
 
-        _fields(payload, SECTIONS)
+        _fields(payload, (*SECTIONS, *(name for name in (*LEGACY_SECTIONS, *OPTIONAL_SECTIONS) if name in payload)))
         command_names = set(self.state.runtime_toggleable_commands)
         incoming_names = payload["commands"].keys() if isinstance(payload["commands"], dict) else set()
-        optional_commands = ({"top", "rank"} & command_names) - incoming_names
+        has_legacy_fate = "fate" in incoming_names and "responses" in payload
+        optional_commands = ({"top", "rank", *YIELDING_BUILTINS} & command_names) - incoming_names
         has_old_commands = "commands" in incoming_names and "commands" not in command_names
         has_legacy_tg = "tg" in incoming_names
         _fields(payload["commands"], (command_names - optional_commands)
-                | ({"commands"} if has_old_commands else set()) | ({"tg"} if has_legacy_tg else set()))
+                | ({"commands"} if has_old_commands else set()) | ({"tg"} if has_legacy_tg else set())
+                | ({"fate"} if has_legacy_fate else set()))
         commands = {}
         for name, value in payload["commands"].items():
             optional_fields = {"stream_availability", "primary_name", "send_as", "entry_limit", "chat_template",
@@ -250,20 +269,28 @@ class ConfigurationTransfer:
             _, policy, permission = ApplicationManagement._parse_command_settings(
                 value["enabled"], cooldown["per_user_seconds"], cooldown["global_seconds"], value["permission"])
             current = (CommandSettings(True, policy, permission, primary_name="tg") if name == "tg" else
+                       FATE_DEFAULTS if name == "fate" else
                        self.state.get_command_settings("help" if has_old_commands and name == "commands" else name))
             commands[name] = CommandSettings(**{"primary_name": name,
                                                  "stream_availability": current.stream_availability,
                                                  "entry_limit": current.entry_limit, "chat_template": current.chat_template,
                                                  **value, "cooldown": policy, "permission": permission,
                                                  "aliases": tuple(_list(value["aliases"], 10))})
+        incoming_custom_names = {name for raw in payload["custom_commands"] if isinstance(raw, dict)
+                                 for name in (raw.get("name"), *(raw.get("aliases") or ()))} \
+            if isinstance(payload["custom_commands"], list) else set()
         for name in optional_commands:
             commands[name] = self.state.get_command_settings(name)
+            if name in YIELDING_BUILTINS and name in incoming_custom_names:
+                # An older export's custom command keeps a name that is now a built-in.
+                commands[name] = replace(commands[name], enabled=False, removed=True)
         customs = {}
         existing_commands = {item.id: item for item in self.custom.list()}
         for raw in _list(payload["custom_commands"], 1000):
             if not isinstance(raw, dict) or set(raw) - {"id", "name", "enabled", "responses", "permission",
                     "per_user_seconds", "global_seconds", "aliases", "response_mode", "burst_count",
-                    "burst_allow_override", "burst_interval_ms", "burst_max_count", "stream_availability", "send_as"}:
+                    "burst_allow_override", "burst_interval_ms", "burst_max_count", "stream_availability", "send_as",
+                    "count"}:
                 raise UserError("configuration_transfer.unknown_custom_command_fields")
             if "stream_availability" not in raw:
                 # Desktop/older exports carry no Server policy. Preserve the
@@ -279,19 +306,29 @@ class ConfigurationTransfer:
             if command.id in customs:
                 raise UserError("configuration_transfer.duplicate_custom_command")
             customs[command.id] = command
+        if "responses" in payload:
+            _fields(payload["responses"], ("fate", "tg") if has_legacy_tg else ("fate",))
         if has_legacy_tg:
-            _fields(payload["responses"], ("fate", "tg"))
-            message, = _validate_responses(payload["responses"]["tg"], max_responses=1)
+            message, = _legacy_answers(payload["responses"]["tg"], 1)
             command = parse_custom_command(tg_custom_command(commands.pop("tg"), message))
             if command.id in customs:
                 raise UserError("configuration_transfer.duplicate_custom_command")
             customs[command.id] = command
+        if has_legacy_fate:
+            fates = _legacy_answers(payload["responses"]["fate"], 1000)
+            settings = commands.pop("fate")
+            if FATE_ID not in customs and not (settings.removed and tuple(fates) == DEFAULT_FATES):
+                used = {name for item in customs.values() for name in (item.name, *item.aliases)}
+                command = parse_custom_command({**fate_custom_command(settings, fates, used), "id": FATE_ID})
+                customs[command.id] = command
         # Validate the complete replacement namespace, rather than conflicting
         # with destination commands that this import will itself replace.
         candidate = RuntimeState()
         candidate.configure_commands(self.app.registry.definitions())
         old_commands = commands.pop("commands") if has_old_commands else None
         candidate._command_settings = commands
+        candidate._persisted_command_overrides = {name: CommandSettingsOverride(enabled=False, removed=True)
+                                                  for name, value in commands.items() if value.removed}
         candidate._custom_commands = SimpleNamespace(list=lambda: tuple(customs.values()))
         if old_commands is not None:
             commands["help"] = merge_commands_into_help(commands["help"], old_commands, candidate._used_command_names("help"))
@@ -304,9 +341,6 @@ class ConfigurationTransfer:
                 if name in used:
                     raise UserError("configuration_transfer.duplicate_command_name_alias")
                 used.add(name)
-        _fields(payload["responses"], ("fate", "tg") if has_legacy_tg else ("fate",))
-        responses = {name: _validate_responses(payload["responses"][name], max_responses=limit)
-                     for name, limit in (("fate", 1000),)}
         personality = payload["personalities"]
         _fields(personality, ("active_personality", "overrides", "profile_instructions"))
         prompts = personality["overrides"]
@@ -363,10 +397,12 @@ class ConfigurationTransfer:
                 raise UserError("configuration_transfer.duplicate_trigger_id")
             triggers.append(replace(trigger, creation_order=trigger_order.get(trigger.id, 0)))
             used.add(trigger.id)
-        return SimpleNamespace(commands=commands, customs=customs, responses=responses,
+        return SimpleNamespace(commands=commands, customs=customs,
                                personality=personality, ai=ai, setup=setup, language=language, filters=filters,
                                users=tuple(users), triggers=tuple(triggers),
-                               announcements=parse_announcements(payload["announcements"]))
+                               announcements=parse_announcements(payload["announcements"]),
+                               cooldown_priority=parse_cooldown_priority(payload["cooldown_priority"])
+                               if "cooldown_priority" in payload else self.settings.snapshot().cooldown_priority)
 
     def paths(self):
         return [self.config_file.path, self.blocks._path,
@@ -439,7 +475,7 @@ class ConfigurationTransfer:
     def count(name, value):
         if name == "personalities":
             return len(value["overrides"])
-        if name in ("responses", "filters"):
+        if name == "filters":
             return sum(map(len, value.values()))
         return len(value)
 
@@ -452,27 +488,30 @@ class ConfigurationTransfer:
         if name == "announcements":
             return [item["name"] for item in value]
         if name == "personalities":
-            return ["Selected: " + value["active_personality"], *value["overrides"], "Profile instructions included"]
+            return [_fact("selected_personality", name=value["active_personality"]), *value["overrides"],
+                    _fact("profile_instructions")]
         if name == "ai":
             setup = value.get("setup")
             if setup:
-                def selection_label(selection):
-                    return (f"{selection['provider']} / {selection['model']}; thinking {selection['thinking']}; "
-                            f"search {'on' if selection['search'] else 'off'}")
-                routing = ["Imported cross-provider fallback is unavailable until acknowledged and saved in AI setup."] if setup.get("fallback") and setup["fallback"]["provider"] != setup["primary"]["provider"] else []
-                return routing + ["Memory: " + ("enabled" if value["memory_enabled"] else "disabled"),
-                    "Primary: " + selection_label(setup["primary"]),
-                    "Fallback: " + (selection_label(setup["fallback"]) if setup.get("fallback") else "disabled"),
-                    f"Question/answer limits: {setup.get('max_question_length', 300)}/{setup.get('max_answer_length', 220)} characters",
-                    "Shared instructions: " + ("shipped defaults" if setup.get("shared_instructions") is None else "custom (included)"),
-                    "Response language: " + value["response_language"]["mode"]]
+                def selection(code, item):
+                    return _fact(code, provider=item["provider"], model=item["model"], thinking=item["thinking"],
+                                 search="on" if item["search"] else "off")
+                fallback = setup.get("fallback")
+                routing = [_fact("fallback_unacknowledged")] if fallback and fallback["provider"] != setup["primary"]["provider"] else []
+                return routing + [_fact("memory_on" if value["memory_enabled"] else "memory_off"),
+                    selection("primary", setup["primary"]),
+                    selection("fallback", fallback) if fallback else _fact("fallback_off"),
+                    _fact("limits", question=setup.get("max_question_length", 300), answer=setup.get("max_answer_length", 220)),
+                    _fact("shared_default" if setup.get("shared_instructions") is None else "shared_custom"),
+                    _fact("response_language", mode=value["response_language"]["mode"])]
             prefix = value["provider"] + "_" if value.get("provider", "gemini") != "gemini" else ""
-            return ["Memory: " + ("enabled" if value["memory_enabled"] else "disabled"),
-                    "Provider: " + value.get("provider", "gemini"),
-                    "Model: " + value[prefix + "selected_model"], "Fallback: " + value[prefix + "fallback_model"],
-                    "Response language: " + value["response_language"]["mode"]]
-        if name in ("filters", "responses"):
-            return [f"{key}: {len(entries)}" for key, entries in value.items()]
+            return [_fact("memory_on" if value["memory_enabled"] else "memory_off"),
+                    _fact("provider", provider=value.get("provider", "gemini")),
+                    _fact("model", model=value[prefix + "selected_model"]),
+                    _fact("fallback_model", model=value[prefix + "fallback_model"]),
+                    _fact("response_language", mode=value["response_language"]["mode"])]
+        if name == "filters":
+            return [_fact("count", name=key, count=len(entries)) for key, entries in value.items()]
         return [item["username" if name == "blocked_users" else "id"] for item in value]
 
     def apply(self, encoded, token, confirmed):
@@ -506,17 +545,19 @@ class ConfigurationTransfer:
         # backups additionally preserve every affected file, even fully valid ones.
         original = originals[self.config_file.path]
         document = self.config_file.checked(original, {"commands": None, "custom_commands": 2, "personalities": None,
-                                                       "fun": 1, "app": APP_SETTINGS_VERSION, "triggers": 1,
+                                                       "app": APP_SETTINGS_VERSION, "triggers": 1,
                                                        "announcements": 1})
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
-        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)}}
-        fun_payload = {**document.get("fun", self.fun._payload), "fates": list(parsed.responses["fate"])}
+        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)},
+                       "cooldown_priority": asdict(parsed.cooldown_priority)}
+        # The imported list replaces !fate too, so a deleted !fate is not installed again.
+        installed = tuple(dict.fromkeys((*self.custom.installed_defaults, "fate")))
         sections = {
             "commands": {name: value.to_json() for name, value in overrides.items() if not value.is_empty},
-            "custom_commands": {"version": 2, "commands": [item.to_json() for item in parsed.customs.values()]},
-            "personalities": parsed.personality, "fun": fun_payload, "app": app_payload,
+            "custom_commands": self.custom.payload(parsed.customs.values(), installed),
+            "personalities": parsed.personality, "app": app_payload,
             "triggers": {"version": 1, "triggers": [item.to_json() for item in parsed.triggers]},
             "announcements": {"version": 1, "announcements": [item.to_json() for item in parsed.announcements]},
         }
@@ -544,14 +585,14 @@ class ConfigurationTransfer:
         staged, replaced = {}, []
         # Publication is last. Capture just owned configuration attributes so an
         # unexpected publication failure can also restore active unsaved settings.
-        owners = (state, self.custom, self.fun, self.settings, self.blocks, self.restrictions, self.triggers, self.announcements,
+        owners = (state, self.custom, self.settings, self.blocks, self.restrictions, self.triggers, self.announcements,
                   self.app.services.filter_manager)
         snapshots = [(owner, dict(vars(owner))) for owner in owners]
         old_effective = (self.app.settings.gemini_model, self.app.settings.gemini_fallback_model,
                          self.app.settings.ai_response_language, self.app.settings.ai_provider,
                          self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
                          self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-                         self.app.settings.ai_setup)
+                         self.app.settings.ai_setup, self.app.settings.cooldown_priority)
         try:
             for path, data in files.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -559,7 +600,7 @@ class ConfigurationTransfer:
             for path, temporary in staged.items():
                 os.replace(temporary, path)
                 replaced.append(path)
-            self.publish(parsed, overrides, replace(old_app, ai=new_ai), fun_payload)
+            self.publish(parsed, overrides, replace(old_app, ai=new_ai, cooldown_priority=parsed.cooldown_priority), installed)
             self.blocks._users = ()
             self.restrictions._rules = migrated_rules
         except BaseException:
@@ -583,7 +624,7 @@ class ConfigurationTransfer:
              self.app.settings.ai_response_language, self.app.settings.ai_provider,
              self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
              self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-             self.app.settings.ai_setup) = old_effective
+             self.app.settings.ai_setup, self.app.settings.cooldown_priority) = old_effective
             if rollback_failed:
                 raise UserOSError("configuration_transfer.import_rollback_needs_recovery_from_config") from None
             raise
@@ -613,7 +654,7 @@ class ConfigurationTransfer:
                 temporary.unlink(missing_ok=True)
             raise
 
-    def publish(self, parsed, overrides, app_settings, fun_payload):
+    def publish(self, parsed, overrides, app_settings, installed):
         state = self.state
         state._command_settings = parsed.commands
         state._persisted_command_overrides = overrides
@@ -623,9 +664,7 @@ class ConfigurationTransfer:
         state._profile_instructions = state._persisted_profile_instructions = parsed.personality["profile_instructions"]
         state.set_ai_memory_enabled(parsed.ai["memory_enabled"])
         self.custom._publish(parsed.customs)
-        self.fun._payload = fun_payload
-        for name, responses in parsed.responses.items():
-            self.fun._set_responses(name, responses, saved=True)
+        self.custom.installed_defaults = installed
         self.settings._settings = app_settings
         self.blocks._users = parsed.users
         self.triggers._triggers = parsed.triggers
@@ -639,4 +678,5 @@ class ConfigurationTransfer:
         self.app.settings.openai_fallback_model = parsed.ai["openai_fallback_model"]
         self.app.settings.ai_response_language = parsed.language
         self.app.settings.ai_setup = parsed.setup
+        self.app.settings.cooldown_priority = parsed.cooldown_priority
         apply_filter_settings(self.app.services.filter_manager, parsed.filters)

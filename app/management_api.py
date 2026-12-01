@@ -46,7 +46,10 @@ REMEMBER_SECONDS = 30 * 86400
 RENEW_AFTER_SECONDS = 86400
 MAX_SESSIONS = 8
 MAX_ASSET = 4 * 1024 * 1024
+# Each signed-in session (and the administrator token) gets its own budget, so a
+# few open panels do not starve each other; all of them share the ceiling below.
 REQUESTS_PER_MINUTE = 120
+TOTAL_REQUESTS_PER_MINUTE = 600
 logger = logging.getLogger(__name__)
 
 
@@ -377,6 +380,7 @@ class ManagementAPI:
         self.site: web.TCPSite | None = None
         self.active = 0
         self.requests: deque[float] = deque()
+        self.caller_requests: dict[bytes, deque[float]] = {}
         self.public_requests: deque[float] = deque()
         self.asset_requests: deque[float] = deque()
         self.callback_active = False
@@ -479,12 +483,22 @@ class ManagementAPI:
         return hmac.compare_digest(owner, administrator) or self.sessions.get(owner, 0) > time.monotonic()
 
     @staticmethod
-    def _admit_request(requests: deque[float], now: float) -> bool:
+    def _admit_request(requests: deque[float], now: float, limit: int = REQUESTS_PER_MINUTE) -> bool:
         while requests and now - requests[0] >= 60:
             requests.popleft()
-        if len(requests) >= REQUESTS_PER_MINUTE:
+        if len(requests) >= limit:
             return False
         requests.append(now)
+        return True
+
+    def _admit_caller(self, digest: bytes, now: float) -> bool:
+        """Admit against the caller's own budget and the shared ceiling, counting both or neither."""
+        own = self.caller_requests.setdefault(digest, deque())
+        if not self._admit_request(own, now):
+            return False
+        if not self._admit_request(self.requests, now, TOTAL_REQUESTS_PER_MINUTE):
+            own.pop()
+            return False
         return True
 
     async def oauth_callback(self, request: web.BaseRequest, now: float) -> web.Response:
@@ -529,14 +543,14 @@ class ManagementAPI:
         return response
 
     def asset(self, path: str, now: float) -> web.Response:
-        """Serve only Vite's public entry/icon and compiled JS/CSS, never profiles."""
+        """Serve only Vite's public entry/icon and compiled JS/CSS/fonts, never profiles."""
         if path in ("/", "/index.html"):
             relative, content_type = "index.html", "text/html"
         elif path == "/icon.png":
             relative, content_type = "icon.png", "image/png"
-        elif re.fullmatch(r"/assets/[A-Za-z0-9_-]+\.(js|css)", path):
+        elif match := re.fullmatch(r"/assets/[A-Za-z0-9_-]+\.(js|css|woff2)", path):
             relative = path[1:]
-            content_type = "text/javascript" if path.endswith(".js") else "text/css"
+            content_type = {"js": "text/javascript", "css": "text/css", "woff2": "font/woff2"}[match.group(1)]
         else:
             if not self._admit_request(self.public_requests, now):
                 return self.response(429, {"ok": False, "error_code": "management_api.management_request_limit_reached", "error_params": {}})
@@ -569,8 +583,8 @@ class ManagementAPI:
             "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin",
             "X-Frame-Options": "DENY",
         })
-        if compiled:
-            # Public static code only; API responses stay uncompressed (no secret reflection).
+        if compiled and content_type != "font/woff2":
+            # woff2 is already compressed. Public static code only; API responses stay uncompressed (no secret reflection).
             response.enable_compression()
         response.force_close()
         return response
@@ -629,6 +643,10 @@ class ManagementAPI:
         expected = "Bearer " + self.config.token
         self.sessions = {key: expiry for key, expiry in self.sessions.items() if expiry > now}
         self.remembered.intersection_update(self.sessions)
+        administrator = hashlib.sha256(self.config.token.encode("ascii")).digest()
+        # Budgets exist only for live callers: at most MAX_SESSIONS plus the administrator.
+        self.caller_requests = {key: times for key, times in self.caller_requests.items()
+                                if key in self.sessions or key == administrator}
         supplied = authorization[0] if len(authorization) == 1 else ""
         admin = hmac.compare_digest(supplied.encode("utf-8"), expected.encode("ascii"))
         digest = hashlib.sha256(supplied.removeprefix("Bearer ").encode("utf-8")).digest()
@@ -637,7 +655,7 @@ class ManagementAPI:
             return reject_public(401, "management_api.authentication_required")
         if request.path == "/v1/session" and (admin != (request.method == "POST")):
             return reject(401, "management_api.authentication_required")
-        if self.active >= 16 or not self._admit_request(self.requests, now):
+        if self.active >= 16 or not self._admit_caller(digest, now):
             return reject(429, "management_api.management_request_limit_reached")
         if "Content-Encoding" in request.headers or "Transfer-Encoding" in request.headers:
             return reject(400, "management_api.encoded_or_streamed_bodies_are_not_supported")

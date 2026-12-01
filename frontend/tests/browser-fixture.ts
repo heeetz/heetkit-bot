@@ -54,7 +54,6 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
   let oauthCompleteResult: object = { ok: true }
   const command: CommandInfo = {
     name: 'ping', primary_name: 'ping', aliases: [], enabled: true, available: true, unavailable_reason: null,
-    response_pool: { responses: ['Pong'], defaults: ['Pong'], saved: true, has_saved_override: false, response_mode: 'random', max_responses: 1 },
     permission: 'EVERYONE', stream_availability: 'live_only', cooldown: { per_user_seconds: 1, global_seconds: 0 }, hidden: false,
     default_settings: { primary_name: 'ping', enabled: true, permission: 'EVERYONE', stream_availability: 'anytime', cooldown: { per_user_seconds: 1, global_seconds: 0 } },
     saved: true, has_saved_override: false,
@@ -79,6 +78,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     shared_instructions: null, provider_drafts: {} }
   let setupGuide = { dismissed: false, ai_skipped: false }
   let replyInterval = 5
+  let cooldownPriority = { moderator: { enabled: false, cooldown_seconds: 0 }, vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } }
   const twitch: Record<string, unknown> = { client_id: 'synthetic-client', bot_username: 'synthetic_bot', bot_user_id: '100', target_channel: 'synthetic_channel', target_channel_user_id: '200', active_channel: 'synthetic_channel', requires_restart: false, requires_reconnect: false, oauth_token_available: true, saved_bot_authorization: true, oauth_callback_url: 'http://localhost:8765/oauth/callback', authorization_status: 'verified', authorized_account: 'synthetic_bot', setup_complete: true }
   const credentials = [{ name: 'twitch_client_secret', label: 'Twitch client secret', configured: true, source: 'environment', managed: false, validation_status: 'not_tested', secure_storage_available: false }, { name: 'gemini_api_key', label: 'Gemini API key', configured: false, source: 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }, { name: 'deepseek_api_key', label: 'DeepSeek API key', configured: aiConfigured, source: aiConfigured ? 'server_file' : 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }]
   await page.route('**/v1/**', async (route) => {
@@ -123,6 +123,10 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     if (path === '/v1/ops/get_reply_interval' || path === '/v1/ops/set_reply_interval') {
       if (path.endsWith('/set_reply_interval')) replyInterval = body!.seconds as number
       result = { ok: true, seconds: replyInterval }
+    }
+    if (path === '/v1/ops/get_cooldown_priority' || path === '/v1/ops/set_cooldown_priority') {
+      if (path.endsWith('/set_cooldown_priority')) cooldownPriority = body!.roles as typeof cooldownPriority
+      result = { ok: true, roles: cooldownPriority }
     }
     if (path === '/v1/ops/get_management_setup') result = { ok: true, twitch, credentials, aiProvider }
     if (path === '/v1/ops/get_setup_guide' || path === '/v1/ops/save_setup_guide') {
@@ -185,7 +189,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     if (path === '/v1/ops/set_ai_memory_enabled') memoryEnabled = body!.enabled as boolean
     if (path === '/v1/ops/get_ai_provider_settings') result = { ok: true, settings: aiProvider }
     if (path === '/v1/ops/get_ai_language_settings') result = { ok: true, settings: { mode: 'auto', allowed_languages: ['en'], fallback_language: 'en' }, languages: [{ code: 'en', label: 'English' }], active_policy: 'Auto' }
-    if (path === '/v1/ops/get_commands') result = { command_prefix: '!', permissions: ['USER', 'MODERATOR', 'BROADCASTER'], commands: [command, { ...command, name: 'ask', primary_name: 'ask', enabled, response_pool: null }] }
+    if (path === '/v1/ops/get_commands') result = { command_prefix: '!', permissions: ['USER', 'MODERATOR', 'BROADCASTER'], commands: [command, { ...command, name: 'ask', primary_name: 'ask', enabled }] }
     if (path === '/v1/ops/save_builtin_enabled' && body!.command_name === 'ask') enabled = body!.enabled as boolean
     if (path === '/v1/ops/save_command_settings') {
       const options = body!.options as { display_name?: string }
@@ -196,10 +200,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       command.display_name = undefined
       command.has_saved_override = false
     }
-    if (path === '/v1/ops/save_command_responses') {
-      command.response_pool!.responses = body!.responses as string[]
-    }
-    if (path === '/v1/ops/get_custom_commands') result = { command_prefix: '!', permissions: ['EVERYONE', 'MODERATOR', 'USER'], variables: ['sender', 'target', 'args', ...Array.from({ length: 9 }, (_, index) => `arg${index + 1}`), 'random_user'], commands: customCommands }
+    if (path === '/v1/ops/get_custom_commands') result = { command_prefix: '!', permissions: ['EVERYONE', 'MODERATOR', 'USER'], variables: ['sender', 'target', 'args', ...Array.from({ length: 9 }, (_, index) => `arg${index + 1}`), 'random_user', 'channel', 'time', 'game', 'title', 'uptime', 'random', 'pick'], commands: customCommands }
     if (path === '/v1/ops/get_command_restrictions') result = { ok: true, channel_id: '200', commands: [{ id: 'ping', label: '!ping' }, { id: 'ask', label: '!ask' }], restrictions: commandRestrictions }
     if (path === '/v1/ops/save_command_restriction') {
       const data = body!.data as { id?: string; username: string; command_ids: string[]; expires_at: string | null; note: string; scope?: 'channel' | 'global_ai' }

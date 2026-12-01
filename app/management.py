@@ -18,7 +18,7 @@ from app.config.ai_models import (GEMINI_MODEL_PRESETS, AI_PROVIDERS, DEFAULT_DE
     validate_ai_provider, provider_type, custom_base_url_origin)
 from app.config.personalities import AI_PERSONALITY_PROMPTS, build_protected_shared_instructions
 from app.container import Application
-from app.custom_commands import VARIABLES
+from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
 from app.filter_settings import (get_filter_settings, validate_filter_input,
     save_filter_settings, apply_filter_settings, evaluate_filter_settings)
@@ -481,7 +481,6 @@ class ApplicationManagement:
             settings = runtime_state.get_command_settings(definition.name)
             defaults = runtime_state.get_command_default_settings(definition.name)
             unavailable_reason = command_unavailable_reason(definition, application.services)
-            fun_settings = getattr(application, "fun_settings", None)
             commands.append(
                 {
                     "name": definition.name,
@@ -503,8 +502,6 @@ class ApplicationManagement:
                     **({"stream_availability": settings.stream_availability} if server else {}),
                     "available": unavailable_reason is None,
                     "unavailable_reason": unavailable_reason,
-                    "response_pool": fun_settings.snapshot(definition.name)
-                    if definition.name == "fate" and fun_settings else None,
                     "permission": settings.permission.name,
                     "cooldown": {
                         "per_user_seconds": settings.cooldown.per_user_seconds,
@@ -524,36 +521,6 @@ class ApplicationManagement:
             "commands": commands,
         }
 
-    def _command_response_action(self, name: object, responses: object, action: str) -> dict[str, object]:
-        store = getattr(self._backend.application, "fun_settings", None)
-        if name != "fate" or store is None:
-            return {"ok": False, "error_code": "fun_settings.command_has_no_editable_responses", "error_params": {}}
-        try:
-            if action == "reset":
-                store.reset(name)
-            elif action == "save":
-                store.save(responses, name)
-            else:
-                store.apply(responses, name)
-        except OSError:
-            self._logger.exception("Could not %s command responses", action)
-            return {"ok": False, "error_code": "management.could_not_save_command_responses", "error_params": {}}
-        except ValueError as error:
-            return error_result(error)
-        return {"ok": True}
-
-    @operation(write=True)
-    def apply_command_responses(self, name: object, responses: object) -> dict[str, object]:
-        return self._command_response_action(name, responses, "apply")
-
-    @operation(write=True)
-    def save_command_responses(self, name: object, responses: object) -> dict[str, object]:
-        return self._command_response_action(name, responses, "save")
-
-    @operation(write=True)
-    def reset_command_responses(self, name: object) -> dict[str, object]:
-        return self._command_response_action(name, None, "reset")
-
     @operation(write=False)
     def get_custom_commands(self) -> dict[str, object]:
         application = self._backend.application
@@ -561,11 +528,11 @@ class ApplicationManagement:
         return {
             "command_prefix": application.settings.command_prefix,
             "permissions": [permission.name for permission in Permission],
-            "variables": list(VARIABLES),
+            "variables": [*VARIABLES, *OPTION_VARIABLES],
             "commands": [
                 {**{key: value for key, value in command.to_json().items() if key != "stream_availability"},
                  **({"stream_availability": command.stream_availability} if server else {}),
-                 "response_mode": command.response_mode, "send_as": command.send_as,
+                 "response_mode": command.response_mode, "send_as": command.send_as, "count": command.count,
                  **({"burst_interval_ms": command.burst_interval_ms} if command.response_mode == "burst" else {})}
                 for command in application.custom_commands.list()
             ],
@@ -875,12 +842,6 @@ class ApplicationManagement:
         except (ValueError, TypeError, OSError, RuntimeError) as error:
             self._logger.warning("Could not restore factory command settings error_type=%s", type(error).__name__)
             return {"ok": False, "error_code": "management.could_not_restore_factory_command_settings", "error_params": {}}
-        try:
-            if getattr(application, "fun_settings", None) is not None:
-                application.fun_settings.reset_all()
-        except (ValueError, OSError) as error:
-            self._logger.warning("Could not restore factory responses error_type=%s", type(error).__name__)
-            return {"ok": False, "error_code": "management.factory_command_settings_were_restored_but", "error_params": {}}
         return {"ok": True}
 
     @operation(write=False)
@@ -1313,6 +1274,22 @@ class ApplicationManagement:
         application.settings.reply_interval_seconds = value
         application.services.twitch.output_limiter.interval = value
         return {"ok": True, "seconds": value}
+
+    @operation(write=False, passthrough_errors=True)
+    def get_cooldown_priority(self) -> dict[str, object]:
+        return {"ok": True, "roles": asdict(self._app_settings.snapshot().cooldown_priority)}
+
+    @operation(write=True, passthrough_errors=True)
+    def set_cooldown_priority(self, roles: object) -> dict[str, object]:
+        """Save, then apply to the dispatcher, which reads the live runtime settings."""
+        try:
+            value = self._app_settings.update_cooldown_priority(roles).cooldown_priority
+        except OSError:
+            return {"ok": False, "error_code": "management.could_not_save_cooldown_priority", "error_params": {}}
+        except ValueError as error:
+            return error_result(error)
+        self._backend.application.settings.cooldown_priority = value
+        return {"ok": True, "roles": asdict(value)}
 
     @operation(write=False, passthrough_errors=True)
     def get_setup_guide(self) -> dict[str, object]:
