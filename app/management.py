@@ -1276,6 +1276,22 @@ class ApplicationManagement:
         return {"ok": True, "seconds": value}
 
     @operation(write=False, passthrough_errors=True)
+    def get_cooldown_priority(self) -> dict[str, object]:
+        return {"ok": True, "roles": asdict(self._app_settings.snapshot().cooldown_priority)}
+
+    @operation(write=True, passthrough_errors=True)
+    def set_cooldown_priority(self, roles: object) -> dict[str, object]:
+        """Save, then apply to the dispatcher, which reads the live runtime settings."""
+        try:
+            value = self._app_settings.update_cooldown_priority(roles).cooldown_priority
+        except OSError:
+            return {"ok": False, "error_code": "management.could_not_save_cooldown_priority", "error_params": {}}
+        except ValueError as error:
+            return error_result(error)
+        self._backend.application.settings.cooldown_priority = value
+        return {"ok": True, "roles": asdict(value)}
+
+    @operation(write=False, passthrough_errors=True)
     def get_setup_guide(self) -> dict[str, object]:
         ai = self._app_settings.snapshot().ai
         return {"ok": True, "dismissed": ai.setup_guide_dismissed, "ai_skipped": ai.setup_guide_ai_skipped}

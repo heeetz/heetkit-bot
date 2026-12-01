@@ -1,5 +1,6 @@
 """Portable Desktop/Server compatibility and hostile input, without live accounts."""
 
+from dataclasses import asdict
 import base64
 import io
 import json
@@ -676,6 +677,27 @@ async def test_unrelated_sections_and_app_policy_fields_are_preserved(profiles):
     assert read_section(path, "future_section")["future_option"] == "keep"
     assert transfer.settings.snapshot().ai.cooldown_bypass_user_id == "999"
     assert read_section(path, "app")["ai"]["cooldown_bypass_user_id"] == "999"
+
+
+async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(profiles):
+    source, target = profiles("priority-source"), profiles("priority-target")
+    roles = {"moderator": {"enabled": True, "cooldown_seconds": 15.0},
+             "vip": {"enabled": True, "cooldown_seconds": 0.0},
+             "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
+    source.settings.update_cooldown_priority(roles)
+    encoded = source.export()["archive_base64"]
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    assert asdict(target.settings.snapshot().cooldown_priority) == roles
+    assert target.app.settings.cooldown_priority == target.settings.snapshot().cooldown_priority
+    assert read_section(target.settings._section.path, "app")["cooldown_priority"] == roles
+
+    payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    del payload["cooldown_priority"]  # An archive from 1.7.1 or earlier.
+    other = profiles("priority-older")
+    other.settings.update_cooldown_priority({"subscriber": {"enabled": True, "cooldown_seconds": 5}})
+    encoded = pack_configuration(payload)
+    other.apply(encoded, other.preview(encoded)["preview_token"], True)
+    assert other.settings.snapshot().cooldown_priority.subscriber.enabled
 
 
 @pytest.mark.parametrize("case", ["cancel", "missing_window", "invalid_extension", "write_failure"])

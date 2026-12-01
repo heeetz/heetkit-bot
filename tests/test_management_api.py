@@ -443,6 +443,22 @@ async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     assert status == 400 and result["error_code"] == "validation.maximum" and limiter.interval == 0
 
 
+async def test_role_cooldowns_save_and_apply_to_the_running_dispatcher(api):
+    server, call = api
+    settings = server.runtime.application.settings
+    roles = {"moderator": {"enabled": True, "cooldown_seconds": 10.0},
+             "vip": {"enabled": False, "cooldown_seconds": 0.0},
+             "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
+    status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority", json={"roles": roles})
+    assert status == 200 and result == {"ok": True, "roles": roles}
+    assert settings.cooldown_priority.moderator.cooldown_seconds == 10
+    assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["roles"] == roles
+    assert AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().cooldown_priority.moderator.enabled
+    status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority",
+                                   json={"roles": {"vip": {"enabled": True, "cooldown_seconds": -1}}})
+    assert status == 400 and settings.cooldown_priority.moderator.enabled and not settings.cooldown_priority.vip.enabled
+
+
 async def test_playground_routes_authenticate_and_isolate_the_shared_slot(api):
     from app.webview_host import WebUIBridge
     from types import SimpleNamespace

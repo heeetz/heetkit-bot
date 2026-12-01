@@ -121,6 +121,9 @@ export interface CommandSettingsMetadata {
   reactivate_removed?: boolean
 }
 
+export type PriorityRoleName = 'moderator' | 'vip' | 'subscriber'
+export type CooldownPriority = Record<PriorityRoleName, { enabled: boolean; cooldown_seconds: number }>
+
 export interface CommandsResponse {
   command_prefix: string
   permissions: string[]
@@ -738,6 +741,8 @@ export interface PythonApi {
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>
   set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
+  get_cooldown_priority(): Promise<ActionResult & { roles?: CooldownPriority }>
+  set_cooldown_priority(roles: CooldownPriority): Promise<ActionResult & { roles?: CooldownPriority }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>
   remove_ai_connection(connectionId: AIProviderId): Promise<ActionResult>
   get_setup_guide(): Promise<ActionResult & { dismissed?: boolean; ai_skipped?: boolean }>

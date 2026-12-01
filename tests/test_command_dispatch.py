@@ -18,6 +18,7 @@ from app.commands.info import command_help_page, register_info_commands, registe
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore
 from app.config.settings import Settings
+from app.config.cooldown_priority import CooldownPriority, PriorityRole
 from app.container import build_application
 from app.services.contracts import AIReply, WeatherReport
 from app.services.ai_request_policy import AIRequestPolicy
@@ -889,6 +890,38 @@ async def test_bypass_user_bypasses_only_ask_cooldown() -> None:
     assert len(ai.calls) == 2
     assert await replies("!weather London", "viewer")
     assert await replies("!weather London", "bypass-user") == []  # The bypass covers only !ask.
+
+
+async def test_priority_roles_share_a_role_cooldown_and_still_start_the_global_one(tmp_path) -> None:
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom.json"), set())
+    store.save({"name": "hello", "aliases": [], "enabled": True, "responses": ["Hi"], "permission": "USER",
+                "per_user_seconds": 60, "global_seconds": 30})
+    now = 100.0
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(clock=lambda: now),
+                                   logging.getLogger("tests.commands"), "!", custom_commands=store)
+    priority = CooldownPriority(moderator=PriorityRole(enabled=True, cooldown_seconds=10),
+                                vip=PriorityRole(enabled=True, cooldown_seconds=0))
+    services = SimpleNamespace(filter_manager=FilterManager(), settings=SimpleNamespace(cooldown_priority=priority))
+
+    async def answered(viewer, **roles):
+        sent = []
+        async def respond(content):
+            sent.append(content)
+            return SimpleNamespace(sent=True, id="reply")
+        message = IncomingChatMessage("channel", "!hello", ChatAuthor(viewer, viewer, **roles), respond, channel_id="1")
+        await dispatcher.dispatch(message, services)
+        return bool(sent)
+
+    assert await answered("mod1", is_moderator=True)
+    assert not await answered("viewer")  # The moderator's use started the global cooldown.
+    assert not await answered("mod2", is_moderator=True)  # Moderators share one role cooldown.
+    assert await answered("vip1", is_vip=True) and await answered("vip1", is_vip=True)  # 0 = no role cooldown.
+    assert not await answered("sub", is_subscriber=True)  # Unchecked roles wait like everyone else.
+    now += 10
+    assert await answered("mod2", is_moderator=True)  # Global cooldown still runs for everyone else.
+    assert not await answered("viewer")
+    now += 30
+    assert await answered("viewer")
 
 
 async def test_output_limiter_blocks_until_the_interval_has_passed() -> None:

@@ -78,6 +78,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     shared_instructions: null, provider_drafts: {} }
   let setupGuide = { dismissed: false, ai_skipped: false }
   let replyInterval = 5
+  let cooldownPriority = { moderator: { enabled: false, cooldown_seconds: 0 }, vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } }
   const twitch: Record<string, unknown> = { client_id: 'synthetic-client', bot_username: 'synthetic_bot', bot_user_id: '100', target_channel: 'synthetic_channel', target_channel_user_id: '200', active_channel: 'synthetic_channel', requires_restart: false, requires_reconnect: false, oauth_token_available: true, saved_bot_authorization: true, oauth_callback_url: 'http://localhost:8765/oauth/callback', authorization_status: 'verified', authorized_account: 'synthetic_bot', setup_complete: true }
   const credentials = [{ name: 'twitch_client_secret', label: 'Twitch client secret', configured: true, source: 'environment', managed: false, validation_status: 'not_tested', secure_storage_available: false }, { name: 'gemini_api_key', label: 'Gemini API key', configured: false, source: 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }, { name: 'deepseek_api_key', label: 'DeepSeek API key', configured: aiConfigured, source: aiConfigured ? 'server_file' : 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }]
   await page.route('**/v1/**', async (route) => {
@@ -122,6 +123,10 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     if (path === '/v1/ops/get_reply_interval' || path === '/v1/ops/set_reply_interval') {
       if (path.endsWith('/set_reply_interval')) replyInterval = body!.seconds as number
       result = { ok: true, seconds: replyInterval }
+    }
+    if (path === '/v1/ops/get_cooldown_priority' || path === '/v1/ops/set_cooldown_priority') {
+      if (path.endsWith('/set_cooldown_priority')) cooldownPriority = body!.roles as typeof cooldownPriority
+      result = { ok: true, roles: cooldownPriority }
     }
     if (path === '/v1/ops/get_management_setup') result = { ok: true, twitch, credentials, aiProvider }
     if (path === '/v1/ops/get_setup_guide' || path === '/v1/ops/save_setup_guide') {

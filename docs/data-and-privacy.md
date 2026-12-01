@@ -55,7 +55,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 
 | Location | Stored data | Retention |
 | --- | --- | --- |
-| `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop and reply interval), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
+| `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
@@ -197,7 +197,8 @@ also deletes opt-outs and allows recollection. Confirm the local scope privately
 Use **Settings > Configuration transfer** to export a ZIP, preview it on the destination
 and confirm import. Included collections replace destination settings. The preview
 expires after ten minutes. Commands, command counters, personalities, instructions, AI
-settings, filters, triggers and schedules transfer, including applied session edits.
+settings, role cooldowns, filters, triggers and schedules transfer, including applied session
+edits.
 
 Keys, OAuth, management credentials, personal databases, opt-outs, private restrictions,
 machine paths and host preferences are excluded. Text in configuration can still be

@@ -84,6 +84,8 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   get_ai_setup: () => call('get_ai_setup'),
   get_reply_interval: () => call('get_reply_interval'),
   set_reply_interval: (seconds) => call('set_reply_interval', { seconds }),
+  get_cooldown_priority: () => call('get_cooldown_priority'),
+  set_cooldown_priority: (roles) => call('set_cooldown_priority', { roles }),
   save_ai_setup: (settings) => call('save_ai_setup', { settings }),
   save_ai_connection: (connection) => call('save_ai_connection', connection),
   remove_ai_connection: (connection_id) => call('remove_ai_connection', { connection_id }),

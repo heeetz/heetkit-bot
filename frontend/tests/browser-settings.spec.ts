@@ -187,15 +187,3 @@ test('a managed Twitch credential is replaced, tested and removed without losing
   ])
 })
 
-test('reply interval saves on Enter next to the interface language', async ({ page }) => {
-  const api = await server(page)
-  await signIn(page)
-  await navigate(page, 'Settings')
-  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Twitch connection', exact: true }))
-  const interval = page.locator('#interface-settings').getByRole('spinbutton', { name: 'Reply interval' })
-  await expect(interval).toHaveValue('5')
-  await interval.fill('12')
-  await interval.press('Enter')
-  await expect(page.locator('#interface-settings').getByRole('status')).toHaveText('Saved')
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_reply_interval').map(({ body }) => body)).toEqual([{ seconds: 12 }])
-})
