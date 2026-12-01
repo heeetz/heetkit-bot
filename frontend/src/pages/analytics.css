@@ -52,6 +52,7 @@
   .leaderboard-exclusions-row { grid-template-columns: minmax(0, 1fr); }
 }
 .analytics-command-table { max-height: 276px; }
+.analytics-values .analytics-table { max-height: 270px; } /* caption, heading and five rows */
 .analytics-command-table tbody th { height: 46px; }
 .analytics-command-name { display: inline-block; max-width: 140px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .analytics-command-unavailable { white-space: normal; overflow-wrap: anywhere; }
