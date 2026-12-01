@@ -37,6 +37,7 @@ from app.command_settings import CommandSettings, CommandSettingsOverride, merge
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
+from app.config.cooldown_priority import parse_cooldown_priority
 from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
 from app.custom_commands import parse_custom_command
@@ -62,6 +63,8 @@ MAX_TRANSFER_BODY = 4 * ((MAX_ARCHIVE + 2) // 3) + 1024
 SECTIONS = ("commands", "custom_commands", "personalities", "ai", "filters", "blocked_users", "triggers", "announcements")
 # Archives up to 1.7.1 also carry built-in !fate settings and answers (and the older !tg message).
 LEGACY_SECTIONS = ("responses",)
+# Added after 1.7.1; an archive without it keeps the destination's role cooldowns.
+OPTIONAL_SECTIONS = ("cooldown_priority",)
 # Stable codes; the panel owns the text in each language (frontend i18n/settings.ts, transfer).
 EFFECTS = ["apply_now", "in_flight"]
 PRESERVED = ["twitch", "credentials", "restrictions", "history", "local_settings"]
@@ -236,12 +239,13 @@ class ConfigurationTransfer:
             "blocked_users": [asdict(item) for item in self.blocks.list()],
             "triggers": [item.to_json(include_order=False) for item in self.triggers.list()],
             "announcements": [item.to_json() for item in self.announcements.list()],
+            "cooldown_priority": asdict(self.settings.snapshot().cooldown_priority),
         }
 
     def validate(self, payload):
         from app.management import ApplicationManagement
 
-        _fields(payload, (*SECTIONS, *(name for name in LEGACY_SECTIONS if name in payload)))
+        _fields(payload, (*SECTIONS, *(name for name in (*LEGACY_SECTIONS, *OPTIONAL_SECTIONS) if name in payload)))
         command_names = set(self.state.runtime_toggleable_commands)
         incoming_names = payload["commands"].keys() if isinstance(payload["commands"], dict) else set()
         has_legacy_fate = "fate" in incoming_names and "responses" in payload
@@ -396,7 +400,9 @@ class ConfigurationTransfer:
         return SimpleNamespace(commands=commands, customs=customs,
                                personality=personality, ai=ai, setup=setup, language=language, filters=filters,
                                users=tuple(users), triggers=tuple(triggers),
-                               announcements=parse_announcements(payload["announcements"]))
+                               announcements=parse_announcements(payload["announcements"]),
+                               cooldown_priority=parse_cooldown_priority(payload["cooldown_priority"])
+                               if "cooldown_priority" in payload else self.settings.snapshot().cooldown_priority)
 
     def paths(self):
         return [self.config_file.path, self.blocks._path,
@@ -544,7 +550,8 @@ class ConfigurationTransfer:
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
-        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)}}
+        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)},
+                       "cooldown_priority": asdict(parsed.cooldown_priority)}
         # The imported list replaces !fate too, so a deleted !fate is not installed again.
         installed = tuple(dict.fromkeys((*self.custom.installed_defaults, "fate")))
         sections = {
@@ -585,7 +592,7 @@ class ConfigurationTransfer:
                          self.app.settings.ai_response_language, self.app.settings.ai_provider,
                          self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
                          self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-                         self.app.settings.ai_setup)
+                         self.app.settings.ai_setup, self.app.settings.cooldown_priority)
         try:
             for path, data in files.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -593,7 +600,7 @@ class ConfigurationTransfer:
             for path, temporary in staged.items():
                 os.replace(temporary, path)
                 replaced.append(path)
-            self.publish(parsed, overrides, replace(old_app, ai=new_ai), installed)
+            self.publish(parsed, overrides, replace(old_app, ai=new_ai, cooldown_priority=parsed.cooldown_priority), installed)
             self.blocks._users = ()
             self.restrictions._rules = migrated_rules
         except BaseException:
@@ -617,7 +624,7 @@ class ConfigurationTransfer:
              self.app.settings.ai_response_language, self.app.settings.ai_provider,
              self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
              self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-             self.app.settings.ai_setup) = old_effective
+             self.app.settings.ai_setup, self.app.settings.cooldown_priority) = old_effective
             if rollback_failed:
                 raise UserOSError("configuration_transfer.import_rollback_needs_recovery_from_config") from None
             raise
@@ -671,4 +678,5 @@ class ConfigurationTransfer:
         self.app.settings.openai_fallback_model = parsed.ai["openai_fallback_model"]
         self.app.settings.ai_response_language = parsed.language
         self.app.settings.ai_setup = parsed.setup
+        self.app.settings.cooldown_priority = parsed.cooldown_priority
         apply_filter_settings(self.app.services.filter_manager, parsed.filters)

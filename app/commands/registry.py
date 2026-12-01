@@ -619,12 +619,18 @@ class CommandDispatcher:
 
             # Only perform cooldown check if not bypassed
             if not should_skip_cooldown:
-                cooldown = self._cooldowns.check_and_record(
-                    command_name=cooldown_key,
-                    user_id=message.author.twitch_user_id,
-                    policy=settings.cooldown,
-                    defer_global=is_weather,
-                )
+                priority = getattr(getattr(services, "settings", None), "cooldown_priority", None)
+                roles = priority.roles_for(message.author) if priority is not None else ()
+                if roles:
+                    cooldown = self._cooldowns.check_and_record_role(
+                        cooldown_key, roles, settings.cooldown, defer_global=is_weather)
+                else:
+                    cooldown = self._cooldowns.check_and_record(
+                        command_name=cooldown_key,
+                        user_id=message.author.twitch_user_id,
+                        policy=settings.cooldown,
+                        defer_global=is_weather,
+                    )
                 if not cooldown.allowed:
                     skip_outcome("cooldown")
                     self._logger.info(

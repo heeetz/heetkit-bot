@@ -62,6 +62,7 @@ const AIPage = lazyPage(() => import('./pages/AIPage'))
 const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'))
 const SettingsPage = lazyPage(() => import('./pages/SettingsPage'))
 const AboutPage = lazyPage(() => import('./pages/AboutPage'))
+const CommandLimitsDialog = lazyPage(() => import('./components/CommandLimitsDialog'))
 
 function PageLoading({ children }: { children: ReactNode }) {
   const text = useCatalog(common)
@@ -557,6 +558,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const [actionBusy, setActionBusy] = useState('')
   const updates = useUpdateCheck(windowsDesktop)
   const shellText = useCatalog(shell)
+  const [limitsOpen, setLimitsOpen] = useState(false)
   const commonText = useCatalog(common)
   const dashboardText = useCatalog(dashboard)
 
@@ -793,7 +795,10 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         <div className="page-content">
           <header className="page-header"><h1>{shellText.sections[section]}</h1>
             {section === 'Dashboard' && windowsDesktop && updates.result?.update_available && <button type="button" className="secondary dashboard-update"
-              onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}</header>
+              onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}
+            {section === 'Commands' && <button type="button" className="secondary" aria-haspopup="dialog"
+              onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button>}</header>
+          {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
           <FeedbackToast error={error} onDismiss={() => setError('')} />
           {section === 'Dashboard' && (
             <Dashboard

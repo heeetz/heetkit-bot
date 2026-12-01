@@ -10,6 +10,7 @@ view. Use the question-mark buttons for field help.
 
 - [Create a custom reply](#custom-commands)
 - [Edit a built-in command](#permissions-cooldowns-and-responses)
+- [Let moderators, VIPs or subscribers skip cooldowns](#role-cooldowns)
 - [Schedule an announcement](#scheduled-announcements)
 - [Restrict a user](#user-restrictions)
 - [Set up and test filters](#filters)
@@ -129,6 +130,32 @@ at least Moderator. On Server, check [Stream availability](#server-command-avail
 if an enabled command stays silent. Also check [filters](#filters) and
 [user restrictions](#user-restrictions).
 
+### Role cooldowns
+
+Let moderators, VIPs or subscribers use commands more often than other viewers.
+
+**In HeetKit:** **Commands > Limits** on Desktop or Server.
+
+1. Open **Commands** and select **Limits**.
+2. Under **Who can skip cooldowns**, turn on **Moderators**, **VIP** or
+   **Subscribers**.
+3. Enter a role cooldown in seconds for each role you turned on. 0 means no
+   role cooldown.
+4. Select **Save**.
+
+A checked role skips the global and per-user cooldown of every command,
+including `!ask`. Its use still starts the global cooldown for everyone else.
+Everyone with that role shares one role cooldown per command. For example,
+with a 10-second moderator cooldown, a second moderator waits 10 seconds after
+the first one, even if the global cooldown for other viewers lasts longer.
+A viewer with several checked roles uses whichever role cooldown is free.
+AI requests from these roles still cost provider tokens. Role cooldowns travel
+with [configuration transfer](data-and-privacy.md#portable-configuration-transfer).
+
+**Check:** From a moderator account, run a command twice within its global
+cooldown. With no role cooldown, both replies arrive, and another viewer still
+waits for the global cooldown.
+
 ### Delivery options
 
 Use **Send as** for custom Single and Random commands and built-ins that send
@@ -214,9 +241,9 @@ reject individual sends. Check **Logs** if only some messages arrive.
 
 Set the minimum pause between two bot replies in chat.
 
-**In HeetKit:** **Settings > Reply interval** on Desktop or Server.
+**In HeetKit:** **Commands > Limits > Reply interval** on Desktop or Server.
 
-Enter 0–60 seconds (default 5). The value saves immediately and stays on this
+Enter 0–60 seconds (default 5) and select **Save**. The value stays on this
 installation; configuration transfer does not carry it. A reply that would arrive
 sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
 Burst commands keep their own spacing.

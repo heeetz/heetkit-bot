@@ -19,6 +19,7 @@ from app.config.ai_models import (
 )
 from app.config.ai_language import ResponseLanguageSettings, validate_response_language
 from app.config.ai_setup import AISetup
+from app.config.cooldown_priority import CooldownPriority
 from app.config.privacy import AI_HISTORY_MAX_ENTRIES, AI_CONTEXT_MAX_ENTRIES, validate_memory_limits
 from app.runtime_paths import RuntimePaths
 
@@ -78,6 +79,7 @@ class Settings(BaseSettings):
     custom_ai_network: Literal["local", "public", "private"] = "local"
     ai_cooldown_bypass_user_id: str | None = None
     reply_interval_seconds: int = Field(default=5, strict=True, ge=0, le=60)
+    cooldown_priority: CooldownPriority = Field(default_factory=CooldownPriority)
     ai_response_language: ResponseLanguageSettings = Field(default_factory=ResponseLanguageSettings)
     ai_setup: AISetup | None = None
     ai_history_max_entries: int = Field(default=AI_HISTORY_MAX_ENTRIES, strict=True, ge=1, le=500)
