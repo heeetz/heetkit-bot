@@ -529,14 +529,14 @@ class ManagementAPI:
         return response
 
     def asset(self, path: str, now: float) -> web.Response:
-        """Serve only Vite's public entry/icon and compiled JS/CSS, never profiles."""
+        """Serve only Vite's public entry/icon and compiled JS/CSS/fonts, never profiles."""
         if path in ("/", "/index.html"):
             relative, content_type = "index.html", "text/html"
         elif path == "/icon.png":
             relative, content_type = "icon.png", "image/png"
-        elif re.fullmatch(r"/assets/[A-Za-z0-9_-]+\.(js|css)", path):
+        elif match := re.fullmatch(r"/assets/[A-Za-z0-9_-]+\.(js|css|woff2)", path):
             relative = path[1:]
-            content_type = "text/javascript" if path.endswith(".js") else "text/css"
+            content_type = {"js": "text/javascript", "css": "text/css", "woff2": "font/woff2"}[match.group(1)]
         else:
             if not self._admit_request(self.public_requests, now):
                 return self.response(429, {"ok": False, "error_code": "management_api.management_request_limit_reached", "error_params": {}})
@@ -569,8 +569,8 @@ class ManagementAPI:
             "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin",
             "X-Frame-Options": "DENY",
         })
-        if compiled:
-            # Public static code only; API responses stay uncompressed (no secret reflection).
+        if compiled and content_type != "font/woff2":
+            # woff2 is already compressed. Public static code only; API responses stay uncompressed (no secret reflection).
             response.enable_compression()
         response.force_close()
         return response

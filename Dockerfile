@@ -27,6 +27,7 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check --only-bina
 COPY app/ ./app/
 COPY --from=frontend /frontend/dist/ ./app/resources/frontend/
 COPY LICENSE NOTICE ./licenses/
+COPY third_party_licenses/frontend/inter/LICENSE ./licenses/Inter-OFL.txt
 USER 10001:10001
 VOLUME ["/var/lib/heetkit"]
 STOPSIGNAL SIGTERM

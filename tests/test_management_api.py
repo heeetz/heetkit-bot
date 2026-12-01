@@ -1313,20 +1313,23 @@ async def test_built_frontend_delivery_is_allowlisted_and_isolated(api, tmp_path
     (server.frontend / "index.html").write_text('<html><head></head><body><script src="./assets/index-test.js"></script></body></html>')
     (server.frontend / "assets/index-test.js").write_text('console.log("synthetic");')
     (server.frontend / "assets/index-test.css").write_text('body{color:white}')
+    (server.frontend / "assets/inter-test.woff2").write_text('synthetic-font')
     (server.frontend / "assets/private.json").write_text('private-sentinel')
     (server.frontend / "private.txt").write_text('private-sentinel')
     (server.frontend / "assets/index-test.js.map").write_text('private-sentinel')
     url = f"http://127.0.0.1:{server.config.port}"
     async with aiohttp.ClientSession(trust_env=False) as client:
         for path, kind in (("/", "text/html"), ("/index.html", "text/html"),
-                           ("/assets/index-test.js", "text/javascript"), ("/assets/index-test.css", "text/css")):
+                           ("/assets/index-test.js", "text/javascript"), ("/assets/index-test.css", "text/css"),
+                           ("/assets/inter-test.woff2", "font/woff2")):
             async with client.get(url + path) as response:
                 text = await response.text()
                 assert response.status == 200 and response.content_type == kind
                 compiled = path.startswith("/assets/")
                 assert response.headers["Cache-Control"] == (
                     "private, max-age=31536000, immutable" if compiled else "no-store")
-                assert ("Content-Encoding" in response.headers) == compiled
+                # woff2 is already compressed; only JS and CSS are gzipped.
+                assert ("Content-Encoding" in response.headers) == (compiled and kind != "font/woff2")
                 assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
                 csp = response.headers["Content-Security-Policy"]
                 assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp
