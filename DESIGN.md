@@ -266,8 +266,8 @@ Use only these thresholds:
 | --- | --- | --- |
 | `@media (max-width: 760px)` | viewport | Sidebar becomes a top bar; main padding 24 → 18; toolbars stack |
 | `@media (max-width: 640px)` | viewport | Dialog section list moves above the panel as tabs |
-| `@container page-content (width < 1000px)` | content | Four-column tiles become two; Analytics breakdown tables stack |
-| `@container page-content (width < 760px)` | content | Wide two-part cards (interface settings) stack |
+| `@container page-content (width < 1000px)` | content | Four-column tiles become two |
+| `@container page-content (width < 760px)` | content | Wide two-part cards (interface settings) and Analytics breakdown tables stack |
 | `@container page-content (width < 620px)` | content | Two-column forms and split cards become one column |
 | `@container page-content (width < 480px)` | content | Two-column tiles become one; dense tables tighten |
 | `@container command-list` 800 / 640 | card | Commands table stacks row buttons, then turns rows into cards |
