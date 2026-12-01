@@ -56,11 +56,14 @@ MAX_CONFIGURATION = 768 * 1024
 MAX_LOCAL_FILE = 8 * 1024 * 1024
 MAX_TRANSFER_BODY = 4 * ((MAX_ARCHIVE + 2) // 3) + 1024
 SECTIONS = ("commands", "responses", "custom_commands", "personalities", "ai", "filters", "blocked_users", "triggers", "announcements")
-EFFECTS = ["All included settings are saved and apply to subsequent bot processing immediately.",
-           "In-flight replies may finish with earlier settings. No reconnect or restart is required."]
-PRESERVED = ["Twitch identity, channel and authorization", "Provider and management credentials",
-             "Installation-local command restrictions and private notes (excluded from export)",
-             "SQLite history and privacy policy", "Operation mode, manual stop, reply interval, desktop startup/window settings and machine paths"]
+# Stable codes; the panel owns the text in each language (frontend i18n/settings.ts, transfer).
+EFFECTS = ["apply_now", "in_flight"]
+PRESERVED = ["twitch", "credentials", "restrictions", "history", "local_settings"]
+
+
+def _fact(code, **params):
+    """A labelled preview detail; plain strings in details are data such as names."""
+    return {"code": code, "params": params}
 
 
 def _object(pairs):
@@ -461,27 +464,30 @@ class ConfigurationTransfer:
         if name == "announcements":
             return [item["name"] for item in value]
         if name == "personalities":
-            return ["Selected: " + value["active_personality"], *value["overrides"], "Profile instructions included"]
+            return [_fact("selected_personality", name=value["active_personality"]), *value["overrides"],
+                    _fact("profile_instructions")]
         if name == "ai":
             setup = value.get("setup")
             if setup:
-                def selection_label(selection):
-                    return (f"{selection['provider']} / {selection['model']}; thinking {selection['thinking']}; "
-                            f"search {'on' if selection['search'] else 'off'}")
-                routing = ["Imported cross-provider fallback is unavailable until acknowledged and saved in AI setup."] if setup.get("fallback") and setup["fallback"]["provider"] != setup["primary"]["provider"] else []
-                return routing + ["Memory: " + ("enabled" if value["memory_enabled"] else "disabled"),
-                    "Primary: " + selection_label(setup["primary"]),
-                    "Fallback: " + (selection_label(setup["fallback"]) if setup.get("fallback") else "disabled"),
-                    f"Question/answer limits: {setup.get('max_question_length', 300)}/{setup.get('max_answer_length', 220)} characters",
-                    "Shared instructions: " + ("shipped defaults" if setup.get("shared_instructions") is None else "custom (included)"),
-                    "Response language: " + value["response_language"]["mode"]]
+                def selection(code, item):
+                    return _fact(code, provider=item["provider"], model=item["model"], thinking=item["thinking"],
+                                 search="on" if item["search"] else "off")
+                fallback = setup.get("fallback")
+                routing = [_fact("fallback_unacknowledged")] if fallback and fallback["provider"] != setup["primary"]["provider"] else []
+                return routing + [_fact("memory_on" if value["memory_enabled"] else "memory_off"),
+                    selection("primary", setup["primary"]),
+                    selection("fallback", fallback) if fallback else _fact("fallback_off"),
+                    _fact("limits", question=setup.get("max_question_length", 300), answer=setup.get("max_answer_length", 220)),
+                    _fact("shared_default" if setup.get("shared_instructions") is None else "shared_custom"),
+                    _fact("response_language", mode=value["response_language"]["mode"])]
             prefix = value["provider"] + "_" if value.get("provider", "gemini") != "gemini" else ""
-            return ["Memory: " + ("enabled" if value["memory_enabled"] else "disabled"),
-                    "Provider: " + value.get("provider", "gemini"),
-                    "Model: " + value[prefix + "selected_model"], "Fallback: " + value[prefix + "fallback_model"],
-                    "Response language: " + value["response_language"]["mode"]]
+            return [_fact("memory_on" if value["memory_enabled"] else "memory_off"),
+                    _fact("provider", provider=value.get("provider", "gemini")),
+                    _fact("model", model=value[prefix + "selected_model"]),
+                    _fact("fallback_model", model=value[prefix + "fallback_model"]),
+                    _fact("response_language", mode=value["response_language"]["mode"])]
         if name in ("filters", "responses"):
-            return [f"{key}: {len(entries)}" for key, entries in value.items()]
+            return [_fact("count", name=key, count=len(entries)) for key, entries in value.items()]
         return [item["username" if name == "blocked_users" else "id"] for item in value]
 
     def apply(self, encoded, token, confirmed):

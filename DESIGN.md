@@ -179,8 +179,9 @@ monospace`.
   card that people need to reach gets a subsection, an id and `scroll-margin-top`.
   Host-specific cards (Desktop settings, profile location) are filtered out on Server.
 - **At 760 px and below** the sidebar becomes a top bar: brand plus language switcher
-  on the first row, sections as a horizontal scroller (icons hidden), subsections as a
-  second row. The page and the bar scroll together.
+  on the first row, sections as a horizontal scroller (icons hidden) with an edge fade
+  that keeps the active section in view, subsections as a second row that stays put and
+  wraps at the visible width. Rows are 40 px high. The page and the bar scroll together.
 
 ### 4.2 Page
 
@@ -265,7 +266,7 @@ Use only these thresholds:
 | --- | --- | --- |
 | `@media (max-width: 760px)` | viewport | Sidebar becomes a top bar; main padding 24 → 18; toolbars stack |
 | `@media (max-width: 640px)` | viewport | Dialog section list moves above the panel as tabs |
-| `@container page-content (width < 1000px)` | content | Four-column tiles become two |
+| `@container page-content (width < 1000px)` | content | Four-column tiles become two; Analytics breakdown tables stack |
 | `@container page-content (width < 760px)` | content | Wide two-part cards (interface settings) stack |
 | `@container page-content (width < 620px)` | content | Two-column forms and split cards become one column |
 | `@container page-content (width < 480px)` | content | Two-column tiles become one; dense tables tighten |
@@ -285,7 +286,7 @@ Use only these thresholds:
   stretch. A lone primary action never stretches above 480 px.
 - **Dialogs**: up to 860-920 px wide and 560 px tall; at 640 px and below the
   section list becomes a wrapped tab row above the panel.
-- **Toasts**: top right, 420 px wide; on phones full width minus 28 px.
+- **Toasts**: bottom right, 420 px wide; on phones full width minus 24 px, so they never cover the Server session bar.
 - **Horizontal scroll** is allowed only inside a table wrapper or the phone nav, and
   then must show that more content exists (a fade or a cut item).
 
@@ -369,7 +370,8 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
   error line under the heading, `EditorSections` list on the left (tabs on phones),
   footer with actions right. Focus moves to `[data-editor-focus]` on open and back to
   the opener on close; Escape and backdrop click close unless busy.
-- **`Confirmation`** for every confirm: title states the action ("Remove OpenAI
+- **`Confirmation`** for every confirm, through `useConfirmation()` (returns an async
+  `confirm(request)` and the element to render once): title states the action ("Remove OpenAI
   key?"), one sentence of consequence, buttons Cancel (secondary, focused first) and
   a confirm button labelled with the action ("Remove key"), `danger` when it destroys
   data (`confirmLabel` prop). Never `window.confirm`.
@@ -388,7 +390,9 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
 | Long operation | Busy label on the button; `aria-busy` on the dialog or region |
 
 - Errors come as codes from the backend and are translated in
-  `frontend/src/i18n/backendErrors.ts`; never show raw English from the backend.
+  `frontend/src/i18n/backendErrors.ts`; never show raw English from the backend. The
+  same holds for other backend text: option labels (thinking levels), import preview
+  facts and reasons arrive as codes or values and the panel owns their wording.
 - Toasts: `role="status"` (polite) for success, `role="alert"` for errors. One toast
   at a time, same place on every page. Both kinds close themselves after 10 s so
   they do not clutter the screen, and `×` closes them earlier.
@@ -405,6 +409,8 @@ One badge component with tones:
 | warning | `--warning` | Unavailable, Runtime only |
 | error | `--error` | Not configured, Invalid |
 
+- One look for every badge class (`.mini-badge`, `.read-only-badge`, `.state-pill`): pill,
+  `--hover` fill, tone sets the text color; `.dirty-badge` uses `--primary-soft`.
 - Pills: 13 px / 700, padding 2 × 8, `--radius-pill`. Tags (command type, log
   kind): 12 px, 1 px border, `--radius-sm`.
 - Status dot: 9 px circle beside a word; `--success` online, `--muted` unknown or

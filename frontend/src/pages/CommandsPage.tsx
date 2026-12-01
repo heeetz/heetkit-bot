@@ -811,7 +811,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </Switch>
           </div>
           {!responsePool && command.chat_template === undefined && <div className="command-behavior-note command-dynamic-note"><span>{text.dynamicResponse}</span></div>}
-          {!command.available && <p className="command-unavailable"><strong>{text.unavailable}</strong> {command.unavailable_reason ?? text.aiNotConfigured}</p>}
+          {!command.available && <p className="command-unavailable"><strong>{text.unavailable}</strong> {text.aiNotConfigured}</p>}
           {command.chat_template !== undefined && <div className="form-field">
               <label className="command-field-label" htmlFor={`chat-template-${command.name}`}>{text.commandMessage}</label>
             <span className="command-context-control"><input id={`chat-template-${command.name}`} aria-label={text.commandMessage} placeholder={text.commandMessage} disabled={busy} maxLength={450} value={draft.chatTemplate}

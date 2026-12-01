@@ -21,7 +21,8 @@ test('transfers an archive through export, cancel, preview and confirmed import'
       expect(body).toEqual({ archive_base64: archiveBase64 })
       return route.fulfill({ json: {
         ok: true, preview_token: 'preview-' + previews, application_version: '1.3.0', format_version: 1,
-        sections: [{ name: 'Custom commands', incoming_count: 3, current_count: 1, details: ['<script>sample</script>'] }],
+        sections: [{ name: 'custom_commands', incoming_count: 3, current_count: 1, details: ['<script>sample</script>', { code: 'primary', params: { provider: 'openai', model: 'gpt-6-luna', thinking: 'xhigh', search: 'on' } }] }],
+        effects: ['apply_now'], preserved: ['restrictions'],
       } })
     }
     apply.push(body)
@@ -55,6 +56,9 @@ test('transfers an archive through export, cancel, preview and confirmed import'
   await expect(commands.getByRole('cell', { name: '3', exact: true })).toBeVisible()
   await expect(transfer.getByText('<script>sample</script>', { exact: false })).toBeVisible()
   await expect(transfer.locator('script')).toHaveCount(0)
+  // Coded preview facts are shown in the UI language, not as backend codes.
+  await expect(commands).toContainText('Primary: openai / gpt-6-luna, thinking Extra high, search on')
+  await expect(transfer.getByText('User restrictions and private notes of this installation (not exported)')).toBeVisible()
   await transfer.getByRole('button', { name: 'Cancel import' }).click()
   await expect(preview).toHaveCount(0)
   expect(apply).toEqual([])
