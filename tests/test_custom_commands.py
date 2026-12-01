@@ -43,7 +43,6 @@ def payload(**changes):
 
 @pytest.mark.parametrize("case", ["enabled", "disabled", "customized", "absent"])
 async def test_legacy_tg_converts_once_to_an_ordinary_burst_command(tmp_path, case):
-    from app.fun_settings import FunSettingsStore
     from app.legacy_tg import migrate_tg
     from app.twitch.permissions import Permission
 
@@ -74,7 +73,6 @@ async def test_legacy_tg_converts_once_to_an_ordinary_burst_command(tmp_path, ca
     assert (command.burst_count, command.burst_allow_override, command.burst_max_count, command.burst_interval_ms) == (1, True, 20, 200)
     assert read_section(fun_path, "fun") == {"version": 1, "fates": ["Keep fate"]}
     assert "tg" not in read_section(settings_path, "commands")
-    assert FunSettingsStore(ConfigFile(fun_path)).fates == ("Keep fate",)
     restarted = CustomCommandStore(ConfigFile(custom_path), set())
     migrate_tg(restarted, ConfigFile(fun_path))
     assert restarted.list() == saved
@@ -208,7 +206,7 @@ async def test_stream_variables_load_stream_info_only_when_used(tmp_path, monkey
     assert twitch.get_stream_info.await_count == (1 if fetched else 0)
 
 
-@pytest.mark.parametrize("count", [1, 10, 11, 30])
+@pytest.mark.parametrize("count", [1, 10, 31, 100])
 def test_random_pool_saves_and_reloads_all_templates(tmp_path, count):
     path = tmp_path / "commands.json"
     responses = [f"Reply {index} to {{sender}}" for index in range(count)]
@@ -217,11 +215,11 @@ def test_random_pool_saves_and_reloads_all_templates(tmp_path, count):
     assert CustomCommandStore(ConfigFile(path), set()).get_by_name("hello") == saved
 
 
-@pytest.mark.parametrize("responses", [[], ["Reply"] * 31])
+@pytest.mark.parametrize("responses", [[], ["Reply"] * 101])
 def test_random_pool_invalid_size_rejected_without_changing_saved_command(tmp_path, responses):
     path = tmp_path / "commands.json"
     store = CustomCommandStore(ConfigFile(path), set())
-    saved = store.save(payload(response_mode="random", responses=["Reply"] * 30))
+    saved = store.save(payload(response_mode="random", responses=["Reply"] * 100))
     before = path.read_bytes()
     with pytest.raises(ValueError) as error:
         store.save({**saved.to_json(), "responses": responses})
@@ -243,9 +241,9 @@ def test_larger_random_pool_preserves_other_custom_limits(tmp_path, changes, mat
     assert error.value.code == match
 
 
-async def test_dispatch_selects_from_entire_thirty_template_pool(tmp_path, monkeypatch):
+async def test_dispatch_selects_from_entire_hundred_template_pool(tmp_path, monkeypatch):
     store = CustomCommandStore(ConfigFile(tmp_path / "commands.json"), set())
-    responses = [f"Reply {index} to {{sender}}" for index in range(29)] + ["{sender} " + "😀" * 200]
+    responses = [f"Reply {index} to {{sender}}" for index in range(99)] + ["{sender} " + "😀" * 200]
     store.save(payload(response_mode="random", responses=responses))
     choices = []
 

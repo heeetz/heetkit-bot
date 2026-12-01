@@ -36,7 +36,6 @@ interface CommandDraft {
   permission: string
   perUserSeconds: string
   globalSeconds: string
-  responsePool: string | null
   aliases: string
   displayName: string
   streamAvailability: StreamAvailability
@@ -107,20 +106,11 @@ function draftFromCommand(command: CommandInfo): CommandDraft {
     permission: command.permission,
     perUserSeconds: String(command.cooldown.per_user_seconds),
     globalSeconds: String(command.cooldown.global_seconds),
-    responsePool: command.response_pool ? responsePoolText(command.response_pool) : null,
     aliases: command.aliases.join(', '),
     displayName: command.display_name ?? '',
     streamAvailability: streamAvailability(command.stream_availability),
     sendAs: builtinSendAs(command),
   }
-}
-
-function responsePoolText(responsePool: NonNullable<CommandInfo['response_pool']>): string {
-  return responsePool.responses.join('\n')
-}
-
-function parseResponsePool(draft: string): string[] {
-  return draft.split(/\r?\n/).map((response) => response.trim()).filter(Boolean)
 }
 
 function parsedCooldown(value: string): number | null {
@@ -145,17 +135,6 @@ function settingsDraftIsDirty(command: CommandInfo, draft: CommandDraft): boolea
     || draft.sendAs !== builtinSendAs(command)
 }
 
-function responseDraftIsDirty(command: CommandInfo, draft: CommandDraft): boolean {
-  return command.response_pool !== null
-    && draft.responsePool !== null
-    && responsePoolText(command.response_pool) !== draft.responsePool
-}
-
-function draftIsDirty(command: CommandInfo, draft: CommandDraft): boolean {
-  return settingsDraftIsDirty(command, draft) || responseDraftIsDirty(command, draft)
-}
-
-type CompletedCommandArea = 'settings' | 'responses'
 
 function newCustomDraft(permission: string): CustomDraft {
   return {
@@ -220,6 +199,8 @@ function variableRows(variables: string[]): [string, VariableHelpKey][] {
 }
 
 const burstPermissions = ['MODERATOR', 'BROADCASTER']
+// Same limit as the backend custom command model.
+const MAX_CUSTOM_RESPONSES = 100
 
 function parsedBurstCount(value: string): number | null {
   if (value.trim() === '') return null
@@ -276,7 +257,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
   const reactionDirty = Boolean(reactionDraft && JSON.stringify(reactionDraft) !== JSON.stringify(reactionBaseline.current))
   useRestartDraft('Commands', Boolean(
     customDirty || reactionDirty
-    || data?.commands.some((command) => drafts[command.name] && draftIsDirty(command, drafts[command.name])),
+    || data?.commands.some((command) => drafts[command.name] && settingsDraftIsDirty(command, drafts[command.name])),
   ))
   const customResponse = useRef<HTMLTextAreaElement>(null)
   const [busyCommand, setBusyCommand] = useState('')
@@ -304,7 +285,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     confirmationResult.current = null
   }
 
-  const loadCommands = async (completedCommand = '', completedArea?: CompletedCommandArea) => {
+  const loadCommands = async (completedCommand = '') => {
     const api = await waitForBridge()
     const response = await api.get_commands()
     const previousCommands = commandSnapshot.current
@@ -313,24 +294,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       const previousCommand = previousCommands[command.name]
       const previousDraft = currentDrafts[command.name]
       const nextDraft = draftFromCommand(command)
-      if (command.name !== completedCommand && previousCommand && previousDraft) {
-        if (settingsDraftIsDirty(previousCommand, previousDraft)) {
-          nextDraft.enabled = previousDraft.enabled
-          nextDraft.permission = previousDraft.permission
-          nextDraft.perUserSeconds = previousDraft.perUserSeconds
-          nextDraft.globalSeconds = previousDraft.globalSeconds
-          nextDraft.aliases = previousDraft.aliases
-          nextDraft.primaryName = previousDraft.primaryName
-          nextDraft.displayName = previousDraft.displayName
-          nextDraft.streamAvailability = previousDraft.streamAvailability
-          nextDraft.sendAs = previousDraft.sendAs
-        }
-        if (responseDraftIsDirty(previousCommand, previousDraft)) {
-          nextDraft.responsePool = previousDraft.responsePool
-        }
-      } else if (command.name === completedCommand && completedArea === 'settings' && previousCommand && previousDraft && responseDraftIsDirty(previousCommand, previousDraft)) {
-        nextDraft.responsePool = previousDraft.responsePool
-      } else if (command.name === completedCommand && completedArea === 'responses' && previousCommand && previousDraft && settingsDraftIsDirty(previousCommand, previousDraft)) {
+      if (command.name !== completedCommand && previousCommand && previousDraft && settingsDraftIsDirty(previousCommand, previousDraft)) {
         nextDraft.enabled = previousDraft.enabled
         nextDraft.permission = previousDraft.permission
         nextDraft.perUserSeconds = previousDraft.perUserSeconds
@@ -377,7 +341,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             const previousDraft = currentDrafts[command.name]
             const keepDraft = previousCommand
               && previousDraft
-              && draftIsDirty(previousCommand, previousDraft)
+              && settingsDraftIsDirty(previousCommand, previousDraft)
             const draft = keepDraft ? { ...previousDraft } : draftFromCommand(command)
             return [command.name, draft]
           })))
@@ -450,14 +414,6 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       ...(isBrowserMode() ? { stream_availability: draft.streamAvailability } : {}),
       ...(command.removed && draft.enabled ? { reactivate_removed: true } : {}),
     }
-    const responsePool = command.response_pool
-    const saveResponses = action === 'save' && responsePool && draft.responsePool !== null
-      && (responseDraftIsDirty(command, draft) || !responsePool.saved)
-    const responses = responsePool && draft.responsePool !== null ? parseResponsePool(draft.responsePool) : []
-    if (saveResponses && responses.length === 0) {
-      setError(text.responseRequired)
-      return
-    }
     if (action === 'reset' && !await confirmAction({
       title: fmt(text.resetSettingsTitle, { name: `${data?.command_prefix ?? '!'}${command.primary_name ?? command.name}` }),
       description: command.chat_template !== undefined
@@ -472,7 +428,6 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setError('')
     setNotice('')
     let settingsSaved = false
-    let responsesSaved = false
     try {
       const api = await waitForBridge()
       if (action === 'reset') {
@@ -490,23 +445,14 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         if (!result.ok) throw new Error(result.error ?? text.settingsSaveFailed)
         settingsSaved = true
       }
-      if (saveResponses) {
-        const result = await api.save_command_responses(command.name, responses)
-        if (!result.ok) throw new Error(result.error ?? text.textSaveFailed)
-        responsesSaved = true
-      }
-      await loadCommands(command.name, action === 'reset' ? 'settings' : undefined)
+      await loadCommands(command.name)
       if (action === 'save') setEditingBuiltin(null)
       setNotice(action === 'save'
-          ? fmt(responsePool ? text.savedWithText : text.saved, { name: `${data?.command_prefix ?? '!'}${draft.primaryName.trim()}` })
+          ? fmt(text.saved, { name: `${data?.command_prefix ?? '!'}${draft.primaryName.trim()}` })
           : fmt(command.chat_template !== undefined ? text.resetWithMessage : text.resetKeptMessage, { name: `!${command.name}` }))
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : text.saveFailed
-      if (settingsSaved && !responsesSaved && saveResponses) {
-        setError(fmt(text.textNotSaved, { name: `${data?.command_prefix ?? '!'}${draft.primaryName.trim()}`, message }))
-        // Refresh the committed settings while retaining this command's text and other drafts.
-        try { await loadCommands(command.name, 'settings') } catch { /* Keep the drafts if refreshing also fails. */ }
-      } else if (settingsSaved || responsesSaved) {
+      if (settingsSaved) {
         setError(fmt(text.refreshFailed, { name: `${data?.command_prefix ?? '!'}${draft.primaryName.trim()}`, message }))
       } else {
         setError(message)
@@ -514,42 +460,6 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     } finally {
       setBusyCommand('')
       focusListIfNeeded()
-    }
-  }
-
-  const runResponseAction = async (
-    command: CommandInfo,
-  ) => {
-    const draft = drafts[command.name]
-    const responsePool = command.response_pool
-    if (!draft || !responsePool || draft.responsePool === null) {
-      return
-    }
-    const commandName = `${data?.command_prefix ?? '!'}${command.primary_name ?? command.name}`
-    const updateFailed = text.responsesUpdateFailed
-    if (!await confirmAction({
-      title: fmt(text.resetResponsesTitle, { name: commandName }),
-      description: text.resetResponsesDescription,
-      danger: true,
-    })) {
-      return
-    }
-
-    setBusyCommand(command.name)
-    setError('')
-    setNotice('')
-    try {
-      const api = await waitForBridge()
-      const result = await api.reset_command_responses(command.name)
-      if (!result.ok) {
-        throw new Error(result.error ?? updateFailed)
-      }
-      await loadCommands(command.name, 'responses')
-      setNotice(fmt(text.responsesReset, { name: commandName }))
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : updateFailed)
-    } finally {
-      setBusyCommand('')
     }
   }
 
@@ -576,7 +486,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
   const closeEditor = async () => {
     const builtin = editingBuiltin ? commandSnapshot.current[editingBuiltin] : undefined
     const builtinDraft = builtin && drafts[builtin.name]
-    if ((customDirty || reactionDirty || (builtin && builtinDraft && draftIsDirty(builtin, builtinDraft)))
+    if ((customDirty || reactionDirty || (builtin && builtinDraft && settingsDraftIsDirty(builtin, builtinDraft)))
       && !await confirmAction({ title: text.discardTitle, description: text.discardDescription, danger: true })) return
     if (builtin) setDrafts((current) => ({ ...current, [builtin.name]: draftFromCommand(builtin) }))
     setEditingBuiltin(null)
@@ -609,7 +519,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       setError(text.customInvalid)
       return
     }
-    if (responses.length > 30) {
+    if (responses.length > MAX_CUSTOM_RESPONSES) {
       setError(text.customTooMany)
       return
     }
@@ -788,13 +698,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     const draft = drafts[command.name] ?? draftFromCommand(command)
     const perUserValid = parsedCooldown(draft.perUserSeconds) !== null
     const globalValid = parsedCooldown(draft.globalSeconds) !== null
-    const settingsDirty = settingsDraftIsDirty(command, draft)
-    const responseDirty = responseDraftIsDirty(command, draft)
-    const dirty = settingsDirty || responseDirty
-    const responsePool = command.response_pool
-    const responseDraft = draft.responsePool
-    const parsedResponses = responsePool && responseDraft !== null ? parseResponsePool(responseDraft) : []
-    const responseValid = parsedResponses.length > 0
+    const dirty = settingsDraftIsDirty(command, draft)
     const busy = busyCommand !== ''
     const aliasField = canEditIdentity(command) && <div className="form-field command-aliases">
       <label className="command-field-label" htmlFor={`aliases-${command.name}`}>{text.aliases}</label>
@@ -823,7 +727,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               <span>{draft.enabled ? copy.enabled : copy.disabled}</span>
             </Switch>
           </div>
-          {!responsePool && command.chat_template === undefined && <div className="command-behavior-note command-dynamic-note"><span>{text.dynamicResponse}</span></div>}
+          {command.chat_template === undefined && <div className="command-behavior-note command-dynamic-note"><span>{text.dynamicResponse}</span></div>}
           {!command.available && <p className="command-unavailable"><strong>{text.unavailable}</strong> {command.unavailable_reason ?? text.aiNotConfigured}</p>}
           {command.chat_template !== undefined && <div className="form-field">
               <label className="command-field-label" htmlFor={`chat-template-${command.name}`}>{text.commandMessage}</label>
@@ -835,31 +739,6 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             <span className="command-context-control"><input id="leaderboard-entry-limit" aria-label={text.entryLimit} placeholder="1–10" type="number" min={1} max={10} step={1} required disabled={busy}
               value={draft.entryLimit} onChange={(event) => updateDraft(command.name, { entryLimit: event.target.value })} /></span>
           </div>}
-          {!command.hidden && responsePool && responseDraft !== null && <div className="command-response-editor">
-            <div className="custom-response-heading">
-              <div>
-                <h3>{text.responsePool}</h3>
-              </div>
-              <div className="command-response-badges">
-                {responsePool.has_saved_override && <span className="mini-badge saved-badge">{text.savedOverride}</span>}
-                {!responsePool.saved && <span className="mini-badge runtime-badge">{text.runtimeOnly}</span>}
-                {responseDirty && <span className="mini-badge dirty-badge">{text.edited}</span>}
-              </div>
-            </div>
-            <div className="form-field command-response-field">
-              <div className="command-response-control"><textarea
-                aria-label={text.responses}
-                className="command-response-textarea"
-                disabled={busy}
-                rows={7}
-                value={responseDraft}
-                onChange={(event) => updateDraft(command.name, { responsePool: event.target.value })}
-                placeholder={text.onePerLine}
-              /></div>
-            </div>
-            <p className="command-meta">{plural(text.responsesReady, parsedResponses.length)}</p>
-          </div>}
-          {!command.hidden && responsePool && responseDraft !== null && <button type="button" className="ghost" disabled={busy || (!responseDirty && !responsePool.has_saved_override && responsePool.saved)} onClick={() => void runResponseAction(command)}>{text.resetResponses}</button>}
           <div className="command-fields">
             <div className="form-field">
               <label className="command-field-label" htmlFor={`per-user-${command.name}`}>{text.perUserCooldown}</label>
@@ -883,7 +762,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             {displayField}
             {aliasField}
           </div>
-          <button type="button" className="ghost" disabled={busy || (!settingsDirty && !command.has_saved_override && command.saved)} onClick={() => void runAction(command, 'reset')}>{text.resetSettings}</button>
+          <button type="button" className="ghost" disabled={busy || (!dirty && !command.has_saved_override && command.saved)} onClick={() => void runAction(command, 'reset')}>{text.resetSettings}</button>
         </div>
       },
     ]
@@ -896,8 +775,8 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     })
     return <CommandEditorDialog id={`command-editor-${command.name}`} title={fmt(copy.editNamedCommand, { name: data.command_prefix + primaryName })}
       busy={busy} dirty={dirty} error={error} sections={sections}
-      saveLabel={responsePool ? copy.saveCommand : copy.save}
-      saveDisabled={(!dirty && command.saved && (!responsePool || responsePool.saved)) || !perUserValid || !globalValid || (responsePool !== null && !responseValid)}
+      saveLabel={copy.save}
+      saveDisabled={(!dirty && command.saved) || !perUserValid || !globalValid}
       onSave={() => void runAction(command, 'save')} onClose={() => void closeEditor()} />
   }
 
@@ -941,7 +820,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
           </div>
           {customDraft.responseMode === 'random' && <div className="custom-random-actions">
             <span className="muted">{plural(text.responseCount, customResponseCount)}</span>
-            <button type="button" className="secondary" disabled={busyCustom || customResponseCount >= 30} onClick={() => {
+            <button type="button" className="secondary" disabled={busyCustom || customResponseCount >= MAX_CUSTOM_RESPONSES} onClick={() => {
               updateCustomDraft({ responses: customDraft.responses.trimEnd() + (customDraft.responses.trim() ? '\n' : '') })
               requestAnimationFrame(() => {
                 const field = customResponse.current

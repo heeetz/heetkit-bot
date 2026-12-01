@@ -481,7 +481,6 @@ class ApplicationManagement:
             settings = runtime_state.get_command_settings(definition.name)
             defaults = runtime_state.get_command_default_settings(definition.name)
             unavailable_reason = command_unavailable_reason(definition, application.services)
-            fun_settings = getattr(application, "fun_settings", None)
             commands.append(
                 {
                     "name": definition.name,
@@ -503,8 +502,6 @@ class ApplicationManagement:
                     **({"stream_availability": settings.stream_availability} if server else {}),
                     "available": unavailable_reason is None,
                     "unavailable_reason": unavailable_reason,
-                    "response_pool": fun_settings.snapshot(definition.name)
-                    if definition.name == "fate" and fun_settings else None,
                     "permission": settings.permission.name,
                     "cooldown": {
                         "per_user_seconds": settings.cooldown.per_user_seconds,
@@ -523,36 +520,6 @@ class ApplicationManagement:
             "permissions": [permission.name for permission in Permission],
             "commands": commands,
         }
-
-    def _command_response_action(self, name: object, responses: object, action: str) -> dict[str, object]:
-        store = getattr(self._backend.application, "fun_settings", None)
-        if name != "fate" or store is None:
-            return {"ok": False, "error_code": "fun_settings.command_has_no_editable_responses", "error_params": {}}
-        try:
-            if action == "reset":
-                store.reset(name)
-            elif action == "save":
-                store.save(responses, name)
-            else:
-                store.apply(responses, name)
-        except OSError:
-            self._logger.exception("Could not %s command responses", action)
-            return {"ok": False, "error_code": "management.could_not_save_command_responses", "error_params": {}}
-        except ValueError as error:
-            return error_result(error)
-        return {"ok": True}
-
-    @operation(write=True)
-    def apply_command_responses(self, name: object, responses: object) -> dict[str, object]:
-        return self._command_response_action(name, responses, "apply")
-
-    @operation(write=True)
-    def save_command_responses(self, name: object, responses: object) -> dict[str, object]:
-        return self._command_response_action(name, responses, "save")
-
-    @operation(write=True)
-    def reset_command_responses(self, name: object) -> dict[str, object]:
-        return self._command_response_action(name, None, "reset")
 
     @operation(write=False)
     def get_custom_commands(self) -> dict[str, object]:
@@ -875,12 +842,6 @@ class ApplicationManagement:
         except (ValueError, TypeError, OSError, RuntimeError) as error:
             self._logger.warning("Could not restore factory command settings error_type=%s", type(error).__name__)
             return {"ok": False, "error_code": "management.could_not_restore_factory_command_settings", "error_params": {}}
-        try:
-            if getattr(application, "fun_settings", None) is not None:
-                application.fun_settings.reset_all()
-        except (ValueError, OSError) as error:
-            self._logger.warning("Could not restore factory responses error_type=%s", type(error).__name__)
-            return {"ok": False, "error_code": "management.factory_command_settings_were_restored_but", "error_params": {}}
         return {"ok": True}
 
     @operation(write=False)

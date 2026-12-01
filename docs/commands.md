@@ -39,7 +39,7 @@ from an allowed account. Check that the bot replies with your Twitch name.
 
 - **Send as** controls how a Single or Random response appears in chat. See
   [delivery options](#delivery-options).
-- **Random** picks one of 1–30 responses. Enter one response per non-empty
+- **Random** picks one of 1–100 responses. Enter one response per non-empty
   line in **Responses**. Commas stay in the text.
 - **Burst** repeats one message. Set **Permission** to **moderator** or
   **broadcaster**. Set **Default repeat count** to 1–10. If you turn on
@@ -100,7 +100,7 @@ account with the chosen permission.
 4. Open **Access & aliases** and select the minimum role in **Permission**.
 5. Open **General** and set **Per-user cooldown (seconds)**.
 6. Set **Global cooldown (seconds)**.
-7. Select **Save**. For Fate, select **Save command**.
+7. Select **Save** for a built-in or **Save command** for a custom command.
 
 **Check:** Reopen the command to check its saved settings. Try the command
 from an account with the chosen role. If you set a cooldown, try it again
@@ -157,32 +157,28 @@ An unavailable command stays silent and uses no cooldown or provider request.
 Its aliases follow the same rule. Desktop ignores this setting for commands.
 Announcements can use stream conditions on both hosts.
 
-### Change Fate text
+### Fate
 
-Use the Fate built-in editor to enter one response per
-non-empty line. Each line can use up to 450 UTF-8
-bytes. **Save command** saves both text and settings. If settings save but
-text fails, correct the text and use **Save command** again. Other built-ins
-generate their own replies.
+New profiles include `!fate` as an ordinary custom Random command. Edit its
+responses like any other custom command, or delete it. Profiles from older
+versions keep their Fate text, aliases, access and cooldowns when it becomes a
+custom command; see [Fate upgrade](data-and-privacy.md#versioned-database-upgrade-and-recovery).
+Built-ins generate their own replies.
 
-**Reset responses** restores the default text.
-**Reset settings** restores the shipped settings for that command and keeps
-its saved text. See [prediction settings upgrades](data-and-privacy.md#backups-and-settings-recovery)
-if you used `!forecast` in an older version.
 
 ### Disable, enable or reset a built-in
 
 Switch off **Enabled** in the list to disable a built-in. To bring it back,
 choose **Disabled** and switch it on. This keeps the command name, aliases,
-access, cooldowns and saved text. Commands removed in older versions also
+access and cooldowns. Commands removed in older versions also
 appear under **Disabled**. If a name or alias is now in use, HeetKit shows the
 conflicting name and leaves the command disabled. Edit the name or alias to
 resolve the conflict before enabling it.
 
 **Reset settings** in an editor restores that built-in's settings and keeps
-its current enabled state and saved text. Under **Advanced: reset all built-ins**,
-**Restore all factory defaults** resets built-in settings and Fate text
-after confirmation. Each built-in keeps its current enabled state.
+its current enabled state. Under **Advanced: reset all built-ins**,
+**Restore all factory defaults** resets built-in settings
+after confirmation. Custom commands, including Fate, stay as they are. Each built-in keeps its current enabled state.
 
 ### Burst limits and spacing
 
@@ -343,7 +339,6 @@ to change the settings.
 | `!ask <question>` | Get an AI reply. See [AI setup](ai-setup.md). | User |
 | `!erase <username>` | Delete a known user's AI memory in this channel. Hidden from help. | Broadcaster (minimum Moderator) |
 | `!followage` | Show how long you have followed the channel. | User |
-| `!fate` | Get a random prediction from the saved responses. | User |
 | `!help [page]` | List public command help. | User |
 | `!optout` | Delete your presence, AI history and leaderboard counts across the profile and stop future identifying storage. | User (self-only) |
 | `!ping` | Check for a `pong` reply. | Moderator |

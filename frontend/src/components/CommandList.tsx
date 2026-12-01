@@ -31,11 +31,7 @@ function summarize(entry: CommandEntry, prefix: string, strings: Strings) {
       ? descriptions[command.name]
       : builtin.description || builtin.help_text
     : undefined
-  const response = entry.type === 'custom'
-    ? entry.item.responses[0]
-    : entry.type === 'builtin'
-      ? entry.item.response_pool?.responses[0]
-      : undefined
+  const response = entry.type === 'custom' ? entry.item.responses[0] : undefined
   return {
     id: entry.type === 'custom' ? entry.item.id : command.name,
     name, sortName: primary,

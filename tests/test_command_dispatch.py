@@ -12,7 +12,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.commands.ai import register_ai_commands
-from app.commands.fun import FATES, register_fun_commands
+from app.commands.fun import register_fun_commands
+from app.fate_command import DEFAULT_FATES
 from app.commands.info import command_help_page, register_info_commands, register_weather_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore
@@ -210,7 +211,7 @@ async def test_application_help_reuses_persisted_custom_store_after_restart() ->
         transport = FakeChatTransport("!commands", is_moderator=True)
         await restarted.dispatcher.dispatch(transport.message, restarted.services)
         assert "!hello" in transport.replies[0] and "!welcome" not in transport.replies[0]
-        assert restarted.custom_commands.list() == (command,)
+        assert restarted.custom_commands.get_by_name("hello") == command
     finally:
         await restarted.shutdown()
 
@@ -297,36 +298,15 @@ def test_runtime_state_uptime_starts_at_state_construction(
     assert runtime_state.elapsed_seconds() == 10
 
 
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        ("!fate extra", "Usage: !fate"),
-    ],
-)
-async def test_fun_commands_report_usage_when_arguments_are_missing(
-    content: str,
-    expected: str,
-) -> None:
-    registry = CommandRegistry()
-    register_fun_commands(registry)
-    register_weather_commands(registry)
-    transport = FakeChatTransport(content)
-
-    await build_dispatcher(registry).dispatch(transport.message, cast(ApplicationServices, object()))
-
-    assert transport.replies == [expected]
-
-
-async def test_fate_replies_with_a_known_prediction(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("HEETKIT_DATA_DIR", str(tmp_path))
-    registry = CommandRegistry()
-    register_fun_commands(registry)
-    transport = FakeChatTransport("!fate")
-
-    await build_dispatcher(registry).dispatch(transport.message, cast(ApplicationServices, object()))
-
-    assert transport.replies[0].startswith("@viewer, ")
-    assert transport.replies[0].removeprefix("@viewer, ") in FATES
+async def test_new_profile_fate_is_a_custom_command_with_a_mention() -> None:
+    application = build_application(Settings(_env_file=None))
+    try:
+        transport = FakeChatTransport("!fate")
+        await application.dispatcher.dispatch(transport.message, application.services)
+        assert transport.replies == [f"@viewer {DEFAULT_FATES[0]}"]
+        assert "fate" not in application.registry.names()
+    finally:
+        await application.shutdown()
 
 
 @pytest.mark.parametrize("query,report,conditions", [
@@ -643,7 +623,7 @@ async def test_unsent_weather_reply_releases_slot_and_leaves_global_cooldown_unt
 def test_application_registers_phase_two_commands() -> None:
     registry = build_application(Settings(_env_file=None)).registry
 
-    assert {"ping", "help", "uptime", "fate", "weather"} <= set(registry.names())
+    assert {"ping", "help", "uptime", "title", "game", "weather"} <= set(registry.names())
     assert registry.get("commands") is registry.get("help")
     assert not {"commands", "forecast", "percent", "c", "8ball"} & set(registry.names())
 

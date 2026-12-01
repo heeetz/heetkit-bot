@@ -15,7 +15,6 @@ from app.commands.fun import register_fun_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.config.settings import Settings
 from app.custom_commands import CustomCommandStore
-from app.fun_settings import FunSettingsStore
 from app.runtime_state import RuntimeState
 from app.services.filter_manager import FilterManager
 from app.services.twitch import TwitchAPIService
@@ -90,7 +89,7 @@ class Sandbox:
         self.services = NS(settings=settings, twitch=self.twitch, users=self.users,
                            filter_manager=FilterManager(), runtime_state=self.state)
         registry = CommandRegistry()
-        register_fun_commands(registry, FunSettingsStore(ConfigFile(path / 'fun.json')))
+        register_fun_commands(registry)
         self.state.configure_commands(registry.definitions())
         self.custom = CustomCommandStore(ConfigFile(path / 'custom.json'), {d.name for d in registry.definitions()})
         for name, mode in [('single', 'single'), ('tg', 'burst'), ('yt', 'burst')]:

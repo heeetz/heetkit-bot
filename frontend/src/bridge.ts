@@ -82,14 +82,6 @@ export interface CommandInfo {
   enabled: boolean
   available: boolean
   unavailable_reason: string | null
-  response_pool: {
-    responses: string[]
-    defaults: string[]
-    saved: boolean
-    has_saved_override: boolean
-    response_mode: 'random'
-    max_responses: number
-  } | null
   permission: string
   stream_availability?: StreamAvailability
   cooldown: {
@@ -709,9 +701,6 @@ export interface PythonApi {
   restore_builtin_command(commandName: string): Promise<ActionResult>
   save_builtin_enabled(commandName: string, enabled: boolean): Promise<ActionResult>
   reset_all_builtin_commands(preserveEnabled?: boolean): Promise<ActionResult>
-  apply_command_responses(commandName: string, responses: string[]): Promise<ActionResult>
-  save_command_responses(commandName: string, responses: string[]): Promise<ActionResult>
-  reset_command_responses(commandName: string): Promise<ActionResult>
   save_custom_command(command: CustomCommandInput): Promise<ActionResult>
   delete_custom_command(id: string): Promise<ActionResult>
   apply_filters(payload: FilterInput): Promise<FilterActionResult>

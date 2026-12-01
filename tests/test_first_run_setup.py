@@ -1,5 +1,6 @@
 """Offline UI setup and process environment/profile compatibility checks."""
 
+import json
 import pytest
 
 from app import webview_host
@@ -206,7 +207,12 @@ def test_existing_owner_profile_and_keyring_survive_without_legacy_files(tmp_pat
         assert state.get_command_settings("ask").enabled is False
     finally:
         backend.close()
+    # Only the one-time !fate install adds a section.
+    config = before.pop(paths.config_file)
     assert all(path.read_bytes() == content for path, content in before.items())
+    after = json.loads(paths.config_file.read_text(encoding="utf-8"))
+    assert after.pop("custom_commands")["installed_defaults"] == ["fate"]
+    assert after == json.loads(config)
     assert not list(tmp_path.rglob(".env"))
 
 
