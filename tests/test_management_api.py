@@ -860,7 +860,19 @@ async def test_serialized_updates_failures_limits_and_safe_logs(api, monkeypatch
     status, body, _ = await call("POST", "/v1/ops/set_ai_memory_enabled", json={"enabled": not persisted})
     assert status == 500 and "private-path-secret-sentinel" not in json.dumps(body)
     assert persisted == server.runtime.application.services.runtime_state.ai_memory_enabled
-    server.requests.extend([asyncio.get_running_loop().time()] * 120)
+    # Each session has its own budget; the shared ceiling still covers them all.
+    _, created, _ = await call("POST", "/v1/session", json={})
+    tab = {"Authorization": "Bearer " + created["token"]}
+    tab_digest = hashlib.sha256(created["token"].encode("ascii")).digest()
+    started = asyncio.get_running_loop().time()
+    assert (await call("POST", "/v1/ops/get_app_status", headers=tab))[0] == 200
+    server.caller_requests[tab_digest].extend([started] * 119)
+    assert (await call("POST", "/v1/ops/get_app_status", headers=tab))[0] == 429
+    assert (await call("POST", "/v1/ops/get_app_status"))[0] == 200
+    assert (await call("POST", "/v1/session/logout_all", json={}))[0] == 200
+    assert (await call("POST", "/v1/ops/get_app_status"))[0] == 200
+    assert tab_digest not in server.caller_requests
+    server.requests.extend([started] * 600)
     assert (await call("POST", "/v1/ops/get_app_status"))[0] == 429
 
 

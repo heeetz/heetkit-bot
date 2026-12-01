@@ -314,6 +314,13 @@ Compiled assets are named by content hash, so the browser may cache them; JS/CSS
 sent compressed (fonts already are). The entry page and every API response stay
 `no-store` and uncompressed.
 
+Authenticated requests are limited to 120 per minute for each session (and for the
+management token itself) and 600 per minute for all of them together, at most 16 at
+a time. A visible Dashboard tab uses about 40 per minute, so several open tabs or
+devices do not slow each other down. Over the limit the API answers 429
+`management_request_limit_reached`. Unauthenticated and asset requests have their
+own separate 120-per-minute limits.
+
 This native Python example reads the private token into memory and does not print
 it. It also avoids environment-configured HTTP proxies:
 
