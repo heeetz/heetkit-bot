@@ -376,8 +376,9 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
   key?"), one sentence of consequence, buttons Cancel (secondary, focused first) and
   a confirm button labelled with the action ("Remove key"), `danger` when it destroys
   data (`confirmLabel` prop). Never `window.confirm`.
-- Editor fields: 8 px (`--space-2`) from a label to its control, 20 px (`--space-5`)
-  from a control to the next label, so each label reads with its own field.
+- Fields: 8 px (`--space-2`, the `form-field` gap) from a label to its control, 24 px
+  (`--space-6`) from a control or its hint to the next label, so each label reads with
+  its own field. Labels add no margin of their own.
 - No dialog opens another dialog except `Confirmation`.
 - Inline editors (`.custom-command-editor`, `.restriction-editor`) are a bordered
   `--primary` frame inside the card; prefer `EditorDialog` for new editors.
