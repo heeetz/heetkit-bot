@@ -187,9 +187,10 @@ monospace`.
 
 - One `h1` with the section name, then cards in reading order. A page action that
   concerns the whole page (Dashboard "Update available") sits right of the `h1`.
-- Page-level controls that filter everything below (Analytics window) form a
-  toolbar card at the top, not loose controls on the page background.
-- Notes that explain a card belong inside that card, not between cards.
+- Page-level controls that filter everything below (Analytics period and refresh)
+  sit in one row right under the `h1`, without a card and without notes beside them.
+- Notes that explain a card belong inside that card, not between cards. A one-line
+  note for a group of cards (the leaderboards' UTC reset) sits right above the group.
 - Order cards by frequency: daily controls, then configuration, then Advanced and
   destructive tools last.
 - Pages other than Dashboard load on first visit (`lazyPage` in `App.tsx`) and then
@@ -375,6 +376,8 @@ Escape and type-ahead must keep working; options show a check mark on the chosen
   key?"), one sentence of consequence, buttons Cancel (secondary, focused first) and
   a confirm button labelled with the action ("Remove key"), `danger` when it destroys
   data (`confirmLabel` prop). Never `window.confirm`.
+- Editor fields: 8 px (`--space-2`) from a label to its control, 20 px (`--space-5`)
+  from a control to the next label, so each label reads with its own field.
 - No dialog opens another dialog except `Confirmation`.
 - Inline editors (`.custom-command-editor`, `.restriction-editor`) are a bordered
   `--primary` frame inside the card; prefer `EditorDialog` for new editors.

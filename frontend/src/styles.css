@@ -607,7 +607,7 @@ td { color: var(--text); }
 .profile-instructions-editor { min-height: 0; }
 .personality-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .personality-toolbar { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); }
-.personality-management-actions { padding-bottom: var(--space-4); }
+.personality-management-actions { flex: 0 0 auto; padding-bottom: var(--space-4); }
 .personality-inline-form, .personality-rename-form { display: grid; gap: var(--space-4); margin-bottom: var(--space-4); padding: var(--space-4); border: 1px solid var(--primary); border-radius: var(--radius-md); background: var(--panel); }
 .personality-inline-form h3 { margin-bottom: 0; font-size: var(--font-xl); }
 .personality-inline-fields { display: grid; gap: var(--space-4); }
@@ -615,7 +615,8 @@ td { color: var(--text); }
 .personality-rename-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .form-field { display: grid; min-width: 0; gap: var(--space-2); color: var(--muted); font-size: var(--font-sm); font-weight: 700; letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
 .form-field .select-trigger, .form-field textarea, .form-field input { width: 100%; }
-.personality-select { width: min(300px, 100%); margin-bottom: var(--space-4); }
+/* The select shrinks before the buttons wrap below it. */
+.personality-select { flex: 1 1 180px; max-width: 300px; margin-bottom: var(--space-4); }
 .form-field textarea { min-height: 330px; resize: vertical; text-transform: none; }
 /* Monospace only where the text is code-like: prompts and instructions sent to a model. */
 .ai-behavior-section .form-field textarea, .personality-inline-fields textarea { font: var(--font-sm)/1.55 var(--font-mono); }
@@ -868,7 +869,7 @@ td { color: var(--text); }
   .filter-test-footer { align-items: stretch; flex-direction: column; }
   .twitch-status-grid { grid-template-columns: 1fr; }
   .model-fields, .twitch-field-pair { grid-template-columns: 1fr; }
-  .personality-management-actions { padding-bottom: 0; }
+  .personality-management-actions { flex: 1 1 100%; justify-content: flex-start; padding-bottom: 0; }
   .preset-actions { grid-column: auto; justify-content: flex-start; }
   .feedback-toast { bottom: calc(var(--space-3) + var(--safe-bottom)); right: calc(var(--space-3) + var(--safe-right)); width: calc(100vw - 24px - var(--safe-x)); }
   .about-heading { align-items: flex-start; flex-direction: column; }

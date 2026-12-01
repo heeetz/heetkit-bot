@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { waitForBridge, type LeaderboardPeriod, type LeaderboardSnapshot } from '../bridge'
 import { leaderboardStates, useChatLeaderboards } from '../useChatLeaderboards'
 import HelpTip from './HelpTip'
@@ -81,26 +81,31 @@ function LeaderboardExclusions({ data, onSave }: { data: LeaderboardSnapshot | n
   </form>
 }
 
-export default function ChatLeaderboards({ channel, countingEnabled }: { channel?: string | null; countingEnabled?: boolean }) {
+/** `children` (the page's breakdown tables) sit between the leaderboards and the exclusions form. */
+export default function ChatLeaderboards({ channel, countingEnabled, children }: { channel?: string | null; countingEnabled?: boolean; children?: ReactNode }) {
   const text = useCatalog(analyticsText).leaderboards
   const { fmt, dateTime } = useI18n()
   const [refresh, setRefresh] = useState(0)
   const { data, unavailable, setData } = useChatLeaderboards(channel, refresh)
 
-  if (channel === undefined) return null
+  if (channel === undefined) return <>{children}</>
   const stream = data?.stream
   const date = stream ? dateTime(stream.started_at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) : null
   const streamDetail = date ? fmt(stream?.ends_at ? text.lastBroadcast : text.broadcast, { date }) : text.noBroadcast
   const states = leaderboardStates(channel, data, unavailable, countingEnabled)
 
-  return <section id="analytics-chatters" className="leaderboard-section" aria-label={text.label}>
+  return <>
+    <section id="analytics-chatters" className="leaderboard-section" aria-label={text.label}>
+    <p className="muted leaderboard-time-basis">{text.timeBasis}</p>
     <div className="analytics-breakdowns leaderboard-row">
       <LeaderboardTable title={text.streamTop} period={stream} detail={streamDetail} state={states.stream} />
       <LeaderboardTable title={text.monthlyTop} period={data?.month} detail={data?.month.period ?? text.currentMonth} state={states.base} />
     </div>
+    </section>
+    {children}
     <LeaderboardExclusions data={data} onSave={(exclusions) => {
       setData((current) => current && { ...current, exclusions })
       setRefresh((count) => count + 1)
     }} />
-  </section>
+  </>
 }

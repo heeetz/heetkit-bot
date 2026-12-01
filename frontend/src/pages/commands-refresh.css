@@ -1,7 +1,9 @@
-.command-editor-dialog .command-editor-stack { gap: var(--space-2); }
+.command-editor-dialog .command-editor-stack { gap: var(--space-5); }
+/* Editors: 8 px from a label to its field, 20 px from a field to the next label. */
+.command-editor-dialog :is(.command-fields, .command-burst-controls) { row-gap: var(--space-5); }
 .command-editor-dialog .custom-field-label { display: contents; }
 .command-editor-dialog .custom-field-label > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.command-editor-dialog#chat-reaction-editor .custom-field-label { display: block; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--font-xs); font-weight: 700; line-height: 1.2; }
+.command-editor-dialog#chat-reaction-editor .custom-field-label { display: block; margin-bottom: var(--space-2); color: var(--muted); font-size: var(--font-xs); font-weight: 700; line-height: 1.2; }
 .command-editor-dialog#chat-reaction-editor .custom-field-label > label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
 .command-editor-dialog#chat-reaction-editor .command-editor-identity { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .command-editor-dialog#chat-reaction-editor .command-editor-identity .form-field { min-width: 0; }
@@ -16,17 +18,17 @@
 .command-editor-dialog .command-response-field { display: grid; gap: 0; }
 .command-editor-dialog .command-response-field textarea { min-height: 100px; }
 .command-editor-dialog .custom-command-editor .form-field { grid-row: auto; }
-.command-editor-dialog .custom-command-fields { align-items: end; gap: var(--space-2); }
+.command-editor-dialog .custom-command-fields { align-items: end; gap: var(--space-5) var(--space-2); }
 .command-editor-dialog .custom-command-fields > .form-field { grid-template-rows: auto 40px; align-content: start; }
-.command-editor-dialog .custom-command-fields .custom-field-label { display: block; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--font-xs); line-height: 1.2; }
+.command-editor-dialog .custom-command-fields .custom-field-label { display: block; margin-bottom: var(--space-2); color: var(--muted); font-size: var(--font-xs); line-height: 1.2; }
 .command-editor-dialog .custom-command-fields .custom-field-label > label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
-.command-editor-dialog .custom-burst-controls { align-items: start; gap: var(--space-2); }
+.command-editor-dialog .custom-burst-controls { align-items: start; gap: var(--space-5) var(--space-2); }
 .command-editor-dialog .custom-burst-controls > .form-field { grid-row: auto; grid-template-rows: auto 40px minmax(1.4em, auto); align-content: start; }
 .command-editor-dialog .custom-burst-controls input { height: 40px; }
 .command-editor-dialog .custom-field-hint { min-height: 0; margin-top: 0; }
 .command-editor-dialog .command-editor-validation { min-height: 1.4em; margin: 0; color: var(--error); font-size: var(--font-sm); }
 .command-editor-dialog .command-editor-identity input { min-width: 0; height: 40px; }
-.command-editor-dialog .form-field > .command-field-label { display: block; margin: 0 0 var(--space-1); color: var(--muted); font-size: var(--font-xs); line-height: 1.2; }
+.command-editor-dialog .form-field > .command-field-label { display: block; margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--font-xs); line-height: 1.2; }
 .command-editor-dialog .form-field > .command-field-label-help { display: flex; align-items: center; gap: var(--space-1); }
 .command-editor-dialog .command-field-label-help .help-trigger { margin-block: calc(var(--space-2) * -1); }
 .command-editor-dialog :is(.command-context-control, .command-number-control, .command-select-control, .command-response-control) { min-width: 0; }
@@ -54,5 +56,5 @@
   .command-editor-dialog .custom-burst-controls > .custom-burst-restriction { grid-column: 1; }
 }
 @media (max-width: 520px) {
-  .command-editor-dialog#chat-reaction-editor .reaction-matching-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .command-editor-dialog#chat-reaction-editor .reaction-matching-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-2); }
 }
