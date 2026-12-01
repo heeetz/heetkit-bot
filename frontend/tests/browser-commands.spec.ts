@@ -23,6 +23,7 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
   await editor.getByText('Available variables', { exact: true }).click()
   await expect(editor.getByText('{arg1}…{arg9}', { exact: true })).toBeVisible()
   await expect(editor.getByText('{random_user}', { exact: true })).toBeVisible()
+  await expect(editor.getByText('{random:1-100}', { exact: true })).toBeVisible()
   await expectNoOverflow(page)
   const sections = editor.getByRole('navigation', { name: 'Editor sections' })
   await sections.getByRole('button', { name: 'Access & aliases' }).click()

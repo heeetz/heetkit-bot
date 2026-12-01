@@ -18,7 +18,7 @@ from app.config.ai_models import (GEMINI_MODEL_PRESETS, AI_PROVIDERS, DEFAULT_DE
     validate_ai_provider, provider_type, custom_base_url_origin)
 from app.config.personalities import AI_PERSONALITY_PROMPTS, build_protected_shared_instructions
 from app.container import Application
-from app.custom_commands import VARIABLES
+from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
 from app.filter_settings import (get_filter_settings, validate_filter_input,
     save_filter_settings, apply_filter_settings, evaluate_filter_settings)
@@ -561,7 +561,7 @@ class ApplicationManagement:
         return {
             "command_prefix": application.settings.command_prefix,
             "permissions": [permission.name for permission in Permission],
-            "variables": list(VARIABLES),
+            "variables": [*VARIABLES, *OPTION_VARIABLES],
             "commands": [
                 {**{key: value for key, value in command.to_json().items() if key != "stream_availability"},
                  **({"stream_availability": command.stream_availability} if server else {}),

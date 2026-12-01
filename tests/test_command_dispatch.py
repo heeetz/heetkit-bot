@@ -4,6 +4,7 @@ import logging
 import asyncio
 import json
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
@@ -22,6 +23,7 @@ from app.services.ai_request_policy import AIRequestPolicy
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
 from app.services.weather import WeatherLocationError, WeatherServiceError
+from app.services.twitch import StreamInfo
 from app.runtime_state import RuntimeState
 from app.twitch.client import process_twitch_message
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -31,6 +33,7 @@ from app.utils.cooldown import CooldownManager, CooldownPolicy
 from app.utils.logging import OperatorActivityHandler, RecentLogBuffer
 from app.utils.output_limiter import OutputLimiter
 from app.config_file import ConfigFile
+from config_helpers import write_section
 
 
 @pytest.fixture(autouse=True)
@@ -73,17 +76,6 @@ def build_dispatcher(
         output_limiter=output_limiter,
         runtime_state=runtime_state,
     )
-
-
-class FixedRuntimeState:
-    def __init__(self, elapsed_seconds: int) -> None:
-        self._elapsed_seconds = elapsed_seconds
-
-    def elapsed_seconds(self) -> int:
-        return self._elapsed_seconds
-
-    def is_command_enabled(self, command_name: str) -> bool:
-        return True
 
 
 class FakeWeatherService:
@@ -223,6 +215,24 @@ async def test_application_help_reuses_persisted_custom_store_after_restart() ->
         await restarted.shutdown()
 
 
+async def test_custom_command_from_older_version_keeps_a_new_builtin_name(tmp_path) -> None:
+    from app.runtime_paths import RuntimePaths
+    write_section(RuntimePaths.default().config_file, "custom_commands", {"version": 2, "commands": [{
+        "id": "00000000-0000-4000-8000-000000000001", "name": "title", "enabled": True, "responses": ["My title"],
+        "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": ["game"]}]})
+    for content in ("!title", "!game"):  # The second start keeps the saved state.
+        application = build_application(Settings(_env_file=None))
+        try:
+            state = application.services.runtime_state
+            assert state.get_command_settings("title").removed and state.get_command_settings("game").removed
+            assert not state.get_command_settings("uptime").removed
+            transport = FakeChatTransport(content)
+            await application.dispatcher.dispatch(transport.message, application.services)
+            assert transport.replies == ["My title"]
+        finally:
+            await application.shutdown()
+
+
 @pytest.mark.parametrize("content", ["!ask prompt", "!query prompt", "!ping", "!custom", "ordinary reaction"])
 async def test_neutral_dispatch_rejects_correlated_output_before_command_or_trigger_work(content) -> None:
     registry = CommandRegistry()
@@ -242,19 +252,37 @@ async def test_neutral_dispatch_rejects_correlated_output_before_command_or_trig
     assert transport.replies == []
 
 
-async def test_uptime_uses_runtime_state() -> None:
+LIVE_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def freeze_uptime(monkeypatch, seconds):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return LIVE_SINCE + timedelta(seconds=seconds)
+    monkeypatch.setattr("app.services.twitch.datetime", Clock)
+
+
+@pytest.mark.parametrize(("content", "info", "reply"), [
+    ("!uptime", StreamInfo("Run", "Celeste", LIVE_SINCE), "Live for 1h 01m 01s"),
+    ("!uptime", StreamInfo("Run", "Celeste"), "The stream is offline."),
+    ("!title", StreamInfo("Any% practice", "Celeste"), "Title: Any% practice"),
+    ("!title", StreamInfo(None, None), "No stream title is set."),
+    ("!game", StreamInfo("Run", "Celeste"), "Category: Celeste"),
+    ("!game", StreamInfo("Run", None), "No stream category is set."),
+    ("!game", None, None),
+    ("!game now", StreamInfo("Run", "Celeste"), "Usage: !game"),
+])
+async def test_stream_info_commands_read_the_channel(monkeypatch, content, info, reply) -> None:
+    freeze_uptime(monkeypatch, 3661)
     registry = CommandRegistry()
     register_info_commands(registry)
-    transport = FakeChatTransport("!uptime", is_moderator=True)
-    services = cast(
-        ApplicationServices,
-        SimpleNamespace(runtime_state=FixedRuntimeState(3_661)),
-    )
+    transport = FakeChatTransport(content)
+    services = cast(ApplicationServices, SimpleNamespace(
+        twitch=SimpleNamespace(get_stream_info=AsyncMock(return_value=info))))
 
-    handled = await build_dispatcher(registry).dispatch(transport.message, services)
-
-    assert handled is True
-    assert transport.replies == ["Uptime: 1h 01m 01s"]
+    assert await build_dispatcher(registry).dispatch(transport.message, services) is True
+    assert transport.replies == ([] if reply is None else [reply])
 
 
 def test_runtime_state_uptime_starts_at_state_construction(

@@ -200,14 +200,21 @@ function customDraftFromCommand(command: CustomCommandInfo): CustomDraft {
 }
 
 type VariableHelpKey = 'variableSender' | 'variableTarget' | 'variableArgs' | 'variableArgN' | 'variableRandomUser'
+  | 'variableChannel' | 'variableTime' | 'variableGame' | 'variableTitle' | 'variableUptime' | 'variableRandom' | 'variablePick'
 
-const variableHelp: Record<string, VariableHelpKey> = { sender: 'variableSender', target: 'variableTarget', args: 'variableArgs', random_user: 'variableRandomUser' }
+const variableHelp: Record<string, VariableHelpKey> = {
+  sender: 'variableSender', target: 'variableTarget', args: 'variableArgs', random_user: 'variableRandomUser',
+  channel: 'variableChannel', time: 'variableTime', game: 'variableGame', title: 'variableTitle', uptime: 'variableUptime',
+  random: 'variableRandom', pick: 'variablePick',
+}
+// Variables that need a value after a colon are shown with an example.
+const variableExample: Record<string, string> = { random: 'random:1-100', pick: 'pick:a|b|c' }
 
 // Positional {argN} variables share one row so the list stays short.
 function variableRows(variables: string[]): [string, VariableHelpKey][] {
   const names = variables.map((variable) => variable.replace(/^\{|\}$/g, ''))
   const positional = names.filter((name) => /^arg\d+$/.test(name))
-  const rows: [string, VariableHelpKey][] = names.filter((name) => variableHelp[name]).map((name) => [`{${name}}`, variableHelp[name]])
+  const rows: [string, VariableHelpKey][] = names.filter((name) => variableHelp[name]).map((name) => [`{${variableExample[name] ?? name}}`, variableHelp[name]])
   if (positional.length) rows.splice(rows.findIndex(([name]) => name === '{args}') + 1, 0, [`{${positional[0]}}…{${positional[positional.length - 1]}}`, 'variableArgN'])
   return rows
 }

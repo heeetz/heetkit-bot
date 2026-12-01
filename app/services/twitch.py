@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 from twitchio import Client
@@ -14,10 +14,43 @@ from app.twitch.message_correlation import ChatMessageCorrelation
 from app.twitch.sending import ChatSender, ChatSendSession, ChatSessionClosedError
 from app.utils.output_limiter import OutputLimiter
 from app.utils.logging import event_metadata
+from app.utils.text import format_duration
 
 logger = logging.getLogger(__name__)
 
 CATEGORY_CACHE_TTL_SECONDS = 90.0
+
+
+@dataclass(frozen=True, slots=True)
+class StreamInfo:
+    """Channel title and category; ``started_at`` is set only while live."""
+    title: str | None
+    game: str | None
+    started_at: datetime | None = None
+
+    @property
+    def live(self) -> bool:
+        return self.started_at is not None
+
+    def uptime_seconds(self, now: datetime | None = None) -> int | None:
+        if self.started_at is None:
+            return None
+        return max(0, int(((now or datetime.now(UTC)) - self.started_at).total_seconds()))
+
+
+async def stream_values(services) -> dict[str, str]:
+    """Chat text for {game}, {title} and {uptime}; blank when Twitch is unreachable."""
+    twitch = getattr(services, "twitch", None)
+    info = await twitch.get_stream_info() if twitch is not None else None
+    if info is None:
+        return {"game": "", "title": "", "uptime": ""}
+    uptime = info.uptime_seconds()
+    return {"game": info.game or "", "title": info.title or "",
+            "uptime": "offline" if uptime is None else format_duration(uptime)}
+
+
+def _text(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,8 +74,8 @@ class TwitchAPIService:
         self._token_user_id: str | None = None
         self._category_cache_ttl = category_cache_ttl
         self._clock = clock
-        self._cached_category: str | None = None
-        self._category_cached_at: float | None = None
+        self._cached_stream: StreamInfo | None = None
+        self._stream_cached_at: float | None = None
         self._monitor_client: Client | None = None
         # Application-owned: preserve echo/replay protection across session binds.
         self.chat_messages = ChatMessageCorrelation()
@@ -107,8 +140,8 @@ class TwitchAPIService:
         self._client = client
         self._channel_user_id = channel_user_id
         self._token_user_id = token_user_id
-        self._cached_category = None
-        self._category_cached_at = None
+        self._cached_stream = None
+        self._stream_cached_at = None
         self._channel_name = channel_name or channel_user_id
         self._chat_stopping = False
 
@@ -165,7 +198,7 @@ class TwitchAPIService:
             return
         self.stop_chat()
         self._client = self._channel_user_id = self._token_user_id = None
-        self._cached_category = self._category_cached_at = None
+        self._cached_stream = self._stream_cached_at = None
         if self._retiring_sends:
             await asyncio.gather(*tuple(self._retiring_sends), return_exceptions=True)
 
@@ -218,37 +251,41 @@ class TwitchAPIService:
         return ChatSender(send, logger, self.output_limiter, session,
                           context={"source": "announcement", "channel": channel_name})
 
-    async def get_current_category(self) -> str | None:
-        """Return the live channel category, caching successful and empty lookups."""
-        now = self._clock()
-        if (
-            self._category_cached_at is not None
-            and now - self._category_cached_at < self._category_cache_ttl
-        ):
-            return self._cached_category
+    async def get_stream_info(self) -> StreamInfo | None:
+        """Title, category and live start of the bound channel; None when unknown.
 
-        category: str | None = None
+        Successful, offline and failed lookups are cached for the same TTL so
+        chat commands and variables cannot turn into one API call per message.
+        """
+        now = self._clock()
+        if self._stream_cached_at is not None and now - self._stream_cached_at < self._category_cache_ttl:
+            return self._cached_stream
+
+        info: StreamInfo | None = None
         if self._client is not None and self._channel_user_id is not None:
             try:
                 streams = self._client.fetch_streams(
-                    user_ids=[self._channel_user_id],
-                    token_for=self._token_user_id,
-                    first=1,
-                    max_results=1,
-                )
+                    user_ids=[self._channel_user_id], token_for=self._token_user_id, first=1, max_results=1)
                 stream = await anext(streams, None)
-                raw_category = getattr(stream, "game_name", None) if stream is not None else None
-                if isinstance(raw_category, str) and raw_category.strip():
-                    category = raw_category.strip()
+                if stream is not None:
+                    info = StreamInfo(_text(getattr(stream, "title", None)), _text(getattr(stream, "game_name", None)),
+                                      getattr(stream, "started_at", None) or datetime.now(UTC))
+                else:
+                    channels = await self._client.fetch_channels(
+                        broadcaster_ids=[self._channel_user_id], token_for=self._token_user_id)
+                    channel = channels[0] if channels else None
+                    info = StreamInfo(_text(getattr(channel, "title", None)), _text(getattr(channel, "game_name", None)))
             except Exception as error:
-                logger.warning(
-                    "Could not refresh Twitch stream category: %s",
-                    type(error).__name__,
-                )
+                logger.warning("Could not refresh Twitch stream info: %s", type(error).__name__)
 
-        self._cached_category = category
-        self._category_cached_at = now
-        return category
+        self._cached_stream = info
+        self._stream_cached_at = now
+        return info
+
+    async def get_current_category(self) -> str | None:
+        """Return the live channel category for AI context."""
+        info = await self.get_stream_info()
+        return info.game if info is not None and info.live else None
 
     async def get_followed_at(self, user_id: str) -> datetime | None:
         if self._client is None or self._channel_user_id is None or self._token_user_id is None:

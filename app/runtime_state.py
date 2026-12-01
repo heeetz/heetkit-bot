@@ -151,8 +151,10 @@ class RuntimeState:
 
     def reserved_command_names(self) -> set[str]:
         with self._lock:
-            names = set(self._command_defaults) | {"optout"}
             custom_names = {alias for command in self._custom_commands.list() for alias in (command.name, *command.aliases)} if self._custom_commands is not None else set()
+            # A removed built-in yields even its own name to a custom command that owns it.
+            names = {name for name in self._command_defaults
+                     if not (self._command_settings[name].removed and name in custom_names)} | {"optout"}
             for name, defaults in self._command_defaults.items():
                 names.update(defaults.aliases)
                 saved = self._persisted_command_overrides.get(name, CommandSettingsOverride()).apply(defaults)
