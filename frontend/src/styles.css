@@ -570,6 +570,7 @@ td { color: var(--text); }
 }
 @container ai-behavior-form (width < 620px) {
   .ai-behavior-section :is(.language-fields, .language-policy-status.has-draft, .personality-rename-form) { grid-template-columns: 1fr; }
+  .ai-behavior-section .language-fields .form-field + .form-field { margin-top: var(--space-4); }
 }
 .ai-availability, .ai-model-label { display: block; color: var(--muted); font-size: var(--font-sm); }
 .ai-model-label { margin-top: var(--space-2); }
@@ -585,12 +586,13 @@ td { color: var(--text); }
 .language-policy-status span, .language-policy-status strong { display: block; }
 .language-policy-status span { margin-bottom: var(--space-1); color: var(--muted); font-size: var(--font-sm); font-weight: 700; letter-spacing: normal; text-transform: none; }
 .language-policy-status strong { color: var(--text); line-height: 1.45; overflow-wrap: anywhere; }
-.language-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.language-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
 .language-fields .form-field { grid-row: span 3; grid-template-rows: subgrid; align-items: start; min-width: 0; }
 .language-fields .select-trigger { height: 40px; }
 .language-fields small { color: var(--muted); font-size: var(--font-sm); font-weight: 400; letter-spacing: normal; line-height: 1.45; text-transform: none; }
 .language-picker { min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
 .language-picker:disabled { opacity: .58; }
+.ai-behavior-section .language-picker { margin-top: var(--space-3); }
 .language-picker legend { padding: 0 var(--space-1); color: var(--muted); font-size: var(--font-sm); font-weight: 700; letter-spacing: normal; text-transform: none; }
 .language-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-2); }
 .language-option { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-2); border: 1px solid var(--separator); border-radius: var(--radius-md); color: var(--text); background: var(--page); cursor: pointer; }
@@ -807,6 +809,8 @@ td { color: var(--text); }
   .dashboard-hero-actions, .dashboard-quick-item:nth-child(5) { grid-column: 1 / -1; padding-inline: 0 !important; border-left: 0 !important; }
   .command-identity-fields, .command-burst-controls, .custom-command-fields, .custom-burst-controls,
   .model-fields, .twitch-field-pair, .filter-test-result dl { grid-template-columns: 1fr; }
+  /* Stacked subgrid fields keep 24 px between a hint and the next label. */
+  .twitch-field-pair > .form-field + .form-field { margin-top: var(--space-4); }
   .dashboard-notice, .setup-item, .setup-callout, .command-reset-row, .editor-footer,
   .command-action-footer, .custom-response-heading { align-items: flex-start; flex-direction: column; }
   .command-action-footer .command-action-group { width: 100%; }
