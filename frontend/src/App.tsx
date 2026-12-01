@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import SetupChecklist from './components/SetupChecklist'
 import {
   type AIProviderSettings,
@@ -15,12 +15,6 @@ import {
   twitchConnectionLabel,
   waitForBridge,
 } from './bridge'
-import CommandsPage from './pages/CommandsPage'
-import AIPage from './pages/AIPage'
-import AnalyticsPage from './pages/AnalyticsPage'
-import FiltersPage from './pages/FiltersPage'
-import SettingsPage from './pages/SettingsPage'
-import AboutPage from './pages/AboutPage'
 import FeedbackToast from './components/FeedbackToast'
 import LogEventSummary, { logEventClassNames } from './components/LogEventSummary'
 import { Select } from './components/Select'
@@ -41,8 +35,38 @@ import { common } from './i18n/common'
 import { dashboard } from './i18n/dashboard'
 import { logs as logsCatalog } from './i18n/logs'
 import { catalogFor, useCatalog, useI18n } from './i18n/core'
+// Page styles stay in the first stylesheet, before styles.css, so lazy pages keep the cascade order.
+import './components/announcement-editor.css'
+import './pages/commands-refresh.css'
+import './components/ai-setup.css'
+import './pages/analytics.css'
+import './components/settings-layout.css'
 import '@fontsource-variable/inter/wght.css'
 import './styles.css'
+
+function PageLoadFailed() {
+  const text = useCatalog(common)
+  return <div className="card" role="alert"><p>{text.pageLoadFailed}</p>
+    <button className="secondary" onClick={() => window.location.reload()}>{text.reloadPanel}</button></div>
+}
+
+// Pages load on first visit, so the Dashboard starts from a smaller bundle. After an
+// update the old page files are gone; the open panel then offers a reload.
+function lazyPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  return lazy(() => load().catch(() => ({ default: PageLoadFailed as ComponentType<P> })))
+}
+
+const CommandsPage = lazyPage(() => import('./pages/CommandsPage'))
+const FiltersPage = lazyPage(() => import('./pages/FiltersPage'))
+const AIPage = lazyPage(() => import('./pages/AIPage'))
+const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'))
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'))
+const AboutPage = lazyPage(() => import('./pages/AboutPage'))
+
+function PageLoading({ children }: { children: ReactNode }) {
+  const text = useCatalog(common)
+  return <Suspense fallback={<p className="muted" role="status">{text.loading}</p>}>{children}</Suspense>
+}
 
 const sections = ['Dashboard', 'Commands', 'Filters', 'AI', 'Logs', 'Analytics', 'Settings', 'About'] as const
 type Section = (typeof sections)[number]
@@ -519,7 +543,8 @@ function LogsPage() {
 
 function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean }) {
   const [section, setSection] = useState<Section>('Dashboard')
-  const [aboutVisited, setAboutVisited] = useState(false)
+  // A visited page stays mounted while hidden, so its drafts survive switching pages.
+  const [visited, setVisited] = useState<ReadonlySet<Section>>(() => new Set(['Dashboard']))
   const [navigationTarget, setNavigationTarget] = useState<{ id?: string } | null>(null)
   const main = useRef<HTMLElement | null>(null)
   const sidebar = useRef<HTMLElement | null>(null)
@@ -533,7 +558,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const dashboardText = useCatalog(dashboard)
 
   const navigate = (nextSection: Section, targetId?: string) => {
-    if (nextSection === 'About') setAboutVisited(true)
+    setVisited((current) => current.has(nextSection) ? current : new Set(current).add(nextSection))
     setSection(nextSection)
     setNavigationTarget({ id: targetId })
   }
@@ -772,13 +797,13 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               onNavigate={navigate}
             />
           )}
-          <div hidden={section !== 'Commands'}><CommandsPage active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></div>
-          <div hidden={section !== 'Filters'}><FiltersPage active={section === 'Filters'} /></div>
-          <div hidden={section !== 'AI'}><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></div>
+          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage active={section === 'Filters'} /></PageLoading></div>}
+          {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
-          {section === 'Analytics' && <AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} />}
-          <div hidden={section !== 'Settings'}><SettingsPage active={section === 'Settings'} status={status} /></div>
-          {aboutVisited && <div hidden={section !== 'About'}><AboutPage updates={updates} /></div>}
+          {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}
+          {visited.has('Settings') && <div hidden={section !== 'Settings'}><PageLoading><SettingsPage active={section === 'Settings'} status={status} /></PageLoading></div>}
+          {visited.has('About') && <div hidden={section !== 'About'}><PageLoading><AboutPage updates={updates} /></PageLoading></div>}
         </div>
       </main>
     </div>
