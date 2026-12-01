@@ -294,7 +294,7 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     random_responses = [f"Random reply {index} to {{sender}}" for index in range(30)]
     assert bridge.save_custom_command({
         "name": "randompool", "enabled": True, "response_mode": "random", "responses": random_responses, "send_as": "mention",
-        "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": [],
+        "count": 42, "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": [],
     }) == {"ok": True}
     destination = source.config.parent / "portable.zip"
     bridge._window = type("Window", (), {"create_file_dialog": lambda *args, **kwargs: (str(destination),)})()
@@ -360,6 +360,7 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
         assert replacement.custom_commands.get_by_name("randompool").responses == tuple(random_responses)
         assert replacement.custom_commands.get_by_name("randompool").response_mode == "random"
         assert replacement.custom_commands.get_by_name("randompool").send_as == "mention"
+        assert replacement.custom_commands.get_by_name("randompool").count == 42
         assert replacement.services.runtime_state.active_ai_personality == "Portable"
         assert replacement.services.runtime_state.profile_instructions == "Profile instructions."
         assert replacement.services.runtime_state.get_command_settings("followage").aliases == ("destiny",)

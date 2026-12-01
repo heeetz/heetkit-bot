@@ -63,6 +63,7 @@ interface CustomDraft {
   aliases: string
   streamAvailability: StreamAvailability
   sendAs: SendAs
+  count: string
 }
 
 interface CommandsPageProps {
@@ -150,6 +151,7 @@ function newCustomDraft(permission: string): CustomDraft {
     aliases: '',
     streamAvailability: 'anytime',
     sendAs: 'chat',
+    count: '0',
   }
 }
 
@@ -171,16 +173,18 @@ function customDraftFromCommand(command: CustomCommandInfo): CustomDraft {
     aliases: command.aliases.join(', '),
     streamAvailability: streamAvailability(command.stream_availability),
     sendAs: command.send_as ?? 'chat',
+    count: String(command.count ?? 0),
   }
 }
 
 type VariableHelpKey = 'variableSender' | 'variableTarget' | 'variableArgs' | 'variableArgN' | 'variableRandomUser'
   | 'variableChannel' | 'variableTime' | 'variableGame' | 'variableTitle' | 'variableUptime' | 'variableRandom' | 'variablePick'
+  | 'variableCount'
 
 const variableHelp: Record<string, VariableHelpKey> = {
   sender: 'variableSender', target: 'variableTarget', args: 'variableArgs', random_user: 'variableRandomUser',
   channel: 'variableChannel', time: 'variableTime', game: 'variableGame', title: 'variableTitle', uptime: 'variableUptime',
-  random: 'variableRandom', pick: 'variablePick',
+  random: 'variableRandom', pick: 'variablePick', count: 'variableCount',
 }
 // Variables that need a value after a colon are shown with an example.
 const variableExample: Record<string, string> = { random: 'random:1-100', pick: 'pick:a|b|c' }
@@ -197,6 +201,12 @@ function variableRows(variables: string[]): [string, VariableHelpKey][] {
 const burstPermissions = ['MODERATOR', 'BROADCASTER']
 // Same limit as the backend custom command model.
 const MAX_CUSTOM_RESPONSES = 100
+const MAX_COUNTER = 1_000_000_000
+
+function parsedCounter(value: string): number | null {
+  const counter = Number(value.trim())
+  return /^\d+$/.test(value.trim()) && counter <= MAX_COUNTER ? counter : null
+}
 
 function parsedBurstCount(value: string): number | null {
   if (value.trim() === '') return null
@@ -523,6 +533,13 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       setError(text.maxCountInvalid)
       return
     }
+    const counter = parsedCounter(customDraft.count)
+    if (counter === null) {
+      setError(text.counterInvalid)
+      return
+    }
+    // Send the counter only when edited, so uses since the editor opened are kept.
+    const counterChanged = counter !== parsedCounter(customBaseline.current?.count ?? '0')
 
     const command: CustomCommandInput = {
       id: customDraft.id,
@@ -536,6 +553,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       response_mode: customDraft.responseMode,
       send_as: customDraft.sendAs,
       ...(isBrowserMode() ? { stream_availability: customDraft.streamAvailability } : {}),
+      ...(counterChanged ? { count: counter } : {}),
       ...(customDraft.responseMode === 'burst' ? { burst_count: burstCount!, burst_max_count: burstMaxCount!, burst_allow_override: customDraft.burstAllowOverride, burst_interval_ms: burstInterval! } : {}),
     }
     setBusyCustom(true)
@@ -820,6 +838,11 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               updateCustomDraft({ responses: responses.join('\n') })
               customResponse.current?.focus()
             }}>{text.removeLastResponse}</button>
+          </div>}
+          {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="form-field">
+            <label className="command-field-label" htmlFor="custom-counter">{text.counter}</label>
+            <span className="command-number-control"><input id="custom-counter" aria-label={text.counter} aria-describedby="custom-counter-hint" type="number" min="0" step="1" aria-invalid={parsedCounter(customDraft.count) === null} value={customDraft.count} onChange={(event) => updateCustomDraft({ count: event.target.value })} /></span>
+            <p id="custom-counter-hint" className="muted">{text.counterHint}</p>
           </div>}
           <div className="custom-command-fields">
             <div className="form-field">

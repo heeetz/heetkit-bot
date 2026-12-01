@@ -147,6 +147,7 @@ export interface CustomCommandInput {
   burst_count?: number
   burst_allow_override?: boolean
   burst_interval_ms?: number
+  count?: number
 }
 
 export interface CustomCommandInfo extends CustomCommandInput {

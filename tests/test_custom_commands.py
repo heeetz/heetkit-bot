@@ -206,6 +206,30 @@ async def test_stream_variables_load_stream_info_only_when_used(tmp_path, monkey
     assert twitch.get_stream_info.await_count == (1 if fetched else 0)
 
 
+async def test_counter_adds_one_per_use_moderators_adjust_and_edits_keep_it(tmp_path):
+    path = tmp_path / "config.json"
+    store = CustomCommandStore(ConfigFile(path), set())
+    command = store.save(payload(name="deaths", aliases=[], responses=["Deaths: {count} {args}"]))
+    replies = []
+    async def respond(content):
+        replies.append(content)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   output_limiter=OutputLimiter(interval=0), custom_commands=store)
+    services = SimpleNamespace(filter_manager=FilterManager())
+    viewer, moderator = ChatAuthor("1", "viewer"), ChatAuthor("2", "mod", is_moderator=True)
+    for author, text in ((viewer, "!deaths"), (viewer, "!deaths +5"), (moderator, "!deaths +10 again"),
+                         (moderator, "!deaths -100"), (moderator, "!deaths =1000000001"), (moderator, "!deaths =7")):
+        assert await dispatcher.dispatch(IncomingChatMessage("#streamer", text, author, respond), services)
+    assert replies == ["Deaths: 1", "Deaths: 2 +5", "Deaths: 12 again", "Deaths: 0", "Deaths: 1000000000", "Deaths: 7"]
+    # An edit without a counter keeps the live value; an explicit value replaces it.
+    edited = store.save({**command.to_json(), "responses": ["Deaths now: {count}"]})
+    assert edited.count == 7
+    assert CustomCommandStore(ConfigFile(path), set()).get_by_name("deaths").count == 7
+    assert store.save({**edited.to_json(), "count": 0}).count == 0
+    with pytest.raises(ValueError):
+        store.save({**edited.to_json(), "count": -1})
+
+
 @pytest.mark.parametrize("count", [1, 10, 31, 100])
 def test_random_pool_saves_and_reloads_all_templates(tmp_path, count):
     path = tmp_path / "commands.json"

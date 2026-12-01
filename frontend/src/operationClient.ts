@@ -61,7 +61,7 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
     permission: command.permission, per_user_seconds: command.per_user_seconds, global_seconds: command.global_seconds,
     aliases: command.aliases, response_mode: command.response_mode, burst_count: command.burst_count,
     burst_max_count: command.burst_max_count, burst_allow_override: command.burst_allow_override, burst_interval_ms: command.burst_interval_ms,
-    stream_availability: command.stream_availability, send_as: command.send_as,
+    stream_availability: command.stream_availability, send_as: command.send_as, count: command.count,
   } }),
   delete_custom_command: (identifier) => call('delete_custom_command', { identifier }),
   apply_filters: (payload) => call('apply_filters', { payload: { words: payload.words, phrases: payload.phrases, patterns: payload.patterns } }),
