@@ -110,7 +110,7 @@ function Trend({ data, metric, selector }: { data: AnalyticsResponse; metric: st
     {selector}
     {metric === 'users.new' && <p className="muted">{text.newUsersNote}{' '}
       <HelpTip label={text.whoCounts}><ul>{text.whoCountsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></p>}
-    <details className="analytics-values"><summary>{hourly ? text.hourlyValues : text.dailyValues}</summary><div className="analytics-table" tabIndex={0} role="region" aria-label={text.trendTable}><table><caption>{fmt(hourly ? text.captionHours : text.captionDays, { label })}</caption><thead><tr><th>{hourly ? text.hour : text.day}</th><th>{text.observedValue}</th><th>{text.coverage}</th><th>{text.appCollection}</th><th>{text.connected}</th></tr></thead><tbody>{data.series.map((row, index) => <tr key={row.day}><th>{bucketLabel(row, hourly)}</th><td>{known[index] ? format(row.metrics[metric]) : text.unknown}</td><td>{coverageState(row, index)}</td><td>{fmt(text.minutes, { minutes: String(Math.round(row.coverage_seconds / 60)) })}</td><td>{fmt(text.minutes, { minutes: String(Math.round((row.metrics['connection.seconds'] || 0) / 60)) })}</td></tr>)}</tbody></table></div></details>
+    <details className="disclosure analytics-values"><summary>{hourly ? text.hourlyValues : text.dailyValues}</summary><div className="analytics-table" tabIndex={0} role="region" aria-label={text.trendTable}><table><caption>{fmt(hourly ? text.captionHours : text.captionDays, { label })}</caption><thead><tr><th>{hourly ? text.hour : text.day}</th><th>{text.observedValue}</th><th>{text.coverage}</th><th>{text.appCollection}</th><th>{text.connected}</th></tr></thead><tbody>{data.series.map((row, index) => <tr key={row.day}><th>{bucketLabel(row, hourly)}</th><td>{known[index] ? format(row.metrics[metric]) : text.unknown}</td><td>{coverageState(row, index)}</td><td>{fmt(text.minutes, { minutes: String(Math.round(row.coverage_seconds / 60)) })}</td><td>{fmt(text.minutes, { minutes: String(Math.round((row.metrics['connection.seconds'] || 0) / 60)) })}</td></tr>)}</tbody></table></div></details>
   </>
 }
 
@@ -208,7 +208,7 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
           {!data.channel_id && <p role="status">{text.noChannelId}</p>}
         </div>
         <div className="analytics-coverage-footer">
-        <details className="analytics-collection-details"><summary>{text.collectionDetails}</summary><dl>
+        <details className="disclosure analytics-collection-details"><summary>{text.collectionDetails}</summary><dl>
           <div><dt>{text.dataSince}</dt><dd>{dataSinceTime(data.metadata.data_start)}</dd></div>
           <div><dt>{text.hourlySince}</dt><dd>{time(data.metadata.hourly_start)}</dd></div>
           <div><dt>{text.newUsersSince}</dt><dd>{time(data.metadata.new_users_start)}</dd></div>

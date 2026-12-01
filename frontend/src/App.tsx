@@ -502,7 +502,7 @@ function LogsPage() {
               </pre>
               {entry.text !== null && entry.text !== undefined && <pre className="log-raw log-content">{entry.text}</pre>}
               {entry.text_truncated && <p className="inline-error">{text.truncated}</p>}
-              <details className="log-details"><summary>{text.details}</summary>
+              <details className="disclosure log-details"><summary>{text.details}</summary>
                 <dl>{Object.entries(entry.context).map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>
                 {entry.context.request_id && <button className="secondary" onClick={() => {
                   setRequestId(String(entry.context.request_id))
@@ -539,6 +539,14 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
     setSection(nextSection)
     setNavigationTarget({ id: targetId })
   }
+
+  useEffect(() => {
+    // The phone top bar scrolls sideways: keep the active section visible without scrolling the page.
+    const nav = sidebar.current?.querySelector('nav')
+    const active = nav?.querySelector<HTMLElement>('.nav-section > button[aria-current="page"]')
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return
+    nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2
+  }, [section])
 
   useEffect(() => {
     // The Desktop tray opens About when an update is available.

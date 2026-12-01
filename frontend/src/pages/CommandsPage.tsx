@@ -962,7 +962,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </div>
             {customDraft.responseMode !== 'burst' && <SendAsField id="custom-send-as" value={customDraft.sendAs} onChange={(sendAs) => updateCustomDraft({ sendAs })} />}
           </div>
-          <details className="custom-variable-help">
+          <details className="disclosure custom-variable-help">
             <summary>{text.variablesTitle}</summary>
             <p>{text.variablesHint}</p>
             <table className="custom-variable-table">

@@ -41,7 +41,7 @@ export default function TwitchSecretField({ credential, value, busy, host, onCha
       <button className="secondary" disabled={disabled || external || !value.trim()} onClick={() => onAction('replace')}>{busy === 'twitch_client_secret:replace' ? text.saving : configured ? text.replace : text.add}</button>
       {host === 'desktop' && value.trim() && <button className="primary" disabled={disabled || external} onClick={() => onAction('replace', true)}>{configured ? text.replaceRestart : text.addRestart}</button>}
       <button className="secondary" disabled={disabled || !configured} onClick={() => onAction('test')}>{busy === 'twitch_client_secret:test' ? text.testing : text.test}</button>
-      {removable && <details className="secret-actions-menu">
+      {removable && <details className="disclosure secret-actions-menu">
         <summary>{text.actions}</summary>
         <div className="secret-actions-menu-items">
           <button className="ghost destructive" disabled={disabled} onClick={() => onAction('remove')}>{busy === 'twitch_client_secret:remove' ? text.removing : text.remove}</button>

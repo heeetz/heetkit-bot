@@ -139,8 +139,6 @@
 .memory-limits-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .memory-limits-heading h2 { flex: 0 0 auto; margin: 0; font-size: var(--font-lg); white-space: nowrap; }
 .memory-limits-heading .memory-limits-hint { grid-column: auto; color: var(--muted); font-size: var(--font-sm); }
-.memory-limits-heading .memory-limits-help { display: inline-flex; align-items: center; justify-content: center; width: 22px; min-height: 22px; padding: 0; border-radius: 50%; font-size: 0; text-align: center; }
-.memory-limits-heading .memory-limits-help::after { content: '?'; font-size: var(--font-xs); }
 .ai-layout .memory-limits-controls {
   grid-area: auto;
   display: grid;
