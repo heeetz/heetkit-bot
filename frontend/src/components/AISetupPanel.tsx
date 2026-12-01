@@ -39,6 +39,18 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   const text = useCatalog(aiText).setup
   const [confirm, confirmation] = useConfirmation()
   const { fmt } = useI18n()
+  // The backend sends English option labels; show known levels and budgets in the UI language.
+  const translateThinking = (options: { value: string; label: string }[]) => {
+    const budgets = options.filter((option) => option.value.startsWith('budget:')).map((option) => Number(option.value.slice(7)))
+    const levels: Record<string, string> = text.thinkingLevels
+    return options.map((option) => {
+      if (option.value === 'default') return { ...option, label: text.providerDefault }
+      if (Object.hasOwn(levels, option.value)) return { ...option, label: levels[option.value] }
+      if (!option.value.startsWith('budget:')) return option
+      const count = Number(option.value.slice(7))
+      return { ...option, label: fmt(budgets.length > 1 && count === Math.min(...budgets) ? text.thinkingBudgetMin : text.thinkingBudgetMax, { count }) }
+    })
+  }
   const generation = useRef<Record<AIProviderId, number>>({})
   const mounted = useRef(true)
   const lastFallback = useRef<AIModelSelection | null>(null)
@@ -184,7 +196,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
     const labels = text.slots[slot]
     const info = data?.providers?.find((item) => item.id === selection.provider)
     const capabilities = data?.capabilities?.[providerType(selection.provider)]?.[selection.model]
-    const thinking = capabilities?.thinking_options ?? [{ value: 'default', label: text.providerDefault }]
+    const thinking = translateThinking(capabilities?.thinking_options ?? [{ value: 'default', label: text.providerDefault }])
     const staleThinking = !thinking.some((option) => option.value === selection.thinking)
     const models = Array.from(new Set([...(info?.models ?? []), ...(discoveries[selection.provider] ?? [])]))
     return <div className="ai-setup-model-fields">

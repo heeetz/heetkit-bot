@@ -139,7 +139,7 @@ function AboutPage({ updates }: { updates: ReturnType<typeof useUpdateCheck> }) 
           <div>
             <p className="label">{text.label}</p>
             <h2>{about?.application_name ?? 'HeetKit'}</h2>
-            <p className="section-copy">{about?.application_subtitle ?? text.subtitle}</p>
+            <p className="section-copy">{text.subtitle}</p>
           </div>
           <span className="mini-badge">{fmt(text.version, { version: about?.version ?? '…' })}</span>
         </div>

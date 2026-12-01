@@ -40,7 +40,9 @@ export const commandsText = defineCatalog({
       rank: 'Show your place and message count for this month.',
       seen: 'Show when the bot last saw a viewer in this channel.',
       top: 'Show this channel’s most active chatters this month.',
-      uptime: 'Show how long the bot has been running.',
+      uptime: 'Show how long the stream has been live.',
+      title: 'Show the stream title.',
+      game: 'Show the stream category.',
       weather: 'Show the current weather for a city.',
     },
     list: {
@@ -470,7 +472,9 @@ export const commandsText = defineCatalog({
       rank: 'Показати ваше місце й кількість повідомлень за цей місяць.',
       seen: 'Показати, коли бот востаннє бачив глядача в цьому каналі.',
       top: 'Показати найактивніших чатерів каналу за цей місяць.',
-      uptime: 'Показати, як довго працює бот.',
+      uptime: 'Показати, скільки триває стрім.',
+      title: 'Показати назву стріму.',
+      game: 'Показати категорію стріму.',
       weather: 'Показати поточну погоду в місті.',
     },
     list: {
@@ -900,7 +904,9 @@ export const commandsText = defineCatalog({
       rank: 'Показать ваше место и число сообщений за этот месяц.',
       seen: 'Показать, когда бот последний раз видел зрителя в этом канале.',
       top: 'Показать самых активных чаттеров канала за этот месяц.',
-      uptime: 'Показать, как долго работает бот.',
+      uptime: 'Показать, сколько идет стрим.',
+      title: 'Показать название стрима.',
+      game: 'Показать категорию стрима.',
       weather: 'Показать текущую погоду в городе.',
     },
     list: {
