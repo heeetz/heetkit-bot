@@ -56,7 +56,6 @@ export const dashboard = defineCatalog({
     notice: {
       attention: 'Setup status needs attention',
       restart: 'Restart to apply Twitch setup',
-      finish: 'Finish Twitch setup',
       pending: 'Channel change pending',
       restartIdentity: 'Restart to apply the saved client ID, bot identity or secret.',
       restartCleanup: 'Twitch cleanup needs an application restart before connecting.',
@@ -64,7 +63,6 @@ export const dashboard = defineCatalog({
       enterSetup: 'Enter the client ID, bot account, channel and client secret in Settings.',
       reconnect: 'Use Save & reconnect in Settings to switch the running bot to the saved channel.',
       apply: 'Use Save & apply in Settings to switch to the saved channel.',
-      configure: 'Configure Twitch',
       review: 'Review Twitch setup',
       restarting: 'Restarting…',
       restartNow: 'Restart now',
@@ -244,7 +242,6 @@ export const dashboard = defineCatalog({
     notice: {
       attention: 'Налаштування потребує уваги',
       restart: 'Перезапустіть, щоб застосувати налаштування Twitch',
-      finish: 'Завершіть налаштування Twitch',
       pending: 'Зміна каналу очікує',
       restartIdentity: 'Перезапустіть, щоб застосувати збережені Client ID, акаунт бота чи Client Secret.',
       restartCleanup: 'Перед підключенням потрібно перезапустити програму, щоб очистити дані Twitch.',
@@ -252,7 +249,6 @@ export const dashboard = defineCatalog({
       enterSetup: 'Введіть Client ID, акаунт бота, канал і Client Secret у «Налаштуваннях».',
       reconnect: 'Натисніть «Зберегти й перепідключити» в «Налаштуваннях», щоб перевести бота на збережений канал.',
       apply: 'Натисніть «Зберегти й застосувати» в «Налаштуваннях», щоб перейти на збережений канал.',
-      configure: 'Налаштувати Twitch',
       review: 'Переглянути налаштування Twitch',
       restarting: 'Перезапуск…',
       restartNow: 'Перезапустити',
@@ -432,7 +428,6 @@ export const dashboard = defineCatalog({
     notice: {
       attention: 'Настройка требует внимания',
       restart: 'Перезапустите, чтобы применить настройки Twitch',
-      finish: 'Завершите настройку Twitch',
       pending: 'Смена канала ожидает',
       restartIdentity: 'Перезапустите, чтобы применить сохраненные Client ID, аккаунт бота или Client Secret.',
       restartCleanup: 'Перед подключением нужно перезапустить программу, чтобы очистить данные Twitch.',
@@ -440,7 +435,6 @@ export const dashboard = defineCatalog({
       enterSetup: 'Введите Client ID, аккаунт бота, канал и Client Secret в «Настройках».',
       reconnect: 'Нажмите «Сохранить и переподключить» в «Настройках», чтобы перевести бота на сохраненный канал.',
       apply: 'Нажмите «Сохранить и применить» в «Настройках», чтобы перейти на сохраненный канал.',
-      configure: 'Настроить Twitch',
       review: 'Проверить настройки Twitch',
       restarting: 'Перезапуск…',
       restartNow: 'Перезапустить',

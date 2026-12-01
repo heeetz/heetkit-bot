@@ -4,8 +4,6 @@ import { defineCatalog } from './core'
 export const aiText = defineCatalog({
   en: {
     page: {
-      commandStatus: 'AI command status',
-      goToPlayground: 'Go to Playground',
       behavior: 'AI behavior',
       activePersonality: 'Active personality',
       responseLanguage: 'Response language',
@@ -380,8 +378,6 @@ export const aiText = defineCatalog({
   },
   uk: {
     page: {
-      commandStatus: 'Стан AI-команди',
-      goToPlayground: 'Перейти в пісочницю',
       behavior: 'Поведінка AI',
       activePersonality: 'Активна особистість',
       responseLanguage: 'Мова відповідей',
@@ -756,8 +752,6 @@ export const aiText = defineCatalog({
   },
   ru: {
     page: {
-      commandStatus: 'Состояние AI-команды',
-      goToPlayground: 'Перейти в песочницу',
       behavior: 'Поведение AI',
       activePersonality: 'Активная личность',
       responseLanguage: 'Язык ответов',

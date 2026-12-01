@@ -131,6 +131,6 @@ export default function CommandList({ entries, prefix, busy, canCreateCommand, c
           </div></td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="command-list-empty muted">{busy && !entries.length ? text.loading : text.empty}</p>}
+    </div> : <p className="empty-state-inline">{busy && !entries.length ? text.loading : text.empty}</p>}
   </section>
 }

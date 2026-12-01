@@ -111,7 +111,7 @@
   .twitch-secret-field .credential-actions { justify-content: flex-start; margin-left: 0; }
   .settings-callback { align-items: stretch; flex-direction: column; gap: var(--space-2); }
 }
-@container page-content (max-width: 620px) {
+@container page-content (width < 620px) {
   .twitch-connection-summary { grid-template-columns: minmax(0, 1fr); }
   .twitch-connection-summary > .twitch-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .twitch-connection-summary .setup-guide-trigger { grid-column: 1; grid-row: 2; justify-self: end; }

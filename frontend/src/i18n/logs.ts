@@ -3,7 +3,6 @@ import { defineCatalog } from './core'
 /** Logs page controls. Event text, levels and raw messages stay English (task 2.2 scope). */
 export const logs = defineCatalog({
   en: {
-    eyebrow: 'OPERATOR ACTIVITY',
     title: 'Recent activity',
     helpLabel: 'What logs keep',
     help: [
@@ -12,7 +11,7 @@ export const logs = defineCatalog({
       'Delivered means Twitch confirmed the send. Uncertain sends are not retried.',
     ],
     level: 'Level',
-    all: 'ALL',
+    all: 'All',
     command: 'Command',
     commandPlaceholder: 'Name, alias or ID',
     outcome: 'Outcome',
@@ -45,7 +44,6 @@ export const logs = defineCatalog({
     related: 'Show related events',
   },
   uk: {
-    eyebrow: 'АКТИВНІСТЬ',
     title: 'Остання активність',
     helpLabel: 'Що зберігають логи',
     help: [
@@ -54,7 +52,7 @@ export const logs = defineCatalog({
       '«Delivered» означає, що Twitch підтвердив надсилання. Невпевнені надсилання не повторюються.',
     ],
     level: 'Рівень',
-    all: 'УСІ',
+    all: 'Усі',
     command: 'Команда',
     commandPlaceholder: 'Назва, аліас або ID',
     outcome: 'Результат',
@@ -89,7 +87,6 @@ export const logs = defineCatalog({
     related: 'Показати пов\'язані події',
   },
   ru: {
-    eyebrow: 'АКТИВНОСТЬ',
     title: 'Последняя активность',
     helpLabel: 'Что хранят логи',
     help: [
@@ -98,7 +95,7 @@ export const logs = defineCatalog({
       '«Delivered» значит, что Twitch подтвердил отправку. Неуверенные отправки не повторяются.',
     ],
     level: 'Уровень',
-    all: 'ВСЕ',
+    all: 'Все',
     command: 'Команда',
     commandPlaceholder: 'Название, алиас или ID',
     outcome: 'Результат',

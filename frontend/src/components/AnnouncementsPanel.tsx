@@ -231,7 +231,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     {loadError && <p className="inline-error" role="alert">{loadError}</p>}
     {notice && <p role="status">{notice}</p>}
     {saved === null ? <p className="muted">{text.loading}</p> : <>
-      {saved.length === 0 && !draft && <p className="muted">{text.empty}</p>}
+      {saved.length === 0 && !draft && <p className="empty-state-inline">{text.empty}</p>}
       {(saved.length > 0 || draft) && <div className="announcement-collection custom-command-list">
         {draft && (!draft.id || !current) && editor}
         {saved.length > 0 && <div className="announcement-table" role="table" aria-label={text.table}>

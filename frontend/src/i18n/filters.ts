@@ -1,6 +1,6 @@
 import { defineCatalog } from './core'
 
-/** Filters page and Filter Tester. Decisions (ALLOW/BLOCK) and rule text stay as data. */
+/** Filters page and filter tester. Decisions (ALLOW/BLOCK) and rule text stay as data. */
 export const filtersText = defineCatalog({
   en: {
     categories: {
@@ -24,7 +24,7 @@ export const filtersText = defineCatalog({
     title: 'Bot filters',
     intro: 'HeetKit skips Twitch messages that match these rules and blocks matching AI replies.',
     edit: 'Edit filters',
-    testerTitle: 'Filter Tester',
+    testerTitle: 'Filter tester',
     testerIntro: 'Check a sample against your saved bot filters.',
     sample: 'Sample text',
     samplePlaceholder: 'Enter a message to test',

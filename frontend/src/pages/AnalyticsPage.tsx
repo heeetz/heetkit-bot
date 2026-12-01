@@ -153,7 +153,11 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
     return elapsed > 0 && row.coverage_seconds < elapsed - 5
   })
   return <div className="analytics-layout" aria-busy={busy}>
-    <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button></div>
+    <article className="card analytics-toolbar-card">
+      <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button></div>
+      <p className="muted">{text.leaderboards.timeBasis}</p>
+      {data && Object.keys(totals).length === 0 && <p className="muted" role="status">{text.noActivity}</p>}
+    </article>
     {error && <p role="alert" className="inline-error">{error}</p>}
     {busy && !data && <p role="status">{text.loading}</p>}
     {data && <article className="card analytics-trend" id="analytics-trends">
@@ -164,24 +168,23 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
       <article className="card analytics-summary"><div className="ai-state-heading"><h2>{text.commands}</h2><HelpTip label={text.otherOutcomes}>
         <ul><li>{text.otherOutcomesNote}</li>
         <li>{fmt(text.otherOutcomesValues, { skipped: value('command.skipped'), partial: value('command.partial'), uncertain: value('command.uncertain'), cancelled: value('command.cancelled'), incomplete: value('command.incomplete') })}</li></ul>
-      </HelpTip></div><strong className="analytics-primary">{fmt(text.attempts, { count: value('command.attempts') })}</strong><p>{fmt(text.successes, { success: value('command.success'), errors: value('command.error') })}</p></article>
-      <article className="card analytics-summary"><div className="ai-state-heading"><h2>{text.retainedUsers}</h2><HelpTip label={text.recordsLast}><ul>{text.recordsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div><strong className="analytics-primary">{data?.retained_users == null ? text.unavailable : count(data.retained_users)}</strong><p>{text.viewerRecords}</p></article>
+      </HelpTip></div>{hasObservations ? <><strong className="analytics-primary">{fmt(text.attempts, { count: value('command.attempts') })}</strong><p>{fmt(text.successes, { success: value('command.success'), errors: value('command.error') })}</p></> : <strong className="analytics-primary">{text.noData}</strong>}</article>
+      <article className="card analytics-summary"><div className="ai-state-heading"><h2>{text.retainedUsers}</h2><HelpTip label={text.recordsLast}><ul>{text.recordsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div>{data?.retained_users == null ? <strong className="analytics-primary">{text.noData}</strong> : <><strong className="analytics-primary">{count(data.retained_users)}</strong><p>{text.viewerRecords}</p></>}</article>
       <article className="card analytics-summary"><div className="ai-state-heading"><h2>{text.aiUsage}</h2><HelpTip label={text.usageDetails}>
         <ul>
           <li>{fmt(text.usageAttempts, { attempts: value('ai.attempts'), unknown: value('ai.usage_unknown') })}</li>
           <li>{text.usageScope}</li>
         </ul>
-      </HelpTip></div><strong className="analytics-primary">{fmt(text.requests, { count: value('ai.requests') })}</strong><p>{fmt(text.tokens, {
-        input: !hasObservations || (total('ai.attempts') > 0 && !('ai.input_tokens' in totals)) ? text.unknown : count(total('ai.input_tokens')),
-        output: !hasObservations || (total('ai.attempts') > 0 && !('ai.output_tokens' in totals)) ? text.unknown : count(total('ai.output_tokens')),
-      })}</p></article>
+      </HelpTip></div>{hasObservations ? <><strong className="analytics-primary">{fmt(text.requests, { count: value('ai.requests') })}</strong><p>{fmt(text.tokens, {
+        input: total('ai.attempts') > 0 && !('ai.input_tokens' in totals) ? text.unknown : count(total('ai.input_tokens')),
+        output: total('ai.attempts') > 0 && !('ai.output_tokens' in totals) ? text.unknown : count(total('ai.output_tokens')),
+      })}</p></> : <strong className="analytics-primary">{text.noData}</strong>}</article>
     </div>
     <ChatLeaderboards key={leaderboardChannel ?? ''} channel={leaderboardChannel} countingEnabled={data?.count_chat_messages} />
     {data && <>
-      {Object.keys(totals).length === 0 && <p role="status">{text.noActivity}</p>}
-      <div className="analytics-breakdowns" id="analytics-breakdown">
-        <article className="card"><div className="ai-state-heading"><h2>{text.commandsBreakdown}</h2><HelpTip label={text.attemptsCounted}><ul>{text.attemptsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div><div className="analytics-table analytics-command-table" tabIndex={0} role="region" aria-label={text.breakdownTable}><table><thead><tr><th>{text.command}</th><th>{text.attemptsColumn}</th><th>{text.success}</th><th>{text.errors}</th><th>{text.skipped}</th></tr></thead><tbody>{data.commands.map((row) => <tr key={row.name}><th><span className={`analytics-command-name${!row.label || row.label.startsWith('Deleted or unavailable command') ? ' analytics-command-unavailable' : ''}`} title={row.label || fmt(text.deletedCommand, { name: row.name })}>{row.label || fmt(text.deletedCommand, { name: row.name })}</span></th>{['attempts', 'success', 'error', 'skipped'].map((key) => <td key={key}>{data.available && data.channel_id ? count(row.metrics[`command.${key}`]) : text.unavailable}</td>)}</tr>)}</tbody></table></div>{!data.commands.length && <p>{text.noCommands}</p>}</article>
-        <article className="card"><div className="ai-state-heading"><h2>{text.providersModels}</h2></div><div className="analytics-table" tabIndex={0} role="region" aria-label={text.providersTable}><table><thead><tr><th>{text.providerModel}</th><th>{text.attemptsColumn}</th><th>{text.errors}</th><th>{text.unknownUsage}</th></tr></thead><tbody>{data.providers.map((row) => <tr key={row.name}><th>{row.name}</th><td>{count(row.metrics['ai.attempts'])}</td><td>{count(row.metrics['ai.errors'])}</td><td>{count(row.metrics['ai.usage_unknown'])}</td></tr>)}</tbody></table></div>{!data.providers.length && <p>{text.noProviders}</p>}</article>
+      <div className="analytics-breakdowns analytics-tables" id="analytics-breakdown">
+        <article className="card"><div className="ai-state-heading"><h2>{text.commandsBreakdown}</h2><HelpTip label={text.attemptsCounted}><ul>{text.attemptsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div>{!(data.available && data.channel_id) ? <p className="empty-state-inline">{text.noData}</p> : <div className="analytics-table analytics-command-table" tabIndex={0} role="region" aria-label={text.breakdownTable}><table><thead><tr><th>{text.command}</th><th>{text.attemptsColumn}</th><th>{text.success}</th><th>{text.errors}</th><th>{text.skipped}</th></tr></thead><tbody>{data.commands.map((row) => <tr key={row.name}><th><span className={`analytics-command-name${!row.label || row.label.startsWith('Deleted or unavailable command') ? ' analytics-command-unavailable' : ''}`} title={row.label || fmt(text.deletedCommand, { name: row.name })}>{row.label || fmt(text.deletedCommand, { name: row.name })}</span></th>{['attempts', 'success', 'error', 'skipped'].map((key) => <td key={key}>{count(row.metrics[`command.${key}`])}</td>)}</tr>)}</tbody></table></div>}{data.available && data.channel_id && !data.commands.length && <p className="empty-state-inline">{text.noCommands}</p>}</article>
+        <article className="card"><div className="ai-state-heading"><h2>{text.providersModels}</h2></div><div className="analytics-table" tabIndex={0} role="region" aria-label={text.providersTable}><table><thead><tr><th>{text.providerModel}</th><th>{text.attemptsColumn}</th><th>{text.errors}</th><th>{text.unknownUsage}</th></tr></thead><tbody>{data.providers.map((row) => <tr key={row.name}><th>{row.name}</th><td>{count(row.metrics['ai.attempts'])}</td><td>{count(row.metrics['ai.errors'])}</td><td>{count(row.metrics['ai.usage_unknown'])}</td></tr>)}</tbody></table></div>{!data.providers.length && <p className="empty-state-inline">{text.noProviders}</p>}</article>
       </div>
       <article className="card analytics-coverage" id="analytics-collection">
         <div className="analytics-coverage-heading">

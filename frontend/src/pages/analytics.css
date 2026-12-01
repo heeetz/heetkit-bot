@@ -35,7 +35,6 @@
 .analytics-table thead th { white-space: nowrap; position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .analytics-table caption { text-align: left; color: var(--muted); padding: var(--space-2); }
 .leaderboard-section { display: grid; gap: var(--space-3); }
-.analytics-layout .leaderboard-time-basis { margin: 0; }
 .leaderboard-row { align-items: stretch; }
 .leaderboard-card { padding: var(--space-3) var(--space-4); }
 .leaderboard-period { display: grid; gap: 2px; font-size: var(--font-sm); }
@@ -84,6 +83,6 @@
   .analytics-coverage-footer .analytics-reset,
   .analytics-coverage-footer:has(> .analytics-collection-details[open]) .analytics-reset { grid-column: 1; grid-row: 2; justify-self: start; }
 }
-@container page-content (width < 900px) { .analytics-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container page-content (width < 700px) { .analytics-breakdowns { grid-template-columns: minmax(0, 1fr); } }
-@container page-content (width < 450px) { .analytics-cards { grid-template-columns: minmax(0, 1fr); } }
+/* Breakdown tables need the full width below 1000 px; leaderboards and tiles split until 620 px. */
+@container page-content (width < 1000px) { .analytics-tables { grid-template-columns: minmax(0, 1fr); } }
+@container page-content (width < 620px) { .analytics-breakdowns, .analytics-cards { grid-template-columns: minmax(0, 1fr); } }

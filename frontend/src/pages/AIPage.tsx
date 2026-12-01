@@ -851,10 +851,6 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
     <section className="ai-layout" aria-busy={loading}>
       <FeedbackToast error={behaviorSection ? '' : error} notice={behaviorSection ? '' : notice}
         onDismiss={() => { setError(''); setNotice('') }} />
-      <div className="ai-page-status" aria-label={text.page.commandStatus}>
-        <p><strong>!ask</strong><span className={status?.enabled ? 'status-good' : ''}>{status ? status.enabled ? common.enabled : common.disabled : unavailable}</span></p>
-        <button className="secondary" type="button" onClick={onOpenPlayground}>{text.page.goToPlayground}</button>
-      </div>
       <AISetupPanel instructionsTarget={instructionsTarget} discardInstructions={discardVersion}
         onInstructionsDirtyChange={setInstructionsDirty} onInstructionsBusyChange={setInstructionsBusy}
         active={active} onDirtyChange={setSetupDirty}

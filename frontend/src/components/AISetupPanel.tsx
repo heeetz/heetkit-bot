@@ -245,7 +245,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
             <Select className="ai-add-provider select-primary" aria-label={text.addProvider} value="" valueLabel={text.addProvider} disabled={Boolean(busy) || providers.length >= (data?.max_providers ?? 20)}
               options={PROVIDER_TYPES.map((type) => ({ value: type, label: typeLabels[type] }))} onChange={(type) => openEditor(type as AIProviderType)} />
           </div>
-          {!providers.length && <p className="settings-hint">{text.noProviders}</p>}
+          {!providers.length && <p className="empty-state-inline">{text.noProviders}</p>}
           {providers.map((provider) => {
             const name = providerName(provider.id)
             return <div className="ai-connection-row" key={provider.id}>
