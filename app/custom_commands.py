@@ -31,11 +31,14 @@ MAX_RESPONSE_LENGTH = CHAT_RESPONSE_BYTES
 MAX_POSITIONAL_ARGUMENTS = 9
 MAX_RESPONSES = 100
 VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user",
-             "channel", "time", "game", "title", "uptime")
+             "channel", "time", "game", "title", "uptime", "count")
 # Variables that take a value after a colon: {random:1-100}, {pick:a|b|c}.
 OPTION_VARIABLES = ("random", "pick")
 STREAM_VARIABLES = frozenset({"game", "title", "uptime"})
 MAX_RANDOM_BOUND = 1_000_000_000
+MAX_COUNT = 1_000_000_000
+# A moderator's first argument that changes a counter instead of adding one: +N, -N or =N.
+COUNT_ADJUSTMENT = re.compile(r"[+\-=]\d{1,10}")
 _RANDOM_RANGE = re.compile(r"\s*(-?\d{1,10})\s*-\s*(-?\d{1,10})\s*")
 
 
@@ -55,7 +58,12 @@ class CustomCommand:
     burst_max_count: int = 10
     stream_availability: str = "anytime"
     send_as: str = "chat"
+    count: int = 0
     creation_order: int = 0
+
+    @property
+    def uses_count(self) -> bool:
+        return any("count" in template_variables(response) for response in self.responses)
 
     def to_json(self, *, include_order: bool = True) -> dict[str, object]:
         result: dict[str, object] = {
@@ -78,6 +86,8 @@ class CustomCommand:
             result["stream_availability"] = self.stream_availability
         if self.send_as != "chat":
             result["send_as"] = self.send_as
+        if self.count:
+            result["count"] = self.count
         if include_order and self.creation_order:
             result["creation_order"] = self.creation_order
         return result
@@ -138,6 +148,7 @@ class CustomCommandModel(SettingsModel):
     burst_max_count: Annotated[StrictInt, Field(ge=1, le=20)] = 10
     stream_availability: StreamAvailability = "anytime"
     send_as: SendAs = "chat"
+    count: Annotated[StrictInt, Field(ge=0, le=MAX_COUNT)] = 0
     creation_order: CreationOrder = 0
 
     @model_validator(mode="after")
@@ -226,7 +237,9 @@ class CustomCommandStore:
                 raise UserError("custom_commands.unknown_custom_command_id")
             if requested_id is not None:
                 current = self._commands[requested_id]
-                raw = {"stream_availability": current.stream_availability, "send_as": current.send_as, **raw}
+                # An edit keeps the live counter unless it sends a new value.
+                raw = {"stream_availability": current.stream_availability, "send_as": current.send_as,
+                       "count": current.count, **raw}
             command = parse_custom_command({**raw, "creation_order": 0}, command_id=requested_id or migration_id or str(uuid4()))
             order = self._commands[requested_id].creation_order if requested_id is not None else self._creation_order.next()
             command = replace(command, creation_order=order)
@@ -238,6 +251,23 @@ class CustomCommandStore:
             self._publish(updated)
             self.installed_defaults = installed
             return command
+
+    def change_count(self, identifier: str, adjustment: str | None = None) -> int | None:
+        """Add one, or apply a COUNT_ADJUSTMENT; return the saved value (None if deleted)."""
+        with self._lock:
+            current = self._commands.get(identifier)
+            if current is None:
+                return None
+            if adjustment is None:
+                value = current.count + 1
+            elif adjustment[0] == "=":
+                value = int(adjustment[1:])
+            else:
+                value = current.count + int(adjustment)
+            updated = {**self._commands, identifier: replace(current, count=min(max(value, 0), MAX_COUNT))}
+            self._write(updated)
+            self._publish(updated)
+            return updated[identifier].count
 
     def mark_installed(self, name: str) -> None:
         with self._lock:

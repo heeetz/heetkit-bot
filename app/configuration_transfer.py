@@ -285,7 +285,8 @@ class ConfigurationTransfer:
         for raw in _list(payload["custom_commands"], 1000):
             if not isinstance(raw, dict) or set(raw) - {"id", "name", "enabled", "responses", "permission",
                     "per_user_seconds", "global_seconds", "aliases", "response_mode", "burst_count",
-                    "burst_allow_override", "burst_interval_ms", "burst_max_count", "stream_availability", "send_as"}:
+                    "burst_allow_override", "burst_interval_ms", "burst_max_count", "stream_availability", "send_as",
+                    "count"}:
                 raise UserError("configuration_transfer.unknown_custom_command_fields")
             if "stream_availability" not in raw:
                 # Desktop/older exports carry no Server policy. Preserve the

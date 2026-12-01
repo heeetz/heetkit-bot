@@ -73,10 +73,27 @@ a reply that matches one, for example through viewer arguments, is not sent.
 | `{uptime}` | How long the stream has been live, for example `1h 05m 12s`, or `offline`. |
 | `{random:1-100}` | A random whole number from the first to the second number, both included. Negative numbers work, for example `{random:-5-5}`. |
 | `{pick:heads\|tails}` | One of the options separated by `\|`, chosen at random. Spaces around options are trimmed. |
+| `{count}` | The command's counter after this use. See [Counters](#counters). |
 
 `{game}`, `{title}` and `{uptime}` come from Twitch and are refreshed at most every
 90 seconds. They stay blank if Twitch could not be reached. Offline, `{game}` and
 `{title}` show what is set for the next stream.
+
+### Counters
+
+A command that uses `{count}` keeps a counter. Each use adds 1 and the reply
+shows the new value, for example `!hugs` with `Hugs given: {count}`.
+
+Moderators and the broadcaster can change the counter from chat with the first
+argument: `!deaths +1`, `!deaths -2` or `!deaths =0`. The reply shows the new value
+and the change replaces the usual +1. Viewers' `+N` text is an ordinary argument.
+Burst commands add 1 per use and ignore `+N`, `-N` and `=N`. A counter stays from 0
+to 1,000,000,000.
+
+To set the value in the panel, open the command and edit **Counter**. The field
+appears when a response contains `{count}`. Saving other changes keeps uses that
+happened while the editor was open. Counters are saved with the profile and move
+with [configuration transfer](data-and-privacy.md#portable-configuration-transfer).
 
 Use **Edit** to change a saved command. **Save command** saves edits across all
 sections. **Cancel**, Esc and clicking the backdrop close the editor and prompt

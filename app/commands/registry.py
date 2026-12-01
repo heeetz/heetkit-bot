@@ -11,8 +11,8 @@ from app.command_settings import CommandSettings, LEADERBOARD_TEMPLATES
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
 from app.config.privacy import PRIVACY_COMMAND
-from app.custom_commands import (CustomCommand, CustomCommandStore, STREAM_VARIABLES, render_response,
-                                 template_variables)
+from app.custom_commands import (COUNT_ADJUSTMENT, CustomCommand, CustomCommandStore, STREAM_VARIABLES,
+                                 render_response, template_variables)
 from app.message_triggers import MessageTriggerStore
 from app.runtime_state import RuntimeState
 from app.services.facade import ApplicationServices
@@ -426,6 +426,18 @@ class CommandDispatcher:
             except Exception:
                 self._logger.exception("Could not load recent chatters for custom command")
         values = {"channel": context.message.channel.lstrip("#")}
+        if command.uses_count and self._custom_commands is not None:
+            first, *rest = arguments.split(maxsplit=1) or [""]
+            adjustment = None
+            if (command.response_mode != "burst" and COUNT_ADJUSTMENT.fullmatch(first)
+                    and has_permission(context.message.author, Permission.MODERATOR)):
+                adjustment, arguments = first, rest[0] if rest else ""
+            try:
+                counter = await asyncio.to_thread(self._custom_commands.change_count, command.id, adjustment)
+            except (OSError, ValueError):
+                self._logger.exception("Could not save the counter for a custom command")
+                counter = None
+            values["count"] = str(command.count if counter is None else counter)
         used = template_variables(template)
         if used & STREAM_VARIABLES:
             values.update(await stream_values(context.services))

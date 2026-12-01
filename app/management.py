@@ -532,7 +532,7 @@ class ApplicationManagement:
             "commands": [
                 {**{key: value for key, value in command.to_json().items() if key != "stream_availability"},
                  **({"stream_availability": command.stream_availability} if server else {}),
-                 "response_mode": command.response_mode, "send_as": command.send_as,
+                 "response_mode": command.response_mode, "send_as": command.send_as, "count": command.count,
                  **({"burst_interval_ms": command.burst_interval_ms} if command.response_mode == "burst" else {})}
                 for command in application.custom_commands.list()
             ],

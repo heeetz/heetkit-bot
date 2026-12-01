@@ -39,19 +39,21 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
       aliases: ['hello', 'welcome'], permission: 'MODERATOR', response_mode: 'random', send_as: 'mention',
       stream_availability: 'offline_only' },
   })
+  expect(api.calls.find(({ path }) => path === writePath)?.body?.command).not.toHaveProperty('count')
 
   const edit = page.getByRole('button', { name: 'Edit !greet', exact: true })
   await edit.click()
   const templates = editor.getByRole('textbox', { name: 'Responses' })
   await expect(templates).toHaveValue('Hello, {sender}!\nWelcome, {args}!')
-  await templates.fill('Edited message')
+  await templates.fill('Edited message {count}')
   await editor.getByRole('button', { name: 'Close editor' }).click()
   await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Cancel' }).click()
-  await expect(templates).toHaveValue('Edited message')
+  await expect(templates).toHaveValue('Edited message {count}')
+  await editor.getByRole('spinbutton', { name: 'Counter' }).fill('5')
   await save.click()
   await expect(editor).toBeHidden()
   expect(api.calls.filter(({ path }) => path === writePath).at(-1)?.body).toMatchObject({
-    command: { id: 'saved-command', responses: ['Edited message'], aliases: ['hello', 'welcome'] },
+    command: { id: 'saved-command', responses: ['Edited message {count}'], aliases: ['hello', 'welcome'], count: 5 },
   })
 
   const remove = page.getByRole('button', { name: 'Delete !greet', exact: true })
