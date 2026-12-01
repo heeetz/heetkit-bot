@@ -839,11 +839,11 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               customResponse.current?.focus()
             }}>{text.removeLastResponse}</button>
           </div>}
-          {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="form-field">
+          {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
             <label className="command-field-label" htmlFor="custom-counter">{text.counter}</label>
             <span className="command-number-control"><input id="custom-counter" aria-label={text.counter} aria-describedby="custom-counter-hint" type="number" min="0" step="1" aria-invalid={parsedCounter(customDraft.count) === null} value={customDraft.count} onChange={(event) => updateCustomDraft({ count: event.target.value })} /></span>
             <p id="custom-counter-hint" className="muted">{text.counterHint}</p>
-          </div>}
+          </div></div>}
           <div className="custom-command-fields">
             <div className="form-field">
               <label className="command-field-label" htmlFor="custom-per-user">{text.perUserCooldown}</label>
