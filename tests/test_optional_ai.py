@@ -14,7 +14,6 @@ from app.commands.fun import register_fun_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.config.settings import Settings
 from app.credentials import CredentialManager, CredentialName, CredentialStore
-from app.fun_settings import FunSettingsStore
 from app.runtime_state import RuntimeState
 from app.services.contracts import AIReply
 from app.services.ai_service import SharedAIService
@@ -64,11 +63,7 @@ def test_clean_backend_provider_changes_restore_availability_and_preserve_saved_
         assert commands["ask"]["enabled"] is enabled
         assert commands["ask"]["available"] is False
         assert all(item["available"] for name, item in commands.items() if name != "ask")
-        pools = {name: item["response_pool"] for name, item in commands.items() if item["response_pool"]}
-        assert set(pools) == {"fate"}
-        assert pools["fate"]["response_mode"] == "random"
-        assert pools["fate"]["max_responses"] == 1000
-        assert pools["fate"]["responses"] == pools["fate"]["defaults"]
+        assert "fate" not in commands
         assert "forecast" not in commands
         assert bridge.get_ai_status()["available"] is False
         assert bridge.replace_credential("gemini_api_key", "synthetic-test-key") == {"ok": True}
@@ -89,7 +84,7 @@ async def test_unavailable_ai_does_not_consume_cooldown_or_block_normal_commands
     monkeypatch.setenv("HEETKIT_DATA_DIR", str(tmp_path))
     registry = CommandRegistry()
     register_ai_commands(registry)
-    register_fun_commands(registry, FunSettingsStore(ConfigFile(tmp_path / "fun_settings.json")))
+    register_fun_commands(registry)
     state = RuntimeState(ConfigFile(tmp_path / "command_settings.json"))
     state.configure_commands(registry.definitions())
     replies = []

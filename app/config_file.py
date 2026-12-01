@@ -87,13 +87,13 @@ class ConfigFile:
         return document[name]
 
     def save(self, sections: dict[str, object], *, recovered: dict[str, object | None],
-             versions: dict[str, int] | None = None) -> None:
+             versions: dict[str, int] | None = None, drop: tuple[str, ...] = ()) -> None:
         """Replace sections atomically; refuse unreadable or future files.
 
         ``recovered`` holds what each store loaded. When the stored section holds
         anything else (unknown fields, skipped entries, outside edits), the whole
         file is first copied to a unique ``config.json.*.recovery`` file. ``None``
-        always copies an existing section.
+        always copies an existing section. ``drop`` removes retired sections.
         """
         with self.lock:
             try:
@@ -105,7 +105,8 @@ class ConfigFile:
             document = self.checked(original, {name: (versions or {}).get(name) for name in sections})
             if any(name in document and not _is_recovered(document[name], recovered.get(name)) for name in sections):
                 self.preserve(original)
-            write_atomic(self.path, encode({**document, **sections}))
+            write_atomic(self.path, encode({**{key: value for key, value in document.items() if key not in drop},
+                                            **sections}))
 
     def checked(self, original: bytes | None, versions: dict[str, int | None]) -> dict:
         """The stored document, refusing what a save must not overwrite.
@@ -164,6 +165,17 @@ class ConfigSection:
                        versions=None if version is None else {self.name: version})
 
 
+def new_backup_dir(config_dir: Path, name: str) -> Path:
+    """A new, empty ``name`` or ``name-N`` folder beside ``config.json``."""
+    backup = config_dir / name
+    suffix = 1
+    while backup.exists():
+        suffix += 1
+        backup = config_dir / f"{name}-{suffix}"
+    backup.mkdir()
+    return backup
+
+
 def migrate_config(config_dir: Path, default_triggers: Path) -> None:
     """Create ``config.json`` once: from the 1.6 files (backed up first) or defaults.
 
@@ -177,12 +189,7 @@ def migrate_config(config_dir: Path, default_triggers: Path) -> None:
              if (config_dir / filename).is_file()}
     document: dict[str, object] = {"schema_version": CONFIG_VERSION}
     if found:
-        backup = config_dir / BACKUP_NAME
-        suffix = 1
-        while backup.exists():
-            suffix += 1
-            backup = config_dir / f"{BACKUP_NAME}-{suffix}"
-        backup.mkdir()
+        backup = new_backup_dir(config_dir, BACKUP_NAME)
         for name, path in found.items():
             shutil.copy2(path, backup / path.name)
             try:

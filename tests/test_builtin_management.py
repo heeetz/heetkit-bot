@@ -12,7 +12,7 @@ from app.commands.fun import register_fun_commands
 from app.commands.info import register_info_commands, register_weather_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore
-from app.fun_settings import FATES, FunSettingsStore
+from app.services.twitch import StreamInfo
 from app.runtime_state import RuntimeState
 from app.services.ai_request_policy import AIRequestPolicy
 from app.services.contracts import AIReply, WeatherReport
@@ -35,7 +35,7 @@ def custom_payload(**changes):
 
 @pytest.mark.parametrize("field", ["primary_name", "aliases"])
 def test_privacy_name_is_reserved_for_builtin_and_custom_edits(tmp_path, field):
-    _, state, custom, _, _, _, _ = setup_commands(tmp_path)
+    _, state, custom, _, _, _ = setup_commands(tmp_path)
     value = "optout" if field == "primary_name" else ["optout"]
     with pytest.raises(ValueError) as error:
         state.apply_command_settings("ping", **{field: value})
@@ -47,8 +47,7 @@ def test_privacy_name_is_reserved_for_builtin_and_custom_edits(tmp_path, field):
 
 def setup_commands(root):
     registry = CommandRegistry()
-    fun = FunSettingsStore(ConfigFile(root / "fun_settings.json"))
-    register_fun_commands(registry, fun)
+    register_fun_commands(registry)
     register_info_commands(registry)
     register_weather_commands(registry)
     register_ai_commands(registry)
@@ -63,13 +62,14 @@ def setup_commands(root):
         users=SimpleNamespace(get_by_username=AsyncMock(return_value=SimpleNamespace(twitch_user_id="target-id"))),
         weather=SimpleNamespace(get_current_weather=AsyncMock(return_value=WeatherReport("London", 15, "Clear", 4))),
         filter_manager=FilterManager(),
-        memory=None, custom_commands=custom, settings=SimpleNamespace(command_prefix="!"))
-    application = SimpleNamespace(registry=registry, services=services, fun_settings=fun, custom_commands=custom,
+        memory=None, custom_commands=custom, settings=SimpleNamespace(command_prefix="!"),
+        twitch=SimpleNamespace(get_stream_info=AsyncMock(return_value=StreamInfo("My community", None))))
+    application = SimpleNamespace(registry=registry, services=services, custom_commands=custom,
                                   settings=SimpleNamespace(command_prefix="!"))
     bridge = WebUIBridge(SimpleNamespace(application=application))
     dispatcher = CommandDispatcher(registry, CooldownManager(), logging.getLogger(__name__), "!",
                                     runtime_state=state, custom_commands=custom)
-    return registry, state, custom, fun, bridge, dispatcher, services
+    return registry, state, custom, bridge, dispatcher, services
 
 
 def chat(content, respond, **roles):
@@ -77,7 +77,7 @@ def chat(content, respond, **roles):
 
 
 async def test_command_help_tracks_custom_edits_builtin_aliases_removal_and_restart(tmp_path):
-    registry, state, custom, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, state, custom, bridge, dispatcher, services = setup_commands(tmp_path)
     state.apply_command_settings("help", primary_name="guide", aliases=["help", "commands"],
                                  cooldown=CooldownPolicy())
 
@@ -132,7 +132,7 @@ async def test_command_help_tracks_custom_edits_builtin_aliases_removal_and_rest
 
 
 async def test_command_help_pages_preserve_utf8_limits_permissions_and_output_limiter(tmp_path):
-    registry, state, custom, _, _, _, services = setup_commands(tmp_path)
+    registry, state, custom, _, _, services = setup_commands(tmp_path)
     services.settings.command_prefix = "?"
     state.apply_command_settings("help", primary_name="guide", aliases=["help", "commands"],
                                  cooldown=CooldownPolicy(), permission=Permission.MODERATOR)
@@ -191,7 +191,7 @@ def test_command_help_rejects_invalid_or_out_of_range_pages(arguments):
 
 
 async def test_editor_aliases_dispatch_original_handler_and_share_cooldown(tmp_path):
-    registry, state, custom, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, state, custom, bridge, dispatcher, services = setup_commands(tmp_path)
     original = registry.get("ping")
     custom.save(custom_payload())
     assert bridge.save_command_settings("ping", True, 30, 0, "MODERATOR",
@@ -208,12 +208,11 @@ async def test_editor_aliases_dispatch_original_handler_and_share_cooldown(tmp_p
     assert restarted[2].list() == custom.list()
     entry = next(command for command in bridge.get_commands()["commands"] if command["name"] == "ping")
     assert entry["name"] == "ping" and entry["display_name"] == "Connection check"
-    assert entry["response_pool"] is None
 
 
 @pytest.mark.parametrize("server", [False, True], ids=["desktop", "server"])
 async def test_primary_rename_preserves_id_handler_cooldown_aliases_and_saved_state(tmp_path, server):
-    registry, state, custom, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, state, custom, bridge, dispatcher, services = setup_commands(tmp_path)
     state.server_runtime = server
     original = registry.get("ping")
     assert bridge.save_command_settings("ping", True, 30, 0, "MODERATOR",
@@ -245,9 +244,9 @@ async def test_primary_rename_preserves_id_handler_cooldown_aliases_and_saved_st
 
 
 @pytest.mark.parametrize("name", ["", "   ", "two words", "bad{name}", "x" * 41, 123, None,
-    "FATE", "ERASE", "weather", "PROMO", "HI", "otheralias", "savedname", "savedalias", "ownalias"])
+    "TITLE", "ERASE", "weather", "PROMO", "HI", "otheralias", "savedname", "savedalias", "ownalias"])
 def test_primary_namespace_validation_is_atomic_for_apply_and_save(tmp_path, name):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload(aliases=["hi"]))
     assert bridge.save_command_settings("weather", True, 0, 0, "USER",
         {"primary_name": "savedname", "aliases": ["savedalias"]})["ok"]
@@ -263,27 +262,26 @@ def test_primary_namespace_validation_is_atomic_for_apply_and_save(tmp_path, nam
 
 
 def test_custom_collisions_and_factory_restoration_reserve_saved_and_runtime_primary_names(tmp_path):
-    _, state, custom, fun, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload())
-    assert bridge.save_command_settings("fate", True, 2, 5, "MODERATOR", {"primary_name": "community"})["ok"]
-    state.apply_command_settings("fate", primary_name="sessioncommunity")
-    for name in ("COMMUNITY", "sessioncommunity", "fate"):
+    assert bridge.save_command_settings("title", True, 2, 5, "MODERATOR", {"primary_name": "community"})["ok"]
+    state.apply_command_settings("title", primary_name="sessioncommunity")
+    for name in ("COMMUNITY", "sessioncommunity", "title"):
         with pytest.raises(ValueError) as error:
             custom.save(custom_payload(name=name))
         assert error.value.code == "custom_commands.command_name_alias_already_exists"
-    bridge.remove_builtin_command("fate")
-    assert bridge.restore_builtin_command("fate")["ok"]
-    assert state.get_command_settings("fate").primary_name == "fate"
+    bridge.remove_builtin_command("title")
+    assert bridge.restore_builtin_command("title")["ok"]
+    assert state.get_command_settings("title").primary_name == "title"
     assert custom.save(custom_payload(name="community"))
     bridge.save_command_settings("ping", True, 0, 0, "USER", {"primary_name": "destiny"})
     assert bridge.reset_all_builtin_commands()["ok"]
     assert state.get_command_settings("ping").primary_name == "ping"
     assert len(custom.list()) == 2
-    assert fun.fates
 
 
 def test_failed_primary_save_and_startup_conflict_preserve_file_and_other_settings(tmp_path, monkeypatch):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload(name="conditions"))
     path = tmp_path / "command_settings.json"
     original = b'{"schema_version":1,"commands":{"weather":{"primary_name":"conditions","aliases":["climate"],"permission":"VIP"}}}'
@@ -303,7 +301,7 @@ def test_failed_primary_save_and_startup_conflict_preserve_file_and_other_settin
 
 
 async def test_renamed_ai_and_hidden_admin_keep_privacy_and_authority(tmp_path):
-    registry, state, custom, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, state, custom, bridge, dispatcher, services = setup_commands(tmp_path)
     assert bridge.save_command_settings("ask", True, 0, 0, "USER",
         {"primary_name": "question", "aliases": ["ask"]})["ok"]
     assert bridge.save_command_settings("erase", True, 0, 0, "BROADCASTER",
@@ -327,10 +325,10 @@ async def test_renamed_ai_and_hidden_admin_keep_privacy_and_authority(tmp_path):
 
 
 @pytest.mark.parametrize("command,arguments,usage,permission", [
-    ("fate", "extra", "", "USER"),
+    ("title", "extra", "", "USER"),
     ("uptime", "extra", "", "MODERATOR")])
 async def test_renamed_usage_uses_current_primary_even_when_invoked_by_alias(tmp_path, command, arguments, usage, permission):
-    _, _, _, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    _, _, _, bridge, dispatcher, services = setup_commands(tmp_path)
     services.settings.command_prefix = "?"
     dispatcher._command_prefix = "?"
     assert bridge.save_command_settings(command, True, 0, 0, permission,
@@ -341,69 +339,49 @@ async def test_renamed_usage_uses_current_primary_even_when_invoked_by_alias(tmp
 
 
 async def test_remove_disables_canonical_and_alias_help_then_restore_factory_settings(tmp_path):
-    registry, state, _, fun, bridge, dispatcher, services = setup_commands(tmp_path)
-    fun.save(["My community"], "fate")
-    original = registry.get("fate")
-    bridge.save_command_settings("fate", True, 0, 0, "MODERATOR", {"aliases": ["community"], "display_name": "Community"})
-    assert bridge.remove_builtin_command("fate") == {"ok": True}
-    assert state.get_command_settings("fate").removed
-    assert not state.get_command_settings("fate").enabled
+    registry, state, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    original = registry.get("title")
+    bridge.save_command_settings("title", True, 0, 0, "MODERATOR", {"aliases": ["community"], "display_name": "Community"})
+    assert bridge.remove_builtin_command("title") == {"ok": True}
+    assert state.get_command_settings("title").removed
+    assert not state.get_command_settings("title").enabled
     respond = AsyncMock()
-    for invocation in ("!fate", "!community"):
+    for invocation in ("!title", "!community"):
         await dispatcher.dispatch(chat(invocation, respond, is_moderator=True), services)
     respond.assert_not_awaited()
-    assert not any(entry.startswith("!fate") for entry in registry.help_entries(state))
+    assert not any(entry.startswith("!title") for entry in registry.help_entries(state))
     await dispatcher.dispatch(chat("!help", respond), services)
-    assert "!fate" not in respond.await_args.args[0]
+    assert "!title" not in respond.await_args.args[0]
     restarted = setup_commands(tmp_path)
-    assert restarted[1].get_command_settings("fate").removed
+    assert restarted[1].get_command_settings("title").removed
     # A generic enable toggle cannot revive a removed factory command.
-    state.apply_command_settings("fate", enabled=True)
-    assert not state.is_command_enabled("fate")
-    assert bridge.restore_builtin_command("fate") == {"ok": True}
-    assert state.get_command_settings("fate") == original.default_settings
-    assert registry.get("fate") is original
-    assert fun.fates == ("My community",)  # Settings restore is separate from message reset.
+    state.apply_command_settings("title", enabled=True)
+    assert not state.is_command_enabled("title")
+    assert bridge.restore_builtin_command("title") == {"ok": True}
+    assert state.get_command_settings("title") == original.default_settings
+    assert registry.get("title") is original
     respond.reset_mock()
-    await dispatcher.dispatch(chat("!fate", respond, is_moderator=True), services)
+    await dispatcher.dispatch(chat("!title", respond, is_moderator=True), services)
     assert respond.await_count == 1
-    assert all(call.args == ("@caller, My community",) for call in respond.await_args_list)
+    assert all(call.args == ("Title: My community",) for call in respond.await_args_list)
 
 
-def test_complete_factory_reset_keeps_custom_and_unknown_response_data(tmp_path):
-    registry, state, custom, fun, bridge, _, _ = setup_commands(tmp_path)
+def test_complete_factory_reset_keeps_custom_commands(tmp_path):
+    registry, state, custom, bridge, _, _ = setup_commands(tmp_path)
     command = custom.save(custom_payload())
     custom_before = (tmp_path / "custom_commands.json").read_bytes()
-    fun.save(["custom fate"], "fate")
-    fun._payload["future_response_section"] = {"retain": True}
     bridge.remove_builtin_command("weather")
     assert bridge.reset_all_builtin_commands() == {"ok": True}
     assert all(state.get_command_settings(definition.name) == definition.default_settings
                for definition in registry.definitions())
-    assert fun.fates == FATES
-    assert read_section(fun.section.path, "fun")["future_response_section"] == {"retain": True}
     assert custom.list() == (command,)
     assert (tmp_path / "custom_commands.json").read_bytes() == custom_before
     assert read_section(tmp_path / "command_settings.json", "commands") == {}
 
 
-def test_complete_restore_reports_partial_response_failure_without_false_success(tmp_path, monkeypatch):
-    _, state, _, fun, bridge, _, _ = setup_commands(tmp_path)
-    bridge.remove_builtin_command("fate")
-    fun.save(["My community"], "fate")
-    def fail_reset():
-        raise OSError("Synthetic failure")
-    monkeypatch.setattr(fun, "reset_all", fail_reset)
-    result = bridge.reset_all_builtin_commands()
-    assert result["ok"] is False
-    assert result["error_code"] == "management.factory_command_settings_were_restored_but"
-    assert not state.get_command_settings("fate").removed
-    assert fun.fates == ("My community",)
-
-
-@pytest.mark.parametrize("alias", ["fate", "erase", "weather", "promo", "hi"])
+@pytest.mark.parametrize("alias", ["title", "erase", "weather", "promo", "hi"])
 def test_builtin_alias_collision_with_factory_and_custom_names_and_aliases(tmp_path, alias):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload(aliases=["hi"]))
     before = state.get_command_settings("ping")
     result = bridge.save_command_settings("ping", True, 0, 0, "USER", {"aliases": [alias]})
@@ -412,7 +390,7 @@ def test_builtin_alias_collision_with_factory_and_custom_names_and_aliases(tmp_p
 
 
 def test_custom_edits_reserve_runtime_and_saved_builtin_aliases_even_after_removal(tmp_path):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     bridge.save_command_settings("ping", True, 0, 0, "USER", {"aliases": ["savedping"]})
     state.apply_command_settings("ping", aliases=["sessionping"])
     for name in ("savedping", "sessionping"):
@@ -428,45 +406,43 @@ def test_custom_edits_reserve_runtime_and_saved_builtin_aliases_even_after_remov
 
 
 def test_legacy_enable_preserves_settings_and_leaves_a_colliding_command_disabled(tmp_path):
-    _, _, custom, fun, _, _, _ = setup_commands(tmp_path)
+    _, _, custom, _, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload(name="occupied"))
-    fun.save(["Saved community reply"], "fate")
     path = tmp_path / "command_settings.json"
-    write_section(path, "commands", {"fate": {
+    write_section(path, "commands", {"title": {
         "removed": True, "enabled": False, "primary_name": "community",
         "aliases": ["occupied"], "display_name": "Community link",
         "permission": "BROADCASTER",
     }})
-    _, state, custom, fun, bridge, _, _ = setup_commands(tmp_path)
-    original = state.get_command_settings("fate")
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
+    original = state.get_command_settings("title")
     before = path.read_bytes()
     assert state.resolve_command_alias("occupied") is None
     assert custom.get_by_name("occupied") is not None
-    assert bridge.save_builtin_enabled("fate", True) == {
+    assert bridge.save_builtin_enabled("title", True) == {
         "ok": False, "error_code": "custom_commands.command_name_alias_already_exists", "error_params": {"name": "occupied"},
         "code": "command_name_conflict",
     }
-    assert state.get_command_settings("fate") == original
+    assert state.get_command_settings("title") == original
     assert path.read_bytes() == before
 
     custom.delete(custom.get_by_name("occupied").id)
-    assert bridge.save_builtin_enabled("fate", True) == {"ok": True}
-    assert state.get_command_settings("fate") == replace(original, enabled=True, removed=False)
-    assert bridge.save_builtin_enabled("fate", False) == {"ok": True}
-    assert setup_commands(tmp_path)[1].get_command_settings("fate") == replace(original, enabled=False, removed=False)
-    assert bridge.reset_command_settings("fate", True) == {"ok": True}
-    assert not state.command_enabled("fate")
-    assert state.get_command_settings("fate").primary_name == "fate"
-    assert fun.fates == ("Saved community reply",)
+    assert bridge.save_builtin_enabled("title", True) == {"ok": True}
+    assert state.get_command_settings("title") == replace(original, enabled=True, removed=False)
+    assert bridge.save_builtin_enabled("title", False) == {"ok": True}
+    assert setup_commands(tmp_path)[1].get_command_settings("title") == replace(original, enabled=False, removed=False)
+    assert bridge.reset_command_settings("title", True) == {"ok": True}
+    assert not state.command_enabled("title")
+    assert state.get_command_settings("title").primary_name == "title"
 
 
 def test_startup_conflict_keeps_existing_custom_command_and_recovers_original_override(tmp_path):
-    _, _, custom, _, _, _, _ = setup_commands(tmp_path)
+    _, _, custom, _, _, _ = setup_commands(tmp_path)
     command = custom.save(custom_payload(aliases=["hello"]))
     path = tmp_path / "command_settings.json"
     original = b'{"schema_version":1,"commands":{"ping":{"aliases":["hello"],"display_name":"Keep this label"},"future":{"data":true}}}'
     path.write_bytes(original)
-    _, state, restarted_custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, restarted_custom, bridge, _, _ = setup_commands(tmp_path)
     assert restarted_custom.list() == (command,)
     assert state.get_command_settings("ping").aliases == ()
     assert state.get_command_settings("ping").display_name == "Keep this label"
@@ -478,7 +454,7 @@ def test_startup_conflict_keeps_existing_custom_command_and_recovers_original_ov
 
 @pytest.mark.parametrize("name,permission", [("erase", "USER"), ("erase", "SUBSCRIBER"), ("erase", "VIP")])
 def test_privileged_permissions_rejected_at_editor_and_clamped_on_restart(tmp_path, name, permission):
-    registry, state, _, _, bridge, _, _ = setup_commands(tmp_path)
+    registry, state, _, bridge, _, _ = setup_commands(tmp_path)
     assert bridge.save_command_settings(name, True, 0, 0, permission)["ok"] is False
     path = tmp_path / "command_settings.json"
     write_section(path, "commands", {name: {"permission": permission}})
@@ -488,7 +464,7 @@ def test_privileged_permissions_rejected_at_editor_and_clamped_on_restart(tmp_pa
 
 
 async def test_erase_moderator_setting_keeps_default_reset_hidden_and_channel_scope(tmp_path):
-    registry, state, _, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, state, _, bridge, dispatcher, services = setup_commands(tmp_path)
     assert registry.get("erase").minimum_permission == Permission.MODERATOR
     assert state.get_command_settings("erase").permission == Permission.BROADCASTER
     services.memory = SimpleNamespace(erase_for_user=AsyncMock())
@@ -508,18 +484,16 @@ async def test_erase_moderator_setting_keeps_default_reset_hidden_and_channel_sc
 
 @pytest.mark.parametrize("name", ["ask", "erase"])
 def test_administrative_and_ai_names_keep_dynamic_templates_and_authority(tmp_path, name):
-    _, _, _, _, bridge, _, _ = setup_commands(tmp_path)
+    _, _, _, bridge, _, _ = setup_commands(tmp_path)
     permission = "BROADCASTER" if name == "erase" else "USER"
     for options in ({"aliases": ["override"]}, {"display_name": "A static template"}):
         assert bridge.save_command_settings(name, True, 0, 0, permission, options)["ok"] is True
-    assert bridge.save_command_responses(name, ["Static text"])["ok"] is False
     metadata = next(command for command in bridge.get_commands()["commands"] if command["name"] == name)
     assert metadata["identity_editable"] is True
-    assert metadata["response_pool"] is None
 
 
 async def test_edited_dynamic_commands_keep_original_ask_weather_and_erase_implementations(tmp_path):
-    registry, _, _, _, bridge, dispatcher, services = setup_commands(tmp_path)
+    registry, _, _, bridge, dispatcher, services = setup_commands(tmp_path)
     original_handlers = {definition.name: definition.handler for definition in registry.definitions()}
     bridge.save_command_settings("weather", True, 0, 0, "USER", {"aliases": ["forecastweather"], "display_name": "Local weather"})
     bridge.save_command_settings("ask", True, 0, 0, "USER")
@@ -542,31 +516,31 @@ async def test_edited_dynamic_commands_keep_original_ask_weather_and_erase_imple
 
 @pytest.mark.parametrize("interval", [0, 1000])
 def test_intervals_persist_across_restart_and_do_not_cross_profiles(tmp_path, interval):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path / "first")
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path / "first")
     command = custom.save(custom_payload(response_mode="burst", permission="MODERATOR", burst_count=3,
                                          burst_allow_override=True, burst_interval_ms=interval))
     first = setup_commands(tmp_path / "first")
     second = setup_commands(tmp_path / "second")
     assert first[2].list() == (command,)
     assert second[2].list() == ()
-    assert first[4].get_custom_commands()["commands"][0]["burst_interval_ms"] == interval
+    assert first[3].get_custom_commands()["commands"][0]["burst_interval_ms"] == interval
 
 
 @pytest.mark.parametrize("interval", [-1, 1001, 1.5, True, "50", None])
 def test_invalid_custom_intervals_rejected_without_mutation(tmp_path, interval):
-    _, state, custom, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, custom, bridge, _, _ = setup_commands(tmp_path)
     with pytest.raises(ValueError, match="interval"):
         custom.save(custom_payload(response_mode="burst", permission="MODERATOR", burst_interval_ms=interval))
 
 
 def test_old_builtin_settings_and_version_two_bursts_default_to_zero_without_rewrite(tmp_path):
-    _, _, custom, _, _, _, _ = setup_commands(tmp_path)
+    _, _, custom, _, _, _ = setup_commands(tmp_path)
     custom.save(custom_payload(response_mode="burst", permission="MODERATOR", burst_count=4))
     path = tmp_path / "command_settings.json"
     original = b'{"schema_version":1,"commands":{"weather":{"enabled":false,"cooldown":{"global_seconds":8},"permission":"VIP"}}}'
     path.write_bytes(original)
     custom_before = (tmp_path / "custom_commands.json").read_bytes()
-    _, state, commands, _, _, _, _ = setup_commands(tmp_path)
+    _, state, commands, _, _, _ = setup_commands(tmp_path)
     assert state.get_command_settings("weather").enabled is False
     assert state.get_command_settings("weather").permission == Permission.VIP
     assert state.get_command_settings("weather").cooldown.global_seconds == 8
@@ -576,7 +550,7 @@ def test_old_builtin_settings_and_version_two_bursts_default_to_zero_without_rew
 
 
 def test_remove_and_restore_failures_preserve_effective_and_saved_state(tmp_path, monkeypatch):
-    _, state, _, _, bridge, _, _ = setup_commands(tmp_path)
+    _, state, _, bridge, _, _ = setup_commands(tmp_path)
     bridge.save_command_settings("ping", False, 5, 8, "USER", {"aliases": ["hello"]})
     path = tmp_path / "command_settings.json"
     before = path.read_bytes()

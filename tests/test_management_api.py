@@ -241,7 +241,8 @@ async def test_analytics_inventory_refresh_disabled_aliases_range_and_popularity
         return (await call("POST", "/v1/ops/get_analytics", json={"days": days}))[1]
 
     initial = await query()
-    assert {row["name"] for row in initial["commands"]} == {definition.name for definition in app.registry.definitions()}
+    assert {row["name"] for row in initial["commands"]} == {definition.name for definition in app.registry.definitions()} | {
+        "custom:" + command.id for command in app.custom_commands.list()}
     assert all(row["metrics"] == {} for row in initial["commands"])
     custom = app.custom_commands.save({"name": "alpha", "enabled": False, "responses": ["Synthetic"],
         "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": ["aliasalpha"]})
@@ -286,12 +287,13 @@ async def test_command_restrictions_authenticated_identity_errors_private_notes_
     assert not unresolved["ok"] and unresolved["error_code"] == "management.could_not_resolve_login_verified_twitch"
     monkeypatch.setattr(app.services.twitch, "resolve_user_id", AsyncMock(return_value="123"))
     # Every factory command stays selectable, even hidden/admin/disabled/removed.
-    app.services.runtime_state.remove_builtin_command("fate")
+    app.services.runtime_state.remove_builtin_command("title")
     app.services.runtime_state.apply_command_settings("ask", primary_name="question")
     result = (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw}))[1]
     assert result["ok"]
-    assert {row["id"] for row in result["commands"]} == {row.name for row in app.registry.definitions()}
-    assert {"ask", "erase", "seen", "help", "fate"} <= {row["id"] for row in result["commands"]}
+    assert {row["id"] for row in result["commands"]} == {row.name for row in app.registry.definitions()} | {
+        "custom:" + command.id for command in app.custom_commands.list()}
+    assert {"ask", "erase", "seen", "help", "title"} <= {row["id"] for row in result["commands"]}
     assert "commands" not in {row["id"] for row in result["commands"]}
     assert next(row["label"] for row in result["commands"] if row["id"] == "ask") == "!question"
     rule = result["restrictions"][0]
@@ -766,7 +768,6 @@ async def test_management_applies_and_persists_existing_stores(api):
     await save("/v1/ops/save_builtin_enabled", toggle)
     assert server.runtime.application.services.runtime_state.command_enabled("ping")
     await save("/v1/ops/save_builtin_enabled", {**toggle, "enabled": False})
-    await save("/v1/ops/save_command_responses", {"name": "fate", "responses": ["Synthetic fate"]})
     custom = {"name": "greeting", "enabled": True, "responses": ["Hi {sender}"], "permission": "USER",
               "per_user_seconds": 4, "global_seconds": 2, "aliases": ["salute"], "send_as": "mention"}
     await save("/v1/ops/save_custom_command", {"command": custom})
@@ -833,7 +834,6 @@ async def test_management_applies_and_persists_existing_stores(api):
         assert state.active_ai_personality == "Synthetic"
         assert clone.custom_commands.get_by_name("salute").responses == ("Hi {sender}",)
         assert clone.custom_commands.get_by_name("salute").send_as == "mention"
-        assert clone.fun_settings.snapshot("fate")["responses"] == ["Synthetic fate"]
         assert not clone.services.filter_manager.filter_message("syntheticblocked")
         assert clone.services.command_restrictions.match("200", "123", "ask", "syntheticviewer")
         assert not clone.services.ai_user_blocks.list()
@@ -1382,8 +1382,7 @@ async def test_browser_presentation_routes_apply_save_and_log_cursor(api, monkey
     assert (await call("POST", "/v1/ops/apply_command_settings", json=command))[0] == 200
     ping = next(item for item in server.service.get_commands()["commands"] if item["name"] == "ping")
     assert not ping["enabled"] and not ping["saved"]
-    for path, data in (("/v1/ops/apply_command_responses", {"name": "fate", "responses": ["Synthetic response"]}),
-                       ("/v1/ops/apply_filters", {"payload": {"words": ["blocked"], "phrases": [], "patterns": []}}),
+    for path, data in (("/v1/ops/apply_filters", {"payload": {"words": ["blocked"], "phrases": [], "patterns": []}}),
                        ("/v1/ops/apply_profile_instructions", {"prompt": "Synthetic instructions"}),
                        ("/v1/ops/apply_personality", {"personality": "neutral", "prompt": "Synthetic prompt"}),
                        ("/v1/ops/reset_all_builtin_commands", {})):

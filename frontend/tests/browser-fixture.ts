@@ -54,7 +54,6 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
   let oauthCompleteResult: object = { ok: true }
   const command: CommandInfo = {
     name: 'ping', primary_name: 'ping', aliases: [], enabled: true, available: true, unavailable_reason: null,
-    response_pool: { responses: ['Pong'], defaults: ['Pong'], saved: true, has_saved_override: false, response_mode: 'random', max_responses: 1 },
     permission: 'EVERYONE', stream_availability: 'live_only', cooldown: { per_user_seconds: 1, global_seconds: 0 }, hidden: false,
     default_settings: { primary_name: 'ping', enabled: true, permission: 'EVERYONE', stream_availability: 'anytime', cooldown: { per_user_seconds: 1, global_seconds: 0 } },
     saved: true, has_saved_override: false,
@@ -185,7 +184,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     if (path === '/v1/ops/set_ai_memory_enabled') memoryEnabled = body!.enabled as boolean
     if (path === '/v1/ops/get_ai_provider_settings') result = { ok: true, settings: aiProvider }
     if (path === '/v1/ops/get_ai_language_settings') result = { ok: true, settings: { mode: 'auto', allowed_languages: ['en'], fallback_language: 'en' }, languages: [{ code: 'en', label: 'English' }], active_policy: 'Auto' }
-    if (path === '/v1/ops/get_commands') result = { command_prefix: '!', permissions: ['USER', 'MODERATOR', 'BROADCASTER'], commands: [command, { ...command, name: 'ask', primary_name: 'ask', enabled, response_pool: null }] }
+    if (path === '/v1/ops/get_commands') result = { command_prefix: '!', permissions: ['USER', 'MODERATOR', 'BROADCASTER'], commands: [command, { ...command, name: 'ask', primary_name: 'ask', enabled }] }
     if (path === '/v1/ops/save_builtin_enabled' && body!.command_name === 'ask') enabled = body!.enabled as boolean
     if (path === '/v1/ops/save_command_settings') {
       const options = body!.options as { display_name?: string }
@@ -195,9 +194,6 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     if (path === '/v1/ops/reset_command_settings') {
       command.display_name = undefined
       command.has_saved_override = false
-    }
-    if (path === '/v1/ops/save_command_responses') {
-      command.response_pool!.responses = body!.responses as string[]
     }
     if (path === '/v1/ops/get_custom_commands') result = { command_prefix: '!', permissions: ['EVERYONE', 'MODERATOR', 'USER'], variables: ['sender', 'target', 'args', ...Array.from({ length: 9 }, (_, index) => `arg${index + 1}`), 'random_user', 'channel', 'time', 'game', 'title', 'uptime', 'random', 'pick'], commands: customCommands }
     if (path === '/v1/ops/get_command_restrictions') result = { ok: true, channel_id: '200', commands: [{ id: 'ping', label: '!ping' }, { id: 'ask', label: '!ask' }], restrictions: commandRestrictions }

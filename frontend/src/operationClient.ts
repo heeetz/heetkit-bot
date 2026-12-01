@@ -56,9 +56,6 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   restore_builtin_command: (command_name) => call('restore_builtin_command', { command_name }),
   save_builtin_enabled: (command_name, enabled) => call('save_builtin_enabled', { command_name, enabled }),
   reset_all_builtin_commands: (preserve_enabled) => call('reset_all_builtin_commands', { preserve_enabled }),
-  apply_command_responses: (name, responses) => call('apply_command_responses', { name, responses }),
-  save_command_responses: (name, responses) => call('save_command_responses', { name, responses }),
-  reset_command_responses: (name) => call('reset_command_responses', { name }),
   save_custom_command: (command) => call('save_custom_command', { command: {
     id: command.id, name: command.name, enabled: command.enabled, responses: command.responses,
     permission: command.permission, per_user_seconds: command.per_user_seconds, global_seconds: command.global_seconds,

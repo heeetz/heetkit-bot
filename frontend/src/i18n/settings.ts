@@ -327,7 +327,7 @@ export const settingsText = defineCatalog({
       effects: 'Effects',
       preserved: 'Preserved',
       sectionNames: {
-        commands: 'Built-in commands', responses: 'Command responses', custom_commands: 'Custom commands',
+        commands: 'Built-in commands', custom_commands: 'Custom commands',
         personalities: 'Personalities', ai: 'AI', filters: 'Filters', blocked_users: 'Users blocked from AI',
         triggers: 'Chat reactions', announcements: 'Announcements',
       },
@@ -706,7 +706,7 @@ export const settingsText = defineCatalog({
       effects: 'Наслідки',
       preserved: 'Збережеться',
       sectionNames: {
-        commands: 'Вбудовані команди', responses: 'Відповіді команд', custom_commands: 'Свої команди',
+        commands: 'Вбудовані команди', custom_commands: 'Свої команди',
         personalities: 'Особистості', ai: 'AI', filters: 'Фільтри', blocked_users: 'Глядачі без доступу до AI',
         triggers: 'Реакції в чаті', announcements: 'Оголошення',
       },
@@ -1085,7 +1085,7 @@ export const settingsText = defineCatalog({
       effects: 'Последствия',
       preserved: 'Сохранится',
       sectionNames: {
-        commands: 'Встроенные команды', responses: 'Ответы команд', custom_commands: 'Свои команды',
+        commands: 'Встроенные команды', custom_commands: 'Свои команды',
         personalities: 'Личности', ai: 'AI', filters: 'Фильтры', blocked_users: 'Зрители без доступа к AI',
         triggers: 'Реакции в чате', announcements: 'Объявления',
       },

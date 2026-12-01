@@ -73,7 +73,6 @@ def _payload_types() -> dict[tuple[str, str], Any]:
     from app.config.ai_setup import AISetupModel
     from app.command_restrictions import RestrictionModel
     from app.command_settings import CommandOverrideModel
-    from app.fun_settings import FunResponse
 
     # Input IDs are assigned by the stores; disk models require them.
     custom_input = create_model("CustomCommandInput", __base__=CustomCommandModel,
@@ -101,8 +100,6 @@ def _payload_types() -> dict[tuple[str, str], Any]:
         ("save_command_restriction", "data"): restriction_input,
         ("apply_command_settings", "options"): command_options | None,
         ("save_command_settings", "options"): command_options | None,
-        ("apply_command_responses", "responses"): Annotated[list[FunResponse], Field(strict=True, min_length=1, max_length=1000)],
-        ("save_command_responses", "responses"): Annotated[list[FunResponse], Field(strict=True, min_length=1, max_length=1000)],
     }
 
 

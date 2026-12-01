@@ -168,7 +168,7 @@ test('opt-out history pages through more than one page of users', async ({ page 
   await expect(panel.getByRole('button', { name: 'Next', exact: true })).toBeDisabled()
 })
 
-test('Reset settings restores a modified built-in after confirmation and keeps its message draft', async ({ page }) => {
+test('Reset settings restores a modified built-in after confirmation', async ({ page }) => {
   const api = await server(page)
   await signIn(page)
   await navigate(page, 'Commands')
@@ -177,51 +177,16 @@ test('Reset settings restores a modified built-in after confirmation and keeps i
   await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
   await editor.getByLabel('Name in UI', { exact: true }).fill('Custom label')
-  await editor.getByRole('button', { name: 'Save command', exact: true }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(editor).toBeHidden()
 
   await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
-  await editor.getByRole('textbox', { name: 'Responses', exact: true }).fill('Unsaved draft')
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
   await editor.getByRole('button', { name: 'Reset settings', exact: true }).click()
   const confirmation = page.locator('dialog.confirmation-dialog[open]')
   await confirmation.getByRole('button', { name: 'Reset', exact: true }).click()
   await expect(editor.getByLabel('Name in UI', { exact: true })).toHaveValue('')
-  await sections.getByRole('button', { name: 'General' }).click()
-  await expect(editor.getByRole('textbox', { name: 'Responses', exact: true })).toHaveValue('Unsaved draft')
   expect(api.calls.find(({ path }) => path === '/v1/ops/reset_command_settings')?.body).toMatchObject({ command_name: 'ping' })
-})
-
-test('a partial built-in save keeps the reply draft and retries only the failed write', async ({ page }) => {
-  const api = await server(page)
-  let fail = true
-  const responseWrites: unknown[] = []
-  await page.route('**/v1/ops/save_command_responses', async (route) => {
-    responseWrites.push(route.request().postDataJSON())
-    if (fail) {
-      fail = false
-      return route.fulfill({ json: { ok: false, error: 'Synthetic response save failure' } })
-    }
-    await route.fallback()
-  })
-  await signIn(page)
-  await navigate(page, 'Commands')
-  await page.getByRole('button', { name: 'Edit !ping', exact: true }).click()
-  const editor = page.getByRole('dialog').filter({ has: page.getByLabel('Primary chat name') })
-  const sections = editor.getByRole('navigation', { name: 'Editor sections' })
-  await sections.getByRole('button', { name: 'Access & aliases' }).click()
-  await editor.getByLabel('Name in UI', { exact: true }).fill('Saved label')
-  await sections.getByRole('button', { name: 'General' }).click()
-  const reply = editor.getByRole('textbox', { name: 'Responses', exact: true })
-  await reply.fill('Reply to retry')
-  const save = editor.getByRole('button', { name: 'Save command', exact: true })
-  await save.click()
-  await expect(editor.getByRole('alert')).toBeVisible()
-  await expect(reply).toHaveValue('Reply to retry')
-  await save.click()
-  await expect(editor).toBeHidden()
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/save_command_settings')).toHaveLength(1)
-  expect(responseWrites).toEqual(Array(2).fill({ name: 'ping', responses: ['Reply to retry'] }))
 })
 
 test('Server restrictions use the authenticated management endpoints and exact payloads', async ({ page }) => {

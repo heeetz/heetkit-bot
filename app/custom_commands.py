@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 2
 MAX_RESPONSE_LENGTH = CHAT_RESPONSE_BYTES
 MAX_POSITIONAL_ARGUMENTS = 9
+MAX_RESPONSES = 100
 VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user",
              "channel", "time", "game", "title", "uptime")
 # Variables that take a value after a colon: {random:1-100}, {pick:a|b|c}.
@@ -125,7 +126,7 @@ class CustomCommandModel(SettingsModel):
     id: UUID
     name: CommandName
     enabled: StrictBool
-    responses: Annotated[list[Annotated[StrictStr, Field(max_length=2000), AfterValidator(single_line)]], Field(strict=True, min_length=1, max_length=30)]
+    responses: Annotated[list[Annotated[StrictStr, Field(max_length=2000), AfterValidator(single_line)]], Field(strict=True, min_length=1, max_length=MAX_RESPONSES)]
     permission: PermissionName
     per_user_seconds: CooldownSeconds
     global_seconds: CooldownSeconds
@@ -203,6 +204,8 @@ class CustomCommandStore:
         self._lock = namespace_lock if namespace_lock is not None else RLock()
         self._commands: dict[str, CustomCommand] = {}
         self._lookup: dict[str, str] = {}
+        # Shipped default commands already added once; deleting one must not bring it back.
+        self.installed_defaults: tuple[str, ...] = ()
         self._creation_order = creation_order or CommandCreationOrder()
         self._load()
 
@@ -214,7 +217,7 @@ class CustomCommandStore:
         with self._lock:
             return self._commands.get(self._lookup.get(normalize_command_name(name), ""))
 
-    def save(self, raw: object, *, migration_id: str | None = None) -> CustomCommand:
+    def save(self, raw: object, *, migration_id: str | None = None, install: str | None = None) -> CustomCommand:
         if not isinstance(raw, dict):
             raise UserError("custom_commands.custom_command_must_be_an_object")
         with self._lock:
@@ -230,9 +233,17 @@ class CustomCommandStore:
             updated = dict(self._commands)
             updated[command.id] = command
             self._validate_collisions(updated)
-            self._write(updated)
+            installed = self.installed_defaults if install is None else (*self.installed_defaults, install)
+            self._write(updated, installed)
             self._publish(updated)
+            self.installed_defaults = installed
             return command
+
+    def mark_installed(self, name: str) -> None:
+        with self._lock:
+            installed = (*self.installed_defaults, name)
+            self._write(self._commands, installed)
+            self.installed_defaults = installed
 
     def delete(self, identifier: str) -> None:
         with self._lock:
@@ -283,11 +294,18 @@ class CustomCommandStore:
                 continue
             commands[command.id] = command
             used.update((command.name, *command.aliases))
+        installed = payload.get("installed_defaults", [])
+        if isinstance(installed, list):
+            self.installed_defaults = tuple(name for name in installed if isinstance(name, str))
         self._publish(commands)
 
-    def _write(self, commands: dict[str, CustomCommand]) -> None:
-        self._section.save(
-            {"version": SCHEMA_VERSION, "commands": [command.to_json() for command in commands.values()]},
-            recovered={"version": SCHEMA_VERSION, "commands": [command.to_json() for command in self._commands.values()]},
-            version=SCHEMA_VERSION,
-        )
+    def _write(self, commands: dict[str, CustomCommand], installed: tuple[str, ...] | None = None) -> None:
+        installed = self.installed_defaults if installed is None else installed
+        self._section.save(self.payload(commands.values(), installed),
+                           recovered=self.payload(self._commands.values(), self.installed_defaults),
+                           version=SCHEMA_VERSION)
+
+    @staticmethod
+    def payload(commands, installed: tuple[str, ...]) -> dict[str, object]:
+        return {"version": SCHEMA_VERSION, "commands": [command.to_json() for command in commands],
+                **({"installed_defaults": list(installed)} if installed else {})}

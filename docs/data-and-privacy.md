@@ -228,7 +228,13 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
+The first start after the Fate change turns the former `!fate` built-in into an
+ordinary custom Random command with the same name, aliases, access, cooldowns and
+text. It first copies `config.json` into `config/backup-fate/`. A profile with more
+than 100 Fate responses keeps the first 100 and logs how many were dropped; the
+full list stays in that backup. Older versions do not read the new command.
+
 Unreadable/future settings stay intact and refuse saves/resets. Stop, back up and repair
 only the named file. Lossy saves retain exact `<filename>.<unique-id>.recovery` copies;
-these, `backup-1.6/` and import backups have no automatic expiry. Review/delete them separately.
+these, `backup-1.6/`, `backup-fate/` and import backups have no automatic expiry. Review/delete them separately.
 Rotate exposed credentials at their provider and follow [SECURITY.md](../SECURITY.md).

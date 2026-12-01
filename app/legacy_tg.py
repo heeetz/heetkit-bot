@@ -1,14 +1,19 @@
 """One-time conversion of the former built-in community command."""
 
+from typing import Annotated
 from uuid import NAMESPACE_URL, uuid5
+
+from pydantic import Field, StrictStr
 
 from app.command_settings import CommandSettings, _parse_override
 from app.custom_commands import CustomCommandStore
-from app.fun_settings import FunResponse
-from app.settings_models import field_value
+from app.settings_models import byte_limit, field_value
 from app.config_file import ConfigFile
 from app.twitch.permissions import Permission
 from app.utils.cooldown import CooldownPolicy
+
+
+LegacyMessage = Annotated[StrictStr, Field(pattern=r"\S"), byte_limit(450)]
 
 
 def tg_custom_command(settings: CommandSettings, message: str) -> dict:
@@ -50,7 +55,7 @@ def migrate_tg(custom: CustomCommandStore, config: ConfigFile) -> None:
     effective = _parse_override("tg", raw, defaults).apply(defaults)
     if "tg_message" not in fun and ("tg" not in settings or not effective.enabled or effective.removed):
         return
-    message = field_value(FunResponse, fun.get("tg_message", "Configure your community link in config.json."), "responses")
+    message = field_value(LegacyMessage, fun.get("tg_message", "Configure your community link in config.json."), "responses")
     command = tg_custom_command(effective, message)
     # A fixed ID distinguishes an interrupted migration from an owner's command.
     identifier = command.pop("id")
