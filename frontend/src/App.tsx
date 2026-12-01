@@ -29,7 +29,7 @@ import HelpTip from './components/HelpTip'
 import NavIcon from './components/NavIcon'
 import BrowserSession from './components/BrowserSession'
 import DesktopStartup from './components/DesktopStartup'
-import Confirmation from './components/Confirmation'
+import Confirmation, { useConfirmation } from './components/Confirmation'
 import { RecentCommands, StreamActivity } from './components/DashboardActivity'
 import DashboardQuickControls from './components/DashboardQuickControls'
 import { useChatLeaderboards } from './useChatLeaderboards'
@@ -85,6 +85,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
 }) {
   const text = useCatalog(dashboard)
   const commonText = useCatalog(common)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt, time } = useI18n()
   const operationText = text.operation
   const browserOperationModes = browserOperationModeValues.map((value) => ({ value, label: operationText.modes[value] }))
@@ -98,7 +99,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
     setRestartError('')
     setRestarting(true)
     try {
-      if (await restartDesktop()) return
+      if (await restartDesktop(confirm)) return
     } catch (reason) {
       setRestartError(reason instanceof Error ? reason.message : catalogFor(dashboard).restartFailed)
     }
@@ -293,6 +294,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
           onOpenAnalytics={() => onNavigate('Analytics', 'analytics-chatters')} />
       </div>
       <RecentCommands onOpenLogs={() => onNavigate('Logs')} />
+      {confirmation}
     </section>
   )
 }
@@ -477,7 +479,7 @@ function LogsPage() {
       </div>
       <p className="log-policy" id="log-action-help">{text.actionHelp}</p>
       {requestId && <p className="log-policy">{fmt(text.linkedRequest, { id: requestId })}<button className="secondary" onClick={() => setRequestId('')}>{text.allRequests}</button></p>}
-      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
+      {exportEntries && <Confirmation title={text.exportTitle} description={plural(text.exportDescription, exportEntries.length)} confirmLabel={text.exportConfirm} onConfirm={() => void downloadActivity()} onCancel={() => setExportEntries(null)} />}
       {exportNotice && <p className="log-policy" role="status">{exportNotice}</p>}
       {error && <div className="inline-error log-error">{error}</div>}
       <div className="log-console">

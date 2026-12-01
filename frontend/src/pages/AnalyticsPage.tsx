@@ -227,6 +227,6 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
         </div>
       </article>
     </>}
-    {reset && <Confirmation title={text.resetTitle} description={text.resetDescription} danger onCancel={() => setReset(false)} onConfirm={() => { setReset(false); void action(async () => (await waitForBridge()).reset_analytics(true)) }} />}
+    {reset && <Confirmation title={text.resetTitle} description={text.resetDescription} confirmLabel={text.resetAll} danger onCancel={() => setReset(false)} onConfirm={() => { setReset(false); void action(async () => (await waitForBridge()).reset_analytics(true)) }} />}
   </div>
 }

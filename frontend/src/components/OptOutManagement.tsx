@@ -113,7 +113,7 @@ export default function OptOutManagement({ active }: { active: boolean }) {
       </tr>)}</tbody></table></div>}
       {loaded && !users.length && !loading && <p>{query ? text.noMatches : text.empty}</p>}
       {total > PAGE_SIZE && <div className="optout-pagination"><span>{fmt(text.page, { start: String(offset + 1), end: String(Math.min(offset + PAGE_SIZE, total)), total: String(total) })}</span><div className="row-actions"><button className="secondary" disabled={busy || loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>{text.previous}</button><button className="secondary" disabled={busy || loading || offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>{text.next}</button></div></div>}
-      {withdrawTarget && <Confirmation title={text.withdrawTitle} description={fmt(text.withdrawDescription, { name: withdrawTarget.username ?? text.unnamedAccount })} danger onCancel={() => { if (!busy) setWithdrawTarget(null) }} onConfirm={() => void change('withdraw')} />}
+      {withdrawTarget && <Confirmation title={text.withdrawTitle} description={fmt(text.withdrawDescription, { name: withdrawTarget.username ?? text.unnamedAccount })} confirmLabel={text.withdraw} danger onCancel={() => { if (!busy) setWithdrawTarget(null) }} onConfirm={() => void change('withdraw')} />}
     </div>}
   </article>
 }

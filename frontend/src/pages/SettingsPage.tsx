@@ -1,4 +1,5 @@
 import { InterfaceLanguageSettings } from '../components/LanguageSwitcher'
+import { useConfirmation } from '../components/Confirmation'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -54,6 +55,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
   const tw = all.twitch
   const text = all.server
   const common = useCatalog(commonText)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt, plural } = useI18n()
   const refresh = async (resetDraft = true) => {
     const result = await getBrowserSetup()
@@ -160,8 +162,11 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
       setError(reason instanceof Error ? reason.message : all.desktop.callbackCopyFailed)
     }
   }
-  const saveTwitch = () => run('twitch:save', async () => {
-    if (targetChanged && !window.confirm(text.confirmTarget)) return
+  const saveTwitch = async () => {
+    if (targetChanged && !await confirm({ ...text.confirmTarget, confirmLabel: common.apply })) return
+    await saveTwitchSettings()
+  }
+  const saveTwitchSettings = () => run('twitch:save', async () => {
     const channel = twitchDraft.channel.trim().replace(/^#/, '')
     const values = { ...twitchDraft, channel }
     if (!values.clientId.trim() || !values.botUsername.trim() || !values.botUserId.trim() || !channel || !values.channelUserId.trim()) {
@@ -178,8 +183,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
   const targetChanged = Boolean(setup && (twitchDraft.channel !== setup.twitch.target_channel || twitchDraft.channelUserId !== setup.twitch.target_channel_user_id))
   const identityChanged = Boolean(setup && (twitchDraft.clientId !== setup.twitch.client_id || twitchDraft.botUsername !== setup.twitch.bot_username || twitchDraft.botUserId !== setup.twitch.bot_user_id))
   const presetEdited = Boolean(selectedPreset && (presetName !== selectedPreset.display_name || twitchDraft.channel !== selectedPreset.target_channel || twitchDraft.channelUserId !== selectedPreset.target_channel_user_id))
-  const selectPreset = (id: string) => {
-    if ((presetEdited || (!selectedPreset && (targetChanged || presetName.trim()))) && !window.confirm(text.confirmDiscardPreset)) return
+  const confirmDiscardPreset = () => confirm({ ...text.confirmDiscardPreset, confirmLabel: common.discardChanges, danger: true })
+  const selectPreset = async (id: string) => {
+    if ((presetEdited || (!selectedPreset && (targetChanged || presetName.trim()))) && !await confirmDiscardPreset()) return
     const preset = setup?.twitch.presets?.find((item) => item.id === id)
     setSelectedPresetId(id)
     draftDirty.current = true
@@ -195,8 +201,8 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     setSelectedPresetId(result.preset_id ?? '')
     setNotice(text.presetStored)
   })
-  const deletePreset = () => {
-    if (!selectedPreset || !window.confirm(text.confirmDeletePreset)) return
+  const deletePreset = async () => {
+    if (!selectedPreset || !await confirm({ ...text.confirmDeletePreset, confirmLabel: common.delete, danger: true })) return
     void run('preset:delete', async () => {
       const result = await (await waitForBridge()).delete_twitch_preset(selectedPresetId)
       if (!result.ok) throw new Error(result.error ?? all.desktop.presetDeleteFailed)
@@ -206,9 +212,10 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
       setNotice(text.presetDeleted)
     })
   }
-  const switchPreset = () => {
+  const switchPreset = async () => {
     if (!selectedPreset || identityChanged || presetEdited) return
-    if (!window.confirm(fmt(text.confirmSwitch, { channel: selectedPreset.target_channel }))) return
+    if (!await confirm({ title: fmt(text.confirmSwitch.title, { channel: selectedPreset.target_channel }),
+      description: text.confirmSwitch.description, confirmLabel: tw.switchPreset })) return
     void run('preset:switch', async () => {
       const result = await (await waitForBridge()).switch_server_twitch_preset(selectedPresetId)
       if (!result.ok) throw new Error(result.error ?? text.switchFailed)
@@ -216,8 +223,11 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
       setNotice(text.switched)
     })
   }
-  const runSecretAction = (action: 'replace' | 'remove' | 'test') => run(`twitch_client_secret:${action}`, async () => {
-    if (action === 'remove' && !window.confirm(text.confirmRemoveSecret)) return
+  const runSecretAction = async (action: 'replace' | 'remove' | 'test') => {
+    if (action === 'remove' && !await confirm({ ...text.confirmRemoveSecret, confirmLabel: common.remove, danger: true })) return
+    await changeSecret(action)
+  }
+  const changeSecret = (action: 'replace' | 'remove' | 'test') => run(`twitch_client_secret:${action}`, async () => {
     const value = secretDraft
     setSecretDraft('')
     const credential = setup?.credentials.find((item) => item.name === 'twitch_client_secret')
@@ -317,7 +327,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
           </div>
           {identityChanged && <p className="settings-hint">{tw.identityChangedHint}</p>}
           {presetEdited && <p className="settings-hint">{tw.presetEditedHint}</p>}
-          {(targetChanged || identityChanged || presetEdited) && <button className="secondary" disabled={Boolean(busy)} onClick={() => { if (window.confirm(text.confirmDiscardPreset)) void run('twitch:discard', () => refresh()) }}>{tw.discardEdits}</button>}
+          {(targetChanged || identityChanged || presetEdited) && <button className="secondary" disabled={Boolean(busy)} onClick={() => void confirmDiscardPreset().then((yes) => { if (yes) void run('twitch:discard', () => refresh()) })}>{tw.discardEdits}</button>}
         </section>
         <Accordion id="twitch-application" title={tw.application} badges={<span className={`state-pill ${twitchCredential?.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential?.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
           <div className="settings-application-box">
@@ -355,6 +365,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     </Accordion>
     <InterfaceLanguageSettings server />
     <div className="settings-transfer-bottom"><ConfigurationTransfer /></div>
+    {confirmation}
   </div>
 }
 
@@ -377,6 +388,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
   const tw = all.twitch
   const text = all.desktop
   const common = useCatalog(commonText)
+  const [confirm, confirmation] = useConfirmation()
   const { fmt } = useI18n()
 
   useEffect(() => {
@@ -593,7 +605,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
     setBusy('twitch:restart')
     setError('')
     try {
-      if (await restartDesktop()) return
+      if (await restartDesktop(confirm)) return
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : text.restartFailed)
     }
@@ -644,7 +656,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
         setTwitchSaved({ ...twitchDraft, requires_restart: true })
         // Exclude only the draft saved by this action. Other editor state can
         // still be present, including an unsaved channel name or secret.
-        restarting = await restartDesktop('Twitch connection')
+        restarting = await restartDesktop(confirm, 'Twitch connection')
         if (restarting) return
       }
       let applyError = ''
@@ -737,7 +749,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
     if (!twitchDraft?.selected_preset_id) {
       return
     }
-    if (!window.confirm(text.confirmDeletePreset)) {
+    if (!await confirm({ ...text.confirmDeletePreset, confirmLabel: common.delete, danger: true })) {
       return
     }
     setBusy('twitch:preset-delete')
@@ -766,9 +778,8 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
   }
 
   const runSecretAction = async (action: 'replace' | 'remove' | 'test', restart = false) => {
-    if (action === 'remove' && !window.confirm(restart
-      ? text.confirmRemoveRestart
-      : text.confirmRemoveLater)) return
+    if (action === 'remove' && !await confirm({ ...(restart ? text.confirmRemoveRestart : text.confirmRemoveLater),
+      confirmLabel: restart ? all.secret.removeRestart : common.remove, danger: true })) return
     setBusy(`twitch_client_secret:${action}`)
     setError(''); setNotice('')
     let restarting = false
@@ -787,7 +798,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
         setTwitchSaved(twitchResponse.settings)
         setTwitchDraft((current) => current ? { ...current, requires_restart: twitchResponse.settings!.requires_restart, requires_secret_restart: twitchResponse.settings!.requires_secret_restart } : twitchResponse.settings!)
         if (restart && result.changed && result.requires_restart) {
-          restarting = await restartDesktop(action === 'replace' ? 'Twitch client secret' : undefined)
+          restarting = await restartDesktop(confirm, action === 'replace' ? 'Twitch client secret' : undefined)
           if (restarting) return
         }
       }
@@ -996,6 +1007,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
           </div>
         </div>
       </section>
+      {confirmation}
     </div>
   )
 }

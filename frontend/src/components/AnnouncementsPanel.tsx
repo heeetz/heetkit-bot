@@ -269,7 +269,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
         </div>}
       </div>}
     </>}
-    {deleting && <Confirmation title={fmt(text.deleteTitle, { name: deleting.name })} description={text.deleteDescription} danger
+    {deleting && <Confirmation title={fmt(text.deleteTitle, { name: deleting.name })} description={text.deleteDescription} confirmLabel={text.delete} danger
       onCancel={() => setDeleting(null)} onConfirm={() => {
         setDeleting(null)
         if (saved) void persist(saved.filter((item) => item.id !== deleting.id).map(savedInput), fmt(text.deleted, { name: deleting.name }))

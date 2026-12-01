@@ -17,7 +17,8 @@ import {
 } from '../bridge'
 import FeedbackToast from '../components/FeedbackToast'
 import Accordion from '../components/Accordion'
-import Confirmation from '../components/Confirmation'
+import { useConfirmation } from '../components/Confirmation'
+import { common as commonText } from '../i18n/common'
 import { Select } from '../components/Select'
 import Switch from '../components/Switch'
 import AnnouncementsPanel from '../components/AnnouncementsPanel'
@@ -70,12 +71,6 @@ interface CommandsPageProps {
   active: boolean
   revealCommand?: string
   onAIEnabledChanged?: (enabled: boolean) => void
-}
-
-interface CommandConfirmation {
-  title: string
-  description: string
-  danger?: boolean
 }
 
 type Labels = Record<string, string>
@@ -279,25 +274,12 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
   const commandSnapshot = useRef<Record<string, CommandInfo>>({})
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [confirmation, setConfirmation] = useState<CommandConfirmation | null>(null)
-  const confirmationResult = useRef<((confirmed: boolean) => void) | null>(null)
-
-  useEffect(() => () => { confirmationResult.current?.(false) }, [])
+  const [confirmAction, confirmation] = useConfirmation()
+  const common = useCatalog(commonText)
 
   useEffect(() => {
     if (active && revealCommand) setEditingBuiltin(revealCommand)
   }, [active, revealCommand])
-
-  const confirmAction = (request: CommandConfirmation): Promise<boolean> => new Promise((resolve) => {
-    confirmationResult.current = resolve
-    setConfirmation(request)
-  })
-
-  const finishConfirmation = (confirmed: boolean) => {
-    setConfirmation(null)
-    confirmationResult.current?.(confirmed)
-    confirmationResult.current = null
-  }
 
   const loadCommands = async (completedCommand = '', completedArea?: CompletedCommandArea) => {
     const api = await waitForBridge()
@@ -458,6 +440,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       description: command.chat_template !== undefined
         ? text.resetSettingsWithMessage
         : text.resetSettingsDescription,
+      confirmLabel: common.reset,
       danger: true,
     })) {
       return
@@ -525,6 +508,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     if (!await confirmAction({
       title: fmt(text.resetResponsesTitle, { name: commandName }),
       description: text.resetResponsesDescription,
+      confirmLabel: common.reset,
       danger: true,
     })) {
       return
@@ -572,7 +556,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     const builtin = editingBuiltin ? commandSnapshot.current[editingBuiltin] : undefined
     const builtinDraft = builtin && drafts[builtin.name]
     if ((customDirty || reactionDirty || (builtin && builtinDraft && draftIsDirty(builtin, builtinDraft)))
-      && !await confirmAction({ title: text.discardTitle, description: text.discardDescription, danger: true })) return
+      && !await confirmAction({ title: text.discardTitle, description: text.discardDescription, confirmLabel: common.discardChanges, danger: true })) return
     if (builtin) setDrafts((current) => ({ ...current, [builtin.name]: draftFromCommand(builtin) }))
     setEditingBuiltin(null)
     setCustomDraft(null)
@@ -695,6 +679,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     if (!await confirmAction({
       title: fmt(text.deleteTitle, { name: `${customData?.command_prefix ?? '!'}${command.name}` }),
       description: text.deleteDescription,
+      confirmLabel: common.delete,
       danger: true,
     })) return
     setBusyCustom(true)
@@ -751,7 +736,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
 
   const deleteReaction = async (reaction: ChatReaction) => {
     if (!reactionData) return
-    if (await confirmAction({ title: text.deleteReactionTitle, description: fmt(text.deleteReactionDescription, { text: reaction.text }), danger: true })) {
+    if (await confirmAction({ title: text.deleteReactionTitle, description: fmt(text.deleteReactionDescription, { text: reaction.text }), confirmLabel: common.delete, danger: true })) {
       await persistReactions(reactionData.triggers.filter((item) => item.id !== reaction.id))
     }
   }
@@ -760,6 +745,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     if (!await confirmAction({
       title: text.restoreAllTitle,
       description: text.restoreAllDescription,
+      confirmLabel: common.restoreDefaults,
       danger: true,
     })) return
     setBusyCommand('factory')
@@ -1037,7 +1023,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
 
   return (
     <div className="commands-layout" aria-busy={loading}>
-      {confirmation && <Confirmation {...confirmation} onConfirm={() => finishConfirmation(true)} onCancel={() => finishConfirmation(false)} />}
+      {confirmation}
       <FeedbackToast
         error={editorOpen ? '' : error}
         notice={notice}

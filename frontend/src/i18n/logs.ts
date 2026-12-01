@@ -28,6 +28,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Showing linked request {id}. ',
     allRequests: 'All requests',
     exportTitle: 'Export private activity?',
+    exportConfirm: 'Export',
     exportDescription: {
       one: 'Save {count} filtered event, including viewer names, command inputs and reply text. Review before sharing and delete the file when no longer needed. This copy is outside HeetKit retention.',
       other: 'Save {count} filtered events, including viewer names, command inputs and reply text. Review before sharing and delete the file when no longer needed. This copy is outside HeetKit retention.',
@@ -69,6 +70,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Показано пов\'язаний запит {id}. ',
     allRequests: 'Усі запити',
     exportTitle: 'Експортувати приватну активність?',
+    exportConfirm: 'Експортувати',
     exportDescription: {
       one: 'Зберегти {count} відфільтровану подію з іменами глядачів, текстом команд і відповідей. Перегляньте файл перед тим, як ділитися, і видаліть, коли він стане не потрібен. Ця копія не підпадає під правила зберігання HeetKit.',
       few: 'Зберегти {count} відфільтровані події з іменами глядачів, текстом команд і відповідей. Перегляньте файл перед тим, як ділитися, і видаліть, коли він стане не потрібен. Ця копія не підпадає під правила зберігання HeetKit.',
@@ -112,6 +114,7 @@ export const logs = defineCatalog({
     linkedRequest: 'Показан связанный запрос {id}. ',
     allRequests: 'Все запросы',
     exportTitle: 'Экспортировать приватную активность?',
+    exportConfirm: 'Экспортировать',
     exportDescription: {
       one: 'Сохранить {count} отфильтрованное событие с именами зрителей, текстом команд и ответов. Проверьте файл перед тем, как делиться, и удалите, когда он станет не нужен. Эта копия не подпадает под правила хранения HeetKit.',
       few: 'Сохранить {count} отфильтрованных события с именами зрителей, текстом команд и ответов. Проверьте файл перед тем, как делиться, и удалите, когда он станет не нужен. Эта копия не подпадает под правила хранения HeetKit.',

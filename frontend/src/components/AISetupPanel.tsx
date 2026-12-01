@@ -6,6 +6,7 @@ import Accordion from './Accordion'
 import AIBehaviorSection from './AIBehaviorSection'
 import EditorDialog from './EditorDialog'
 import { Select } from './Select'
+import { useConfirmation } from './Confirmation'
 import { createPortal } from 'react-dom'
 import './ai-setup.css'
 import { aiText } from '../i18n/ai'
@@ -37,6 +38,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   const [discoveries, setDiscoveries] = useState<Partial<Record<AIProviderId, string[]>>>({})
   const [discoveryState, setDiscoveryState] = useState<Partial<Record<AIProviderId, string>>>({})
   const text = useCatalog(aiText).setup
+  const [confirm, confirmation] = useConfirmation()
   const { fmt } = useI18n()
   const generation = useRef<Record<AIProviderId, number>>({})
   const mounted = useRef(true)
@@ -161,8 +163,10 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
       }
     })()
   }
-  const removeProvider = (connection: AIConnectionInfo) => {
-    if (!window.confirm(fmt(text.confirmRemove, { provider: providerName(connection.id), inUse: inUse(connection.id) ? text.inUse : '' }))) return
+  const removeProvider = async (connection: AIConnectionInfo) => {
+    if (!await confirm({ title: fmt(text.confirmRemove.title, { provider: providerName(connection.id) }),
+      description: fmt(text.confirmRemove.description, { inUse: inUse(connection.id) ? text.inUse : '' }),
+      confirmLabel: text.remove, danger: true })) return
     void run(`${connection.id}:remove`, async () => {
       forget(connection.id)
       const result = await (await waitForBridge()).remove_ai_connection(connection.id)
@@ -315,5 +319,6 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
         <p className="settings-hint">{text.sharedHint}</p>
       </>}
     </AIBehaviorSection>, instructionsTarget)}
+    {confirmation}
   </>
 }
