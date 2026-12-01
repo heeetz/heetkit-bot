@@ -8,7 +8,6 @@ import EditorDialog from './EditorDialog'
 import { Select } from './Select'
 import { useConfirmation } from './Confirmation'
 import { createPortal } from 'react-dom'
-import './ai-setup.css'
 import { aiText } from '../i18n/ai'
 import { catalogFor, useCatalog, useI18n } from '../i18n/core'
 

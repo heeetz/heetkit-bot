@@ -66,6 +66,17 @@ a reply that matches one, for example through viewer arguments, is not sent.
 | `{args}` | All arguments. |
 | `{arg1}` through `{arg9}` | Individual arguments. A missing argument becomes blank. |
 | `{random_user}` | A chatter seen in the last 30 minutes, or the sender if there is none. |
+| `{channel}` | The channel name. |
+| `{time}` | The current time (`HH:MM`) on the computer that runs HeetKit. On Server, set `TZ` (for example `TZ: Europe/London` under `environment` in the Compose file); otherwise the container uses UTC. |
+| `{game}` | The stream category. |
+| `{title}` | The stream title. |
+| `{uptime}` | How long the stream has been live, for example `1h 05m 12s`, or `offline`. |
+| `{random:1-100}` | A random whole number from the first to the second number, both included. Negative numbers work, for example `{random:-5-5}`. |
+| `{pick:heads\|tails}` | One of the options separated by `\|`, chosen at random. Spaces around options are trimmed. |
+
+`{game}`, `{title}` and `{uptime}` come from Twitch and are refreshed at most every
+90 seconds. They stay blank if Twitch could not be reached. Offline, `{game}` and
+`{title}` show what is set for the next stream.
 
 Use **Edit** to change a saved command. **Save command** saves edits across all
 sections. **Cancel**, Esc and clicking the backdrop close the editor and prompt
@@ -339,7 +350,9 @@ to change the settings.
 | `!rank` | Show your place and message count in this channel’s monthly leaderboard. | User |
 | `!seen <username>` | Show when HeetKit last saw a known chatter in this channel. | User |
 | `!top` | Show the most active chatters in this channel this month. | User |
-| `!uptime` | Show how long the current HeetKit session has run. | Moderator |
+| `!title` | Show the stream title. | User |
+| `!game` | Show the stream category. | User |
+| `!uptime` | Show how long the stream has been live, or that it is offline. | User |
 | `!weather <city>` | Get current weather in English, Russian or Ukrainian. | User |
 
 `!commands [page]` is a default alias for `!help [page]`. Both names use the
@@ -352,6 +365,13 @@ Help lists enabled public commands once under their primary names. An alias
 still works in chat. Server help omits commands that conflict with a confirmed
 stream state. If there are more pages, follow the hint in chat, for example
 `!help 2`. The last page includes `!optout`.
+
+`!title`, `!game` and `!uptime` only read the channel; they cannot change the
+title or category. They share the Twitch data of the `{game}`, `{title}` and
+`{uptime}` variables. If a custom command already used the name `title` or `game`
+before these built-ins existed, it keeps the name and the built-in appears under
+**Disabled**. Rename the built-in to use both. Before this version `!uptime` showed
+how long HeetKit had run; the Dashboard still shows that.
 
 `!erase` removes AI memory for the named viewer in this channel only.
 For a storage opt-out, see [Manage a storage opt-out in HeetKit](data-and-privacy.md#manage-a-storage-opt-out-in-heetkit).

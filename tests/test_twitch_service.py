@@ -4,7 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.twitch import TwitchAPIService
+from datetime import UTC, datetime
+
+from app.services.twitch import StreamInfo, TwitchAPIService
 from app.config.settings import Settings
 
 
@@ -22,6 +24,9 @@ class FakeTwitchClient:
                 yield SimpleNamespace(game_name=category)
 
         return streams()
+
+    async def fetch_channels(self, **kwargs):
+        return [SimpleNamespace(title="Offline title", game_name="Offline game")]
 
 
 async def test_authorization_delegates_only_to_the_bound_bot() -> None:
@@ -58,6 +63,28 @@ async def test_offline_category_result_is_cached() -> None:
     now = 150.0
     assert await service.get_current_category() is None
     assert client.fetch_count == 1
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_stream_info_reads_live_stream_or_channel(live) -> None:
+    started = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class Client:
+        def fetch_streams(self, **kwargs):
+            async def streams():
+                if live:
+                    yield SimpleNamespace(title=" Live title ", game_name="Live game", started_at=started)
+            return streams()
+
+        async def fetch_channels(self, broadcaster_ids, token_for):
+            assert (broadcaster_ids, token_for) == (["channel"], "bot")
+            return [SimpleNamespace(title="Offline title", game_name="")]
+
+    service = TwitchAPIService()
+    service.bind(Client(), channel_user_id="channel", token_user_id="bot")
+    info = await service.get_stream_info()
+    assert info == (StreamInfo("Live title", "Live game", started) if live else StreamInfo("Offline title", None))
+    assert await service.get_current_category() == ("Live game" if live else None)
 
 
 async def test_category_api_failure_returns_none_and_is_cached() -> None:

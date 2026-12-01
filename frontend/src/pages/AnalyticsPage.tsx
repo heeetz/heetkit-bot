@@ -5,7 +5,6 @@ import { Select } from '../components/Select'
 import Switch from '../components/Switch'
 import HelpTip from '../components/HelpTip'
 import Confirmation from '../components/Confirmation'
-import './analytics.css'
 import { analyticsText } from '../i18n/analytics'
 import { useCatalog, useI18n, type Plural } from '../i18n/core'
 

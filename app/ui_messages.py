@@ -106,6 +106,8 @@ MESSAGES: dict[str, str] = {
     "custom_commands.command_name_aliases_unique": "Command name and aliases must be unique.",
     "custom_commands.response_contains_unknown_variable": "Response contains an unknown variable.",
     "custom_commands.response_has_invalid_variable_placeholder": "Response has an invalid variable placeholder.",
+    "custom_commands.random_variable_needs_range": "Add a range to {variable}, for example {example}.",
+    "custom_commands.pick_variable_needs_two_options": "Add at least two options to {variable}, for example {example}.",
     "custom_commands.single_burst_modes_require_exactly_one": "Single and Burst modes require exactly one response template.",
     "custom_commands.unknown_custom_command_id": "Unknown custom command ID.",
     "desktop_relaunch.close_every_heetkit_window_using_installation": "Close every HeetKit window using this installation and retry after any update finishes.",

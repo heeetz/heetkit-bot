@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import random
+import re
+from datetime import datetime
 from string import Formatter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -27,7 +29,13 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 2
 MAX_RESPONSE_LENGTH = CHAT_RESPONSE_BYTES
 MAX_POSITIONAL_ARGUMENTS = 9
-VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user")
+VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user",
+             "channel", "time", "game", "title", "uptime")
+# Variables that take a value after a colon: {random:1-100}, {pick:a|b|c}.
+OPTION_VARIABLES = ("random", "pick")
+STREAM_VARIABLES = frozenset({"game", "title", "uptime"})
+MAX_RANDOM_BOUND = 1_000_000_000
+_RANDOM_RANGE = re.compile(r"\s*(-?\d{1,10})\s*-\s*(-?\d{1,10})\s*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,15 +82,43 @@ class CustomCommand:
         return result
 
 
+def _random_range(spec: str) -> tuple[int, int]:
+    match = _RANDOM_RANGE.fullmatch(spec)
+    low, high = (int(match[1]), int(match[2])) if match else (1, 0)
+    if low > high or max(abs(low), abs(high)) > MAX_RANDOM_BOUND:
+        raise UserError("custom_commands.random_variable_needs_range", variable="{random}", example="{random:1-100}")
+    return low, high
+
+
+def _pick_options(spec: str) -> list[str]:
+    options = [option.strip() for option in spec.split("|") if option.strip()]
+    if len(options) < 2:
+        raise UserError("custom_commands.pick_variable_needs_two_options", variable="{pick}", example="{pick:yes|no}")
+    return options
+
+
 def _response(value: object) -> str:
     try:
         fields = list(Formatter().parse(value))
     except ValueError:
         raise UserError("custom_commands.response_has_invalid_variable_placeholder")
-    if any(name is not None and (name not in VARIABLES or spec or conversion)
-           for _, name, spec, conversion in fields):
-        raise UserError("custom_commands.response_contains_unknown_variable")
+    for _, name, spec, conversion in fields:
+        if name is None:
+            continue
+        if conversion or "{" in spec or "}" in spec:
+            raise UserError("custom_commands.response_has_invalid_variable_placeholder")
+        if name == "random":
+            _random_range(spec)
+        elif name == "pick":
+            _pick_options(spec)
+        elif name not in VARIABLES or spec:
+            raise UserError("custom_commands.response_contains_unknown_variable")
     return value.strip()
+
+
+def template_variables(template: str) -> set[str]:
+    """Names used by a validated template, for loading only the data it needs."""
+    return {name for _, name, _, _ in Formatter().parse(template) if name}
 
 
 class CustomCommandModel(SettingsModel):
@@ -135,14 +171,25 @@ def parse_custom_command(raw: object, *, command_id: str | None = None) -> Custo
 
 
 def render_response(command: CustomCommand, arguments: str, sender: str, random_user: str,
-                    *, template: str | None = None) -> str:
+                    *, template: str | None = None, values: dict[str, str] | None = None) -> str:
+    """Expand a validated template; ``values`` adds channel and stream data."""
     parts = arguments.split()
-    values = {"sender": sender, "target": (parts[0].lstrip("@") or sender) if parts else sender,
-              "args": arguments, "random_user": random_user}
-    values.update({f"arg{i}": parts[i - 1] if i <= len(parts) else "" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)})
+    known = {"sender": sender, "target": (parts[0].lstrip("@") or sender) if parts else sender,
+             "args": arguments, "random_user": random_user, **(values or {})}
+    known.update({f"arg{i}": parts[i - 1] if i <= len(parts) else "" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)})
     template = template if template is not None else random.choice(command.responses)
-    expanded = template.format_map(values)
-    return expanded.encode("utf-8")[:MAX_RESPONSE_LENGTH].decode("utf-8", errors="ignore").strip()
+    expanded = []
+    for literal, name, spec, _ in Formatter().parse(template):
+        expanded.append(literal)
+        if name == "random":
+            expanded.append(str(random.randint(*_random_range(spec))))
+        elif name == "pick":
+            expanded.append(random.choice(_pick_options(spec)))
+        elif name == "time":
+            expanded.append(datetime.now().strftime("%H:%M"))
+        elif name is not None:
+            expanded.append(known.get(name, ""))
+    return "".join(expanded).encode("utf-8")[:MAX_RESPONSE_LENGTH].decode("utf-8", errors="ignore").strip()
 
 
 class CustomCommandStore:

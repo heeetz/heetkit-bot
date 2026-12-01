@@ -191,6 +191,10 @@ monospace`.
 - Notes that explain a card belong inside that card, not between cards.
 - Order cards by frequency: daily controls, then configuration, then Advanced and
   destructive tools last.
+- Pages other than Dashboard load on first visit (`lazyPage` in `App.tsx`) and then
+  stay mounted while hidden, so drafts survive switching pages. A page loads its data
+  only while `active`. Import page or component stylesheets in `App.tsx`, before
+  `styles.css`, not in the lazy module, so the cascade order does not change.
 
 ### 4.3 Card anatomy
 

@@ -1,6 +1,9 @@
 """Custom commands share dispatch policy while remaining validated local data."""
 
 import logging
+import re
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from types import SimpleNamespace
 from typing import cast
 
@@ -10,6 +13,7 @@ from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.custom_commands import CustomCommandStore, render_response
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
+from app.services.twitch import StreamInfo
 from app.twitch.events import ChatAuthor, IncomingChatMessage
 from app.utils.cooldown import CooldownManager
 from app.utils.output_limiter import OutputLimiter
@@ -140,6 +144,68 @@ def test_templates_use_safe_fallbacks_and_bounded_output(tmp_path) -> None:
     assert len(render_response(long, "", "caller", "recent")) == 450
     emoji = CustomCommandStore(ConfigFile(tmp_path / "emoji.json"), set()).save(payload(responses=["😀" * 200]))
     assert len(render_response(emoji, "", "caller", "recent").encode("utf-8")) <= 450
+
+
+@pytest.mark.parametrize("template,code", [
+    ("{random}", "custom_commands.random_variable_needs_range"),
+    ("{random:10-1}", "custom_commands.random_variable_needs_range"),
+    ("{random:1-x}", "custom_commands.random_variable_needs_range"),
+    ("{random:0-2000000000}", "custom_commands.random_variable_needs_range"),
+    ("{pick:only}", "custom_commands.pick_variable_needs_two_options"),
+    ("{pick: | }", "custom_commands.pick_variable_needs_two_options"),
+    ("{sender:upper}", "custom_commands.response_contains_unknown_variable"),
+    ("{pick:{sender}|b}", "custom_commands.response_has_invalid_variable_placeholder"),
+])
+def test_option_variables_are_validated_on_save(tmp_path, template, code):
+    store = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set())
+    with pytest.raises(ValueError) as error:
+        store.save(payload(responses=[template]))
+    assert error.value.code == code
+
+
+def test_option_and_context_variables_render(tmp_path, monkeypatch):
+    command = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set()).save(payload(
+        responses=["{random:-5--5} {random:1-100} {pick: red | blue } {channel} {game} {{literal}} {time}"]))
+    monkeypatch.setattr("app.custom_commands.random.randint", lambda low, high: high)
+    monkeypatch.setattr("app.custom_commands.random.choice", lambda values: values[-1])
+    rendered = render_response(command, "", "caller", "recent", values={"channel": "streamer", "game": "Celeste"})
+    assert rendered.rsplit(" ", 1)[0] == "-5 100 blue streamer Celeste {literal}"
+    assert re.fullmatch(r"\d\d:\d\d", rendered.rsplit(" ", 1)[1])
+
+
+LIVE_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def freeze_uptime(monkeypatch, seconds):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return LIVE_SINCE + timedelta(seconds=seconds)
+    monkeypatch.setattr("app.services.twitch.datetime", Clock)
+
+
+@pytest.mark.parametrize("template,info,expected,fetched", [
+    ("Now: {game} / {title} / {uptime}", StreamInfo("Speedrun", "Celeste", LIVE_SINCE),
+     "Now: Celeste / Speedrun / 1m 05s", True),
+    ("{uptime}", StreamInfo("Speedrun", None), "offline", True),
+    ("[{game}]", None, "[]", True),
+    ("Hi from {channel}", StreamInfo("x", "y"), "Hi from streamer", False),
+])
+async def test_stream_variables_load_stream_info_only_when_used(tmp_path, monkeypatch, template, info, expected, fetched):
+    freeze_uptime(monkeypatch, 65)
+    store = CustomCommandStore(ConfigFile(tmp_path / "config.json"), set())
+    store.save(payload(responses=[template]))
+    replies = []
+    async def respond(content):
+        replies.append(content)
+    twitch = SimpleNamespace(get_stream_info=AsyncMock(return_value=info))
+    services = SimpleNamespace(filter_manager=FilterManager(), twitch=twitch)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   output_limiter=OutputLimiter(interval=0), custom_commands=store)
+    message = IncomingChatMessage("#streamer", "!greet", ChatAuthor("1", "viewer"), respond)
+    assert await dispatcher.dispatch(message, services)
+    assert replies == [expected]
+    assert twitch.get_stream_info.await_count == (1 if fetched else 0)
 
 
 @pytest.mark.parametrize("count", [1, 10, 11, 30])

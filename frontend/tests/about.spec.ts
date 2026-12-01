@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openSection } from './browser-fixture'
 
 test('Windows checks once at startup and only hands off a verified installer', async ({ page }) => {
   await page.goto('/tests/fixture.html?failVerification')
@@ -57,7 +58,7 @@ test('canceling an update restart preserves an unsaved Settings draft', async ({
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click()
   const twitch = page.getByRole('main').getByRole('button', { name: 'Twitch connection', exact: true })
-  if (await twitch.getAttribute('aria-expanded') !== 'true') await twitch.click()
+  await openSection(twitch)
   const channel = page.getByLabel('Target channel login')
   await channel.fill('unsaved_channel')
   await navigation.getByRole('button', { name: 'About', exact: true }).click()

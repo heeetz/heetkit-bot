@@ -11,10 +11,12 @@ from app.command_settings import CommandSettings, LEADERBOARD_TEMPLATES
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
 from app.config.privacy import PRIVACY_COMMAND
-from app.custom_commands import CustomCommand, CustomCommandStore, render_response
+from app.custom_commands import (CustomCommand, CustomCommandStore, STREAM_VARIABLES, render_response,
+                                 template_variables)
 from app.message_triggers import MessageTriggerStore
 from app.runtime_state import RuntimeState
 from app.services.facade import ApplicationServices
+from app.services.twitch import stream_values
 from app.twitch.events import IncomingChatMessage
 from app.twitch.permissions import Permission, has_permission
 from app.utils.cooldown import CooldownManager, CooldownPolicy
@@ -423,7 +425,11 @@ class CommandDispatcher:
                     random_user = random.choice(eligible)
             except Exception:
                 self._logger.exception("Could not load recent chatters for custom command")
-        response = render_response(command, arguments, sender, random_user, template=template)
+        values = {"channel": context.message.channel.lstrip("#")}
+        used = template_variables(template)
+        if used & STREAM_VARIABLES:
+            values.update(await stream_values(context.services))
+        response = render_response(command, arguments, sender, random_user, template=template, values=values)
         # Viewer text substituted into {args}/{argN}/{target} only passed the ingress
         # filter as a whole message; check what the bot itself would post.
         match = context.services.filter_manager.evaluate_message(response)

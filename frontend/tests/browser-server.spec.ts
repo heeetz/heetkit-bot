@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
+import { openSection } from './browser-fixture'
 
 for (const host of ['127.0.0.1', '127.0.0.2']) {
   test(`production browser with unrelated cookies signs in and persists edits at ${host}`, async ({ page, context }) => {
@@ -53,6 +54,14 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
       // Bundled Inter (Latin and Cyrillic) loads from the panel under its CSP, not from system fonts.
       expect(await page.evaluate(async () => (await document.fonts.load('14px "Inter Variable"', 'Inter Привіт')).length)).toBeGreaterThanOrEqual(2)
+      // Pages load on first visit; a page file missing after an update offers a reload.
+      const pageScripts = () => page.evaluate(() => performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /Page-[\w-]+\.js$/.test(name)))
+      expect(await pageScripts()).toEqual([])
+      await page.route(/\/assets\/AboutPage-[\w-]+\.js$/, (route) => route.fulfill({ status: 404 }))
+      await page.getByRole('button', { name: 'About', exact: true }).click()
+      await expect(page.getByRole('alert').getByRole('button', { name: 'Reload panel', exact: true })).toBeVisible()
+      await page.unroute(/\/assets\/AboutPage-[\w-]+\.js$/)
+      await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
       const mode = page.getByRole('combobox', { name: 'Operation mode', exact: true })
       await expect(mode).toHaveText('Manual')
       await mode.click()
@@ -85,7 +94,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const target = page.locator('#twitch-settings')
-      await target.getByRole('button', { name: 'Twitch connection', exact: true }).click()
+      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
       await target.getByRole('combobox', { name: 'Saved channel', exact: true }).click()
       await page.getByRole('option', { name: 'New saved channel', exact: true }).click()
       await target.getByLabel('Target channel login', { exact: true }).fill('otherchannel')
@@ -117,7 +126,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       expect(await readFile(join(profile, 'auth', 'twitchio_tokens.json'), 'utf8')).toContain('synthetic-refresh')
       await page.reload()
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await target.getByRole('button', { name: 'Twitch connection', exact: true }).click()
+      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
       await expect(target.getByRole('combobox', { name: 'Saved channel', exact: true })).toContainText('Renamed channel (active)')
       await expect(target.getByLabel('Target channel login', { exact: true })).toHaveValue('otherchannel')
       await target.getByRole('button', { name: 'Delete saved channel', exact: true }).click()
