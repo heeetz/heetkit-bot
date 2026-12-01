@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import {
   type AILanguageInfo,
@@ -52,13 +52,6 @@ function languageSettingsLabel(
   }
   const allowed = settings.allowed_languages.map(labelFor).join(', ') || text.noneSelected
   return fmt(text.limitedSummary, { allowed, fallback: labelFor(settings.fallback_language) })
-}
-
-/** Fill {name} placeholders with React nodes, keeping the surrounding text. */
-function rich(template: string, values: Record<string, ReactNode>): ReactNode[] {
-  return template.split(/\{(\w+)\}/g).map((part, index) => index % 2
-    ? <Fragment key={index}>{values[part] ?? `{${part}}`}</Fragment>
-    : part)
 }
 
 /** Response language names: English keeps the backend label; uk/ru use Intl names. */
@@ -679,8 +672,6 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
             </div>
           )}
           {!createOpen && <>
-          <p className="setting-effect">{rich(text.personality.editing, { selected: <strong>{selected}</strong>, active: <strong>{data?.active_personality || text.playgroundChoice.theActivePersonality}</strong> })}</p>
-          <p className="setting-effect">{dirty ? text.personality.unsavedDraft : personality?.prompt_saved ? text.personality.promptSaved : text.personality.promptRuntime}</p>
           <label className="form-field">
             {text.personality.editablePrompt}
             <textarea

@@ -152,15 +152,12 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
     return elapsed > 0 && row.coverage_seconds < elapsed - 5
   })
   return <div className="analytics-layout" aria-busy={busy}>
-    <article className="card analytics-toolbar-card">
-      <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button>
-        <div className="analytics-toolbar-notes"><p className="muted">{text.leaderboards.timeBasis}</p>
-        {data && Object.keys(totals).length === 0 && <p className="muted" role="status">{text.noActivity}</p>}</div></div>
-    </article>
+    <div className="analytics-toolbar"><label>{text.utcWindow}<Select aria-label={text.utcWindow} value={days} onChange={setDays} disabled={busy} options={[{ value: '1', label: text.today }, ...[7, 30, 60].map((n) => ({ value: String(n), label: plural(text.days, n) }))]} /></label><button className="secondary" disabled={busy} onClick={() => void action()}>{text.refreshAnalytics}</button></div>
     {error && <p role="alert" className="inline-error">{error}</p>}
     {busy && !data && <p role="status">{text.loading}</p>}
     {data && <article className="card analytics-trend" id="analytics-trends">
       <Trend key={`${data.resolution}:${data.start}:${data.end}`} data={data} metric={metric} selector={<label className="analytics-trend-select">{text.trend}<Select aria-label={text.trend} value={metric} onChange={setMetric} options={trends} /></label>} />
+      {Object.keys(totals).length === 0 && <p className="muted" role="status">{text.noActivity}</p>}
       <p className="muted">{data.resolution === 'hour' ? fmt(text.hourlyNote, { date: data.end }) : text.dailyNote}</p>
     </article>}
     <div className="analytics-cards">
@@ -179,12 +176,13 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
         output: total('ai.attempts') > 0 && !('ai.output_tokens' in totals) ? text.unknown : count(total('ai.output_tokens')),
       })}</p></> : <strong className="analytics-primary">{text.noData}</strong>}</article>
     </div>
-    <ChatLeaderboards key={leaderboardChannel ?? ''} channel={leaderboardChannel} countingEnabled={data?.count_chat_messages} />
-    {data && <>
-      <div className="analytics-breakdowns analytics-tables" id="analytics-breakdown">
+    <ChatLeaderboards key={leaderboardChannel ?? ''} channel={leaderboardChannel} countingEnabled={data?.count_chat_messages}>
+      {data && <div className="analytics-breakdowns analytics-tables" id="analytics-breakdown">
         <article className="card"><div className="ai-state-heading"><h2>{text.commandsBreakdown}</h2><HelpTip label={text.attemptsCounted}><ul>{text.attemptsHelp.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div>{!(data.available && data.channel_id) ? <p className="empty-state-inline">{text.noData}</p> : <div className="analytics-table analytics-command-table" tabIndex={0} role="region" aria-label={text.breakdownTable}><table><thead><tr><th>{text.command}</th><th>{text.attemptsColumn}</th><th>{text.success}</th><th>{text.errors}</th><th>{text.skipped}</th></tr></thead><tbody>{data.commands.map((row) => <tr key={row.name}><th><span className={`analytics-command-name${!row.label || row.label.startsWith('Deleted or unavailable command') ? ' analytics-command-unavailable' : ''}`} title={row.label || fmt(text.deletedCommand, { name: row.name })}>{row.label || fmt(text.deletedCommand, { name: row.name })}</span></th>{['attempts', 'success', 'error', 'skipped'].map((key) => <td key={key}>{count(row.metrics[`command.${key}`])}</td>)}</tr>)}</tbody></table></div>}{data.available && data.channel_id && !data.commands.length && <p className="empty-state-inline">{text.noCommands}</p>}</article>
         <article className="card"><div className="ai-state-heading"><h2>{text.providersModels}</h2></div><div className="analytics-table" tabIndex={0} role="region" aria-label={text.providersTable}><table><thead><tr><th>{text.providerModel}</th><th>{text.attemptsColumn}</th><th>{text.errors}</th><th>{text.unknownUsage}</th></tr></thead><tbody>{data.providers.map((row) => <tr key={row.name}><th>{row.name}</th><td>{count(row.metrics['ai.attempts'])}</td><td>{count(row.metrics['ai.errors'])}</td><td>{count(row.metrics['ai.usage_unknown'])}</td></tr>)}</tbody></table></div>{!data.providers.length && <p className="empty-state-inline">{text.noProviders}</p>}</article>
-      </div>
+      </div>}
+    </ChatLeaderboards>
+    {data && <>
       <article className="card analytics-coverage" id="analytics-collection">
         <div className="analytics-coverage-heading">
           <h2>{text.collectionCoverage}</h2>
@@ -211,19 +209,19 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
         </div>
         <div className="analytics-coverage-footer">
         <details className="disclosure analytics-collection-details"><summary>{text.collectionDetails}</summary><dl>
+          <div className="analytics-detail-row"><dt>{text.snapshot}</dt><dd>{time(data.as_of)}</dd></div>
           <div><dt>{text.dataSince}</dt><dd>{dataSinceTime(data.metadata.data_start)}</dd></div>
           <div><dt>{text.hourlySince}</dt><dd>{time(data.metadata.hourly_start)}</dd></div>
           <div><dt>{text.newUsersSince}</dt><dd>{time(data.metadata.new_users_start)}</dd></div>
-          <div><dt>{text.connection}</dt><dd>{data.connected ? text.connected : text.disconnectedGap}</dd></div>
+          <div className="analytics-detail-row"><dt>{text.connection}</dt><dd>{data.connected ? text.connected : text.disconnectedGap}</dd></div>
           <div><dt>{text.channel}</dt><dd>{data.channel_id || text.channelUnavailable}</dd></div>
           <div><dt>{text.storage}</dt><dd>{data.available ? text.available : text.storageIncomplete}</dd></div>
-          <div><dt>{text.pending}</dt><dd>{data.pending}</dd></div>
+          <div className="analytics-detail-row"><dt>{text.pending}</dt><dd>{data.pending}</dd></div>
           <div><dt>{text.dropped}</dt><dd>{data.dropped}</dd></div>
           <div><dt>{text.writeFailures}</dt><dd>{data.write_failures}</dd></div>
           <div><dt>{text.uncleanStarts}</dt><dd>{data.metadata.unclean_starts || '0'}</dd></div>
+          <div className="analytics-detail-row"><dt>{text.lastEnabled}</dt><dd>{time(data.metadata.last_enabled)}</dd></div>
           <div><dt>{text.lastDisabled}</dt><dd>{time(data.metadata.last_disabled)}</dd></div>
-          <div><dt>{text.lastEnabled}</dt><dd>{time(data.metadata.last_enabled)}</dd></div>
-          <div><dt>{text.snapshot}</dt><dd>{time(data.as_of)}</dd></div>
         </dl></details>
           <button className="ghost destructive analytics-reset" disabled={busy} onClick={() => setReset(true)}>{text.resetAll}</button>
         </div>

@@ -1,9 +1,7 @@
 .analytics-layout { display: grid; gap: var(--space-4); }
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
 .analytics-toolbar label { min-width: 160px; }
-.analytics-layout .analytics-toolbar-notes { flex: 1 1 280px; align-self: center; }
-.analytics-layout .analytics-toolbar-notes p { margin: 0; }
-.analytics-layout .analytics-toolbar-notes p + p { margin-top: var(--space-1); }
+.analytics-layout .leaderboard-time-basis { margin: 0; }
 .analytics-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .analytics-breakdowns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-4); }
 .analytics-layout .card { min-width: 0; }
@@ -76,7 +74,9 @@
 .analytics-reset { max-width: 100%; overflow-wrap: anywhere; }
 .analytics-collection-details { min-width: 0; }
 .analytics-collection-details > summary { padding-block: var(--space-2); }
-.analytics-collection-details dl { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: var(--space-3) 0 0; }
+/* Four columns; each group (times, state, writes, switches) starts a new row. */
+.analytics-collection-details dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-6); margin: var(--space-3) 0 var(--space-2); }
+.analytics-collection-details .analytics-detail-row { grid-column-start: 1; }
 .analytics-collection-details dl > div { min-width: 0; }
 .analytics-collection-details dt { color: var(--muted); }
 .analytics-collection-details dd { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
@@ -88,5 +88,5 @@
   .analytics-coverage-footer:has(> .analytics-collection-details[open]) .analytics-reset { grid-column: 1; grid-row: 2; justify-self: start; }
 }
 /* Breakdown tables need the full width below 760 px; leaderboards and tiles split until 620 px. */
-@container page-content (width < 760px) { .analytics-tables { grid-template-columns: minmax(0, 1fr); } }
+@container page-content (width < 760px) { .analytics-tables { grid-template-columns: minmax(0, 1fr); } .analytics-collection-details dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container page-content (width < 620px) { .analytics-breakdowns, .analytics-cards { grid-template-columns: minmax(0, 1fr); } }
