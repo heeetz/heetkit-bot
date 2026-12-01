@@ -21,6 +21,7 @@ from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
 from app.fun_settings import FunSettingsStore
+from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
 from app.config.settings import Settings
 from app.database.database import Database
@@ -142,7 +143,8 @@ def build_application(settings: Settings) -> Application:
     creation_order = CommandCreationOrder()
     custom_commands = CustomCommandStore(
         config,
-        {name for definition in registry.definitions() for name in (definition.name, *definition.aliases)},
+        {name for definition in registry.definitions() for name in (definition.name, *definition.aliases)}
+        - YIELDING_BUILTINS,
         namespace_lock=runtime_state.command_namespace_lock,
         creation_order=creation_order,
     )
@@ -150,6 +152,9 @@ def build_application(settings: Settings) -> Application:
     fun_settings._payload.pop("tg_message", None)
     runtime_state.bind_custom_commands(custom_commands)
     runtime_state.configure_commands(registry.definitions())
+    for name in YIELDING_BUILTINS:
+        if custom_commands.get_by_name(name) and not runtime_state.has_saved_command_override(name):
+            runtime_state.remove_builtin_command(name)
     services = ApplicationServices(
         users=user_repository,
         memory=memory,

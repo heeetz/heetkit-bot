@@ -95,6 +95,19 @@ async def test_import_legacy_community_command_as_custom_burst(profiles):
     assert "tg" not in target.snapshot()["responses"]
 
 
+async def test_older_export_custom_title_keeps_its_name(profiles):
+    source, target = profiles("source-1-7"), profiles("destination-1-7")
+    payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    del payload["commands"]["title"], payload["commands"]["game"]
+    payload["custom_commands"] = [{"id": "00000000-0000-4000-8000-000000000002", "name": "title", "enabled": True,
+        "responses": ["Old title"], "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": []}]
+    encoded = pack_configuration(payload)
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    assert target.custom.get_by_name("title").responses == ("Old title",)
+    assert target.state.get_command_settings("title").removed
+    assert not target.state.get_command_settings("game").removed
+
+
 async def test_openai_transfer_retains_options_clears_consent_excludes_keys_and_rolls_back(profiles, monkeypatch):
     from dataclasses import asdict
     from pydantic import SecretStr

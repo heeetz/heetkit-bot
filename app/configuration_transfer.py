@@ -34,6 +34,7 @@ from app.command_settings import CommandSettings, CommandSettingsOverride, merge
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
+from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
 from app.custom_commands import parse_custom_command
 from app.filter_settings import apply_filter_settings, validate_filter_input
@@ -231,7 +232,7 @@ class ConfigurationTransfer:
         _fields(payload, SECTIONS)
         command_names = set(self.state.runtime_toggleable_commands)
         incoming_names = payload["commands"].keys() if isinstance(payload["commands"], dict) else set()
-        optional_commands = ({"top", "rank"} & command_names) - incoming_names
+        optional_commands = ({"top", "rank", *YIELDING_BUILTINS} & command_names) - incoming_names
         has_old_commands = "commands" in incoming_names and "commands" not in command_names
         has_legacy_tg = "tg" in incoming_names
         _fields(payload["commands"], (command_names - optional_commands)
@@ -256,8 +257,14 @@ class ConfigurationTransfer:
                                                  "entry_limit": current.entry_limit, "chat_template": current.chat_template,
                                                  **value, "cooldown": policy, "permission": permission,
                                                  "aliases": tuple(_list(value["aliases"], 10))})
+        incoming_custom_names = {name for raw in payload["custom_commands"] if isinstance(raw, dict)
+                                 for name in (raw.get("name"), *(raw.get("aliases") or ()))} \
+            if isinstance(payload["custom_commands"], list) else set()
         for name in optional_commands:
             commands[name] = self.state.get_command_settings(name)
+            if name in YIELDING_BUILTINS and name in incoming_custom_names:
+                # An older export's custom command keeps a name that is now a built-in.
+                commands[name] = replace(commands[name], enabled=False, removed=True)
         customs = {}
         existing_commands = {item.id: item for item in self.custom.list()}
         for raw in _list(payload["custom_commands"], 1000):
@@ -292,6 +299,8 @@ class ConfigurationTransfer:
         candidate.configure_commands(self.app.registry.definitions())
         old_commands = commands.pop("commands") if has_old_commands else None
         candidate._command_settings = commands
+        candidate._persisted_command_overrides = {name: CommandSettingsOverride(enabled=False, removed=True)
+                                                  for name, value in commands.items() if value.removed}
         candidate._custom_commands = SimpleNamespace(list=lambda: tuple(customs.values()))
         if old_commands is not None:
             commands["help"] = merge_commands_into_help(commands["help"], old_commands, candidate._used_command_names("help"))

@@ -3,13 +3,13 @@
 from app.commands.registry import CommandRegistry
 from app.config.commands import (
     HELP_COOLDOWN_SECONDS,
+    STREAM_INFO_COOLDOWN_SECONDS,
     UPTIME_COOLDOWN_SECONDS,
     WEATHER_COOLDOWN_SECONDS,
 )
 from app.utils.cooldown import CooldownPolicy
 from app.utils.logging import operator_event
 from app.utils.text import format_duration
-from app.twitch.permissions import Permission
 from app.services.weather import WeatherLocationError, WeatherServiceError, format_weather_response
 from app.twitch.sending import ChatSessionClosedError
 
@@ -105,19 +105,46 @@ def register_info_commands(registry: CommandRegistry) -> None:
         )
         await context.reply(command_help_page(entries, context.invocation("help"), arguments))
 
+    async def stream_info(context, command: str, arguments: str):
+        if arguments.strip():
+            await context.reply(f"Usage: {context.invocation(command)}")
+            return None
+        twitch = getattr(context.services, "twitch", None)
+        info = await twitch.get_stream_info() if twitch is not None else None
+        if info is None:
+            context.fail("stream_info_unavailable")
+        return info
+
+    @registry.command(
+        "title",
+        description="Show the stream title.",
+        help_text="!title",
+        cooldown=CooldownPolicy(global_seconds=STREAM_INFO_COOLDOWN_SECONDS),
+        argument_validator=lambda arguments: not arguments,
+    )
+    async def title(context, arguments: str) -> None:
+        if info := await stream_info(context, "title", arguments):
+            await context.reply(f"Title: {info.title}" if info.title else "No stream title is set.")
+
+    @registry.command(
+        "game",
+        description="Show the stream category.",
+        help_text="!game",
+        cooldown=CooldownPolicy(global_seconds=STREAM_INFO_COOLDOWN_SECONDS),
+        argument_validator=lambda arguments: not arguments,
+    )
+    async def game(context, arguments: str) -> None:
+        if info := await stream_info(context, "game", arguments):
+            await context.reply(f"Category: {info.game}" if info.game else "No stream category is set.")
+
     @registry.command(
         "uptime",
-        description="Show how long HeetKit has been running.",
+        description="Show how long the stream has been live.",
         help_text="!uptime",
-        required_permission=Permission.MODERATOR,
         cooldown=CooldownPolicy(global_seconds=UPTIME_COOLDOWN_SECONDS),
         argument_validator=lambda arguments: not arguments,
     )
     async def uptime(context, arguments: str) -> None:
-        if arguments.strip():
-            await context.reply(f"Usage: {context.invocation('uptime')}")
-            return
-
-        await context.reply(
-            f"Uptime: {format_duration(context.services.runtime_state.elapsed_seconds())}"
-        )
+        if info := await stream_info(context, "uptime", arguments):
+            seconds = info.uptime_seconds()
+            await context.reply("The stream is offline." if seconds is None else f"Live for {format_duration(seconds)}")
