@@ -27,6 +27,8 @@
 .command-editor-dialog .command-editor-validation { min-height: 1.4em; margin: 0; color: var(--error); font-size: var(--font-sm); }
 .command-editor-dialog .command-editor-identity input { min-width: 0; height: 40px; }
 .command-editor-dialog .form-field > .command-field-label { display: block; margin: 0 0 var(--space-1); color: var(--muted); font-size: var(--font-xs); line-height: 1.2; }
+.command-editor-dialog .form-field > .command-field-label-help { display: flex; align-items: center; gap: var(--space-1); }
+.command-editor-dialog .command-field-label-help .help-trigger { margin-block: calc(var(--space-2) * -1); }
 .command-editor-dialog :is(.command-context-control, .command-number-control, .command-select-control, .command-response-control) { min-width: 0; }
 .command-editor-dialog .command-context-control { display: block; }
 .command-editor-dialog .command-context-control input { width: 100%; min-width: 0; height: 40px; }

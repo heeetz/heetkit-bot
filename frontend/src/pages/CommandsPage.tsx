@@ -21,6 +21,7 @@ import { useConfirmation } from '../components/Confirmation'
 import { common as commonText } from '../i18n/common'
 import { Select } from '../components/Select'
 import Switch from '../components/Switch'
+import HelpTip from '../components/HelpTip'
 import AnnouncementsPanel from '../components/AnnouncementsPanel'
 import ChatReactions, { newReactionDraft, probabilityText, reactionDraftFrom, type ReactionDraft } from '../components/ChatReactions'
 import CommandList, { type CommandEntry } from '../components/CommandList'
@@ -840,9 +841,9 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             }}>{text.removeLastResponse}</button>
           </div>}
           {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
-            <label className="command-field-label" htmlFor="custom-counter">{text.counter}</label>
+            <span className="command-field-label command-field-label-help"><label htmlFor="custom-counter">{text.counter}</label><HelpTip label={text.counterHelp}><ul>{text.counterTips.map((tip) => <li key={tip}>{tip}</li>)}</ul></HelpTip></span>
             <span className="command-number-control"><input id="custom-counter" aria-label={text.counter} aria-describedby="custom-counter-hint" type="number" min="0" step="1" aria-invalid={parsedCounter(customDraft.count) === null} value={customDraft.count} onChange={(event) => updateCustomDraft({ count: event.target.value })} /></span>
-            <p id="custom-counter-hint" className="muted">{text.counterHint}</p>
+            <span id="custom-counter-hint" className="custom-field-hint">{text.counterHint}</span>
           </div></div>}
           <div className="custom-command-fields">
             <div className="form-field">
