@@ -27,7 +27,6 @@ import { commandsText } from '../i18n/commands'
 import { useCatalog, useI18n } from '../i18n/core'
 import CommandRestrictions from '../components/CommandRestrictions'
 import OptOutManagement from '../components/OptOutManagement'
-import './commands-refresh.css'
 
 interface CommandDraft {
   entryLimit: string

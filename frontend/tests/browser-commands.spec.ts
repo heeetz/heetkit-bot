@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoOverflow, login, navigate, selectOption, server, signIn } from './browser-fixture'
+import { expectNoOverflow, login, navigate, openSection, selectOption, server, signIn } from './browser-fixture'
 
 test('Commands renders the catalog and creates, edits and deletes a custom command', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
@@ -131,7 +131,7 @@ test('opt-out withdrawal requires confirmation and sends the selected Twitch use
   await signIn(page)
   await navigate(page, 'Commands')
   const panel = page.locator('#optout-management')
-  await panel.getByRole('button', { name: 'Manage !optout', exact: true }).click()
+  await openSection(panel.getByRole('button', { name: 'Manage !optout', exact: true }))
   await panel.getByLabel('Twitch username', { exact: true }).fill('operatorviewer')
   await panel.getByRole('button', { name: 'Add', exact: true }).click()
   const withdraw = panel.getByRole('button', { name: /Withdraw opt-out .* for operatorviewer/ })
@@ -158,7 +158,7 @@ test('opt-out history pages through more than one page of users', async ({ page 
   await signIn(page)
   await navigate(page, 'Commands')
   const panel = page.locator('#optout-management')
-  await panel.getByRole('button', { name: 'Manage !optout', exact: true }).click()
+  await openSection(panel.getByRole('button', { name: 'Manage !optout', exact: true }))
   await expect(panel.getByText('1–50 of 60', { exact: true })).toBeVisible()
   await expect(panel.getByText('viewer50', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Next', exact: true }).click()

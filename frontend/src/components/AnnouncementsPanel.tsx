@@ -4,7 +4,6 @@ import Confirmation from './Confirmation'
 import HelpTip from './HelpTip'
 import { Select } from './Select'
 import Switch from './Switch'
-import './announcement-editor.css'
 import { commandsText } from '../i18n/commands'
 import { catalogFor, useCatalog, useI18n } from '../i18n/core'
 
