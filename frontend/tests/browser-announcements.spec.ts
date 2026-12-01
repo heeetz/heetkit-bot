@@ -49,7 +49,7 @@ test('schedules, changes, disables and deletes an announcement with confirmation
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(writes()).toHaveLength(3)
   await remove.click()
-  await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(row).toHaveCount(0)
   expect(writes().at(-1)?.body).toEqual({ announcements: [] })
 })

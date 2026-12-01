@@ -79,7 +79,7 @@ export default function AIMemoryLimits({ active, toggle, onDirty }: {
           <div className="memory-limits-heading">
             <div className="memory-limits-title">
               <h2 id="ai-memory-title">{text.title}</h2>
-              <HelpTip label={text.helpLabel} className="memory-limits-help">
+              <HelpTip label={text.helpLabel}>
                 <ul>{text.help.map((item) => <li key={item}>{item}</li>)}</ul>
               </HelpTip>
             </div>

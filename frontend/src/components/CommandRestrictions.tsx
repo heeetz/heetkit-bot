@@ -217,8 +217,8 @@ export default function CommandRestrictions({ active, commands }: Props) {
         <p>{item.expires_at ? <><time dateTime={item.expires_at}>{dateTime(item.expires_at)}</time> · {remaining(item.expires_at, now, text)}</> : text.permanent}</p>
         {item.note && <p className="restriction-note">{item.note}</p>}
       </div><div className="row-actions"><button type="button" className="secondary" disabled={busy} onClick={() => edit(item)}>{item.identity_state === 'unresolved' || !item.twitch_user_id ? text.verifyEdit : text.editButton}</button><button type="button" className="danger" disabled={busy} onClick={() => setRemoveTarget(item)}>{text.remove}</button></div>
-    </li>)}</ul> : error ? null : <p>{query ? text.noMatches : text.empty}</p>}
-    {removeTarget && <Confirmation title={text.removeTitle} description={fmt(text.removeDescription, { name: removeTarget.username })} danger onCancel={() => { if (!busy) setRemoveTarget(null) }} onConfirm={() => void remove()} />}
+    </li>)}</ul> : error ? null : <p className="empty-state-inline">{query ? text.noMatches : text.empty}</p>}
+    {removeTarget && <Confirmation title={text.removeTitle} description={fmt(text.removeDescription, { name: removeTarget.username })} confirmLabel={text.remove} danger onCancel={() => { if (!busy) setRemoveTarget(null) }} onConfirm={() => void remove()} />}
   </section>
 }
 import { useRestartDraft } from '../desktopRestart'

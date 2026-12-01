@@ -94,7 +94,6 @@ export default function ChatLeaderboards({ channel, countingEnabled }: { channel
   const states = leaderboardStates(channel, data, unavailable, countingEnabled)
 
   return <section id="analytics-chatters" className="leaderboard-section" aria-label={text.label}>
-    <p className="muted leaderboard-time-basis">{text.timeBasis}</p>
     <div className="analytics-breakdowns leaderboard-row">
       <LeaderboardTable title={text.streamTop} period={stream} detail={streamDetail} state={states.stream} />
       <LeaderboardTable title={text.monthlyTop} period={data?.month} detail={data?.month.period ?? text.currentMonth} state={states.base} />

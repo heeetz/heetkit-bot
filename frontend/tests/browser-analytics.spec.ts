@@ -67,7 +67,7 @@ test('Analytics loads the command breakdown, changes dates and guards a reset', 
   await confirmation.getByRole('button', { name: 'Cancel' }).click()
   expect(api.requests.some(({ path }) => path.endsWith('/reset_analytics'))).toBe(false)
   await reset.click()
-  await confirmation.getByRole('button', { name: 'Confirm' }).click()
+  await confirmation.getByRole('button', { name: 'Reset all profile analytics' }).click()
   await expect(command).toHaveCount(0)
   expect(api.requests.find(({ path }) => path.endsWith('/reset_analytics'))?.body).toEqual({ confirmed: true })
 })

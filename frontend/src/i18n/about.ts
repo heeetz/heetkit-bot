@@ -54,7 +54,9 @@ export const aboutText = defineCatalog({
     notices: 'Third-party notices',
     checkFailed: 'Could not check for updates.',
     restart: {
-      prompt: 'Unsaved changes in {editors} will be lost when HeetKit closes. Select Cancel to go back and save them, or OK to discard them and restart.',
+      title: 'Discard unsaved changes and restart?',
+      prompt: 'Unsaved changes in {editors} will be lost when HeetKit closes. Cancel to go back and save them.',
+      confirm: 'Discard and restart',
       failed: 'HeetKit could not restart.',
       editors: {
         Commands: 'Commands',
@@ -122,7 +124,9 @@ export const aboutText = defineCatalog({
     notices: 'Сторонні компоненти',
     checkFailed: 'Не вдалося перевірити оновлення.',
     restart: {
-      prompt: 'Незбережені зміни в розділах {editors} буде втрачено, коли HeetKit закриється. Скасуйте, щоб повернутися й зберегти їх, або підтвердьте, щоб відкинути зміни й перезапустити.',
+      title: 'Скасувати незбережені зміни й перезапустити?',
+      prompt: 'Незбережені зміни в розділах {editors} буде втрачено, коли HeetKit закриється. Скасуйте, щоб повернутися й зберегти їх.',
+      confirm: 'Скасувати зміни й перезапустити',
       failed: 'HeetKit не вдалося перезапустити.',
       editors: {
         Commands: 'Команди',
@@ -190,7 +194,9 @@ export const aboutText = defineCatalog({
     notices: 'Сторонние компоненты',
     checkFailed: 'Не удалось проверить обновления.',
     restart: {
-      prompt: 'Несохраненные изменения в разделах {editors} будут потеряны, когда HeetKit закроется. Отмените, чтобы вернуться и сохранить их, или подтвердите, чтобы отбросить изменения и перезапустить.',
+      title: 'Отменить несохраненные изменения и перезапустить?',
+      prompt: 'Несохраненные изменения в разделах {editors} будут потеряны, когда HeetKit закроется. Отмените, чтобы вернуться и сохранить их.',
+      confirm: 'Отменить изменения и перезапустить',
       failed: 'HeetKit не удалось перезапустить.',
       editors: {
         Commands: 'Команды',

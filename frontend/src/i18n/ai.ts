@@ -4,8 +4,6 @@ import { defineCatalog } from './core'
 export const aiText = defineCatalog({
   en: {
     page: {
-      commandStatus: 'AI command status',
-      goToPlayground: 'Go to Playground',
       behavior: 'AI behavior',
       activePersonality: 'Active personality',
       responseLanguage: 'Response language',
@@ -85,8 +83,8 @@ export const aiText = defineCatalog({
       promptSaved: 'Prompt saved across restarts.',
       promptRuntime: 'Prompt applied for this session; not saved across restarts.',
       editablePrompt: 'Editable prompt',
-      confirmReset: 'Reset {name} to its built-in prompt?',
-      confirmDelete: 'Delete the custom personality {name}?',
+      confirmReset: { title: 'Reset {name} to its built-in prompt?', description: 'Your edits to this personality’s prompt will be lost.' },
+      confirmDelete: { title: 'Delete the custom personality {name}?', description: 'This cannot be undone.' },
       updateFailed: 'Personality could not be updated.',
       setActiveDone: 'Set {name} as the active personality.',
       saved: 'Saved {name}.',
@@ -111,7 +109,7 @@ export const aiText = defineCatalog({
       runtimeEffect: 'Instructions applied for this session only; Save keeps them across restarts.',
       draftEffect: 'This unsaved editor draft is not applied. Apply or Save it explicitly before testing.',
       field: 'Profile instructions',
-      confirmReset: 'Reset profile instructions to empty?',
+      confirmReset: { title: 'Reset profile instructions to empty?', description: 'The current profile instructions will be cleared.' },
       updateFailed: 'Profile instructions could not be updated.',
       applied: 'Applied profile instructions for this session.',
       savedNotice: 'Saved profile instructions.',
@@ -207,7 +205,7 @@ export const aiText = defineCatalog({
       providerSaved: 'Provider saved.',
       providerRemoved: 'Provider removed.',
       testPassed: 'Connection works: {count} models available.',
-      confirmRemove: 'Remove {provider} and its key? {inUse}Model choices stay unchanged. Removal is immediate and Cancel cannot undo it.',
+      confirmRemove: { title: 'Remove {provider} and its key?', description: '{inUse}Model choices stay unchanged. This takes effect at once.' },
       custom: {
         label: 'Custom (OpenAI-compatible)',
         privateNetwork: 'Private networks',
@@ -380,8 +378,6 @@ export const aiText = defineCatalog({
   },
   uk: {
     page: {
-      commandStatus: 'Стан AI-команди',
-      goToPlayground: 'Перейти в пісочницю',
       behavior: 'Поведінка AI',
       activePersonality: 'Активна особистість',
       responseLanguage: 'Мова відповідей',
@@ -461,8 +457,8 @@ export const aiText = defineCatalog({
       promptSaved: 'Промпт збережено й залишиться після перезапуску.',
       promptRuntime: 'Промпт застосовано для цієї сесії; після перезапуску не збережеться.',
       editablePrompt: 'Промпт',
-      confirmReset: 'Скинути {name} до вбудованого промпту?',
-      confirmDelete: 'Видалити свою особистість {name}?',
+      confirmReset: { title: 'Скинути {name} до вбудованого промпту?', description: 'Ваші зміни промпту цієї особистості буде втрачено.' },
+      confirmDelete: { title: 'Видалити свою особистість {name}?', description: 'Це не можна скасувати.' },
       updateFailed: 'Не вдалося оновити особистість.',
       setActiveDone: '{name} тепер активна особистість.',
       saved: '{name} збережено.',
@@ -487,7 +483,7 @@ export const aiText = defineCatalog({
       runtimeEffect: 'Інструкції застосовано лише для цієї сесії; «Зберегти» залишить їх після перезапуску.',
       draftEffect: 'Ця незбережена чернетка не застосована. Перед перевіркою застосуйте або збережіть її.',
       field: 'Інструкції профілю',
-      confirmReset: 'Очистити інструкції профілю?',
+      confirmReset: { title: 'Очистити інструкції профілю?', description: 'Поточні інструкції профілю буде очищено.' },
       updateFailed: 'Не вдалося оновити інструкції профілю.',
       applied: 'Інструкції профілю застосовано для цієї сесії.',
       savedNotice: 'Інструкції профілю збережено.',
@@ -583,7 +579,7 @@ export const aiText = defineCatalog({
       providerSaved: 'Провайдера збережено.',
       providerRemoved: 'Провайдера видалено.',
       testPassed: 'Підключення працює: доступно моделей: {count}.',
-      confirmRemove: 'Видалити {provider} і його ключ? {inUse}Вибрані моделі не зміняться. Видалення відбувається одразу, «Скасувати» його не поверне.',
+      confirmRemove: { title: 'Видалити {provider} і його ключ?', description: '{inUse}Вибрані моделі не зміняться. Це діє одразу.' },
       custom: {
         label: 'Свій (сумісний з OpenAI)',
         privateNetwork: 'Приватні мережі',
@@ -756,8 +752,6 @@ export const aiText = defineCatalog({
   },
   ru: {
     page: {
-      commandStatus: 'Состояние AI-команды',
-      goToPlayground: 'Перейти в песочницу',
       behavior: 'Поведение AI',
       activePersonality: 'Активная личность',
       responseLanguage: 'Язык ответов',
@@ -837,8 +831,8 @@ export const aiText = defineCatalog({
       promptSaved: 'Промпт сохранен и останется после перезапуска.',
       promptRuntime: 'Промпт применен для этой сессии; после перезапуска не сохранится.',
       editablePrompt: 'Промпт',
-      confirmReset: 'Сбросить {name} к встроенному промпту?',
-      confirmDelete: 'Удалить свою личность {name}?',
+      confirmReset: { title: 'Сбросить {name} к встроенному промпту?', description: 'Ваши изменения промпта этой личности будут потеряны.' },
+      confirmDelete: { title: 'Удалить свою личность {name}?', description: 'Это нельзя отменить.' },
       updateFailed: 'Не удалось обновить личность.',
       setActiveDone: '{name} теперь активная личность.',
       saved: '{name} сохранена.',
@@ -863,7 +857,7 @@ export const aiText = defineCatalog({
       runtimeEffect: 'Инструкции применены только для этой сессии; «Сохранить» оставит их после перезапуска.',
       draftEffect: 'Этот несохраненный черновик не применен. Перед проверкой примените или сохраните его.',
       field: 'Инструкции профиля',
-      confirmReset: 'Очистить инструкции профиля?',
+      confirmReset: { title: 'Очистить инструкции профиля?', description: 'Текущие инструкции профиля будут очищены.' },
       updateFailed: 'Не удалось обновить инструкции профиля.',
       applied: 'Инструкции профиля применены для этой сессии.',
       savedNotice: 'Инструкции профиля сохранены.',
@@ -959,7 +953,7 @@ export const aiText = defineCatalog({
       providerSaved: 'Провайдер сохранен.',
       providerRemoved: 'Провайдер удален.',
       testPassed: 'Подключение работает: доступно моделей: {count}.',
-      confirmRemove: 'Удалить {provider} и его ключ? {inUse}Выбранные модели не изменятся. Удаление происходит сразу, «Отмена» его не вернет.',
+      confirmRemove: { title: 'Удалить {provider} и его ключ?', description: '{inUse}Выбранные модели не изменятся. Это действует сразу.' },
       custom: {
         label: 'Свой (совместимый с OpenAI)',
         privateNetwork: 'Частные сети',

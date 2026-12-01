@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { waitForBridge } from './bridge'
+import type { ConfirmationRequest } from './components/Confirmation'
 import { aboutText } from './i18n/about'
 import { catalogFor, fmt } from './i18n/core'
 
@@ -15,16 +16,20 @@ export function useRestartDraft(editor: string, dirty: boolean) {
   }, [editor, dirty])
 }
 
-export function confirmDesktopRestart(savedEditor?: string) {
+type Confirm = (request: ConfirmationRequest) => Promise<boolean>
+
+/** Asks through `useConfirmation` when unsaved editors would be lost by the restart. */
+export async function confirmDesktopRestart(confirm: Confirm, savedEditor?: string) {
   const pending = [...unsavedEditors].filter((editor) => editor !== savedEditor)
   if (!pending.length) return true
   const text = catalogFor(aboutText).restart
   const names: Record<string, string> = text.editors
-  return window.confirm(fmt(text.prompt, { editors: pending.map((editor) => names[editor] ?? editor).join(', ') }))
+  return confirm({ title: text.title, description: fmt(text.prompt, { editors: pending.map((editor) => names[editor] ?? editor).join(', ') }),
+    confirmLabel: text.confirm, danger: true })
 }
 
-export async function restartDesktop(savedEditor?: string) {
-  if (!confirmDesktopRestart(savedEditor)) return false
+export async function restartDesktop(confirm: Confirm, savedEditor?: string) {
+  if (!await confirmDesktopRestart(confirm, savedEditor)) return false
   const result = await (await waitForBridge()).restart_desktop()
   if (!result.ok) throw new Error(result.error ?? catalogFor(aboutText).restart.failed)
   return true

@@ -106,7 +106,7 @@ test('the filter editor cancels and then confirms discarding an unsaved draft', 
   await discard.getByRole('button', { name: 'Cancel' }).click()
   await expect(words).toHaveValue('temporary filter')
   await editor.getByRole('button', { name: 'Close editor' }).click()
-  await discard.getByRole('button', { name: 'Confirm' }).click()
+  await discard.getByRole('button', { name: 'Discard changes' }).click()
   await expect(editor).toBeHidden()
   await expect(open).toBeFocused()
   await open.press('Enter')

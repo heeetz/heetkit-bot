@@ -93,7 +93,7 @@ export function StreamActivity({ channel, data, unavailable, onOpenAnalytics }: 
           <td aria-hidden="true" className="dashboard-chatter-meter"><span><span style={{ width: `${messages / highest * 100}%` }} /></span></td>
           <td>{number(messages)}</td>
         </tr>)}</tbody>
-      </table> : <p>{stream ? text.noRanked : text.noBroadcast}</p>}
+      </table> : <p className="empty-state-inline">{stream ? text.noRanked : text.noBroadcast}</p>}
     </article>
   )
 }
