@@ -238,13 +238,13 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
           <div className="announcement-table-header" role="row">
             <span role="columnheader">{text.columnEnabled}</span><span role="columnheader">{text.columnName}</span>
             <span role="columnheader">{text.columnType}</span><span role="columnheader">{text.columnSchedule}</span>
-            <span role="columnheader">{text.columnMessage}</span><span role="columnheader"><span className="sr-only">{text.columnActions}</span></span>
+            <span role="columnheader">{text.columnMessage}</span><span role="columnheader"><span className="visually-hidden">{text.columnActions}</span></span>
           </div>
           {saved.map((item) => item.id === draft?.id ? <div key={item.id}>{editor}</div> : <article className="announcement-row" role="row" key={item.id}>
             <div className="announcement-cell announcement-enabled" role="cell" data-label={text.columnEnabled}>
               <Switch checked={item.enabled} disabled={busy || Boolean(draft)} ariaLabel={fmt(text.enableNamed, { name: item.name })}
                 onCheckedChange={(enabled) => void persist(saved.map((entry) => ({ ...savedInput(entry), ...(entry.id === item.id ? { enabled } : {}) })), fmt(enabled ? text.namedEnabled : text.namedDisabled, { name: item.name }))}>
-                <span className="sr-only">{item.enabled ? text.enabled : text.disabled}</span>
+                <span className="visually-hidden">{item.enabled ? text.enabled : text.disabled}</span>
               </Switch>
             </div>
             <div className="announcement-cell announcement-name" role="rowheader" data-label={text.columnName}><strong>{item.name}</strong></div>

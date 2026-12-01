@@ -223,7 +223,7 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
           <div><dt>{text.lastEnabled}</dt><dd>{time(data.metadata.last_enabled)}</dd></div>
           <div><dt>{text.snapshot}</dt><dd>{time(data.as_of)}</dd></div>
         </dl></details>
-          <button className="analytics-reset" disabled={busy} onClick={() => setReset(true)}>{text.resetAll}</button>
+          <button className="ghost destructive analytics-reset" disabled={busy} onClick={() => setReset(true)}>{text.resetAll}</button>
         </div>
       </article>
     </>}

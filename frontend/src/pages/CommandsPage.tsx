@@ -16,6 +16,7 @@ import {
   waitForBridge,
 } from '../bridge'
 import FeedbackToast from '../components/FeedbackToast'
+import Accordion from '../components/Accordion'
 import Confirmation from '../components/Confirmation'
 import { Select } from '../components/Select'
 import Switch from '../components/Switch'
@@ -1067,14 +1068,11 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         ...(customData?.commands.map((command) => ({ id: `custom:${command.id}`, label: `${customData.command_prefix}${command.name}` })) ?? []),
       ]} />
       {data && <OptOutManagement active={active} />}
-      {data && <section className="card command-editor-card">
-        <details className="factory-commands advanced-command-reset" id="advanced-command-reset">
-          <summary>{text.advancedReset}</summary>
-          <div className="command-reset-row">
-            <button className="ghost destructive" disabled={editorBusy} onClick={() => void resetAllBuiltins()}>{text.restoreAll}</button>
-          </div>
-        </details>
-      </section>}
+      {data && <Accordion id="advanced-command-reset" title={text.advancedReset}>
+        <div className="command-reset-row">
+          <button className="ghost destructive" disabled={editorBusy} onClick={() => void resetAllBuiltins()}>{text.restoreAll}</button>
+        </div>
+      </Accordion>}
     </div>
   )
 }

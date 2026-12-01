@@ -238,7 +238,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
         <section aria-label={text.providers} className="ai-connections">
           <div className="ai-section-title ai-providers-heading"><h3>{text.providers}</h3>
             <HelpTip label={text.providersHelp}><ul><li>{text.providersTip1}</li><li>{text.providersTip2}</li></ul></HelpTip>
-            <Select className="ai-add-provider" aria-label={text.addProvider} value="" valueLabel={text.addProvider} disabled={Boolean(busy) || providers.length >= (data?.max_providers ?? 20)}
+            <Select className="ai-add-provider select-primary" aria-label={text.addProvider} value="" valueLabel={text.addProvider} disabled={Boolean(busy) || providers.length >= (data?.max_providers ?? 20)}
               options={PROVIDER_TYPES.map((type) => ({ value: type, label: typeLabels[type] }))} onChange={(type) => openEditor(type as AIProviderType)} />
           </div>
           {!providers.length && <p className="settings-hint">{text.noProviders}</p>}
