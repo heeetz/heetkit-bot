@@ -443,7 +443,7 @@ async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     status, result, _ = await call("POST", "/v1/ops/set_reply_interval", json={"seconds": 0})
     assert status == 200 and result == {"ok": True, "seconds": 0}
     assert limiter.interval == 0 and limiter.try_acquire() and limiter.try_acquire()
-    assert AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().chat.reply_interval_seconds == 0
+    assert server.runtime.application.channel_config.load("limits")["reply_interval_seconds"] == 0
     status, result, _ = await call("POST", "/v1/ops/set_reply_interval", json={"seconds": 61})
     assert status == 400 and result["error_code"] == "validation.maximum" and limiter.interval == 0
 
@@ -458,7 +458,14 @@ async def test_role_cooldowns_save_and_apply_to_the_running_dispatcher(api):
     assert status == 200 and result == {"ok": True, "roles": roles}
     assert settings.cooldown_priority.moderator.cooldown_seconds == 10
     assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["roles"] == roles
-    assert AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().cooldown_priority.moderator.enabled
+    assert server.runtime.application.channel_config.load("limits")["cooldown_priority"] == roles
+    # Each channel keeps its own limits; a channel without them starts from the profile limits.
+    application = server.runtime.application
+    application.load_command_set("777")
+    assert not settings.cooldown_priority.moderator.enabled
+    assert (await call("POST", "/v1/ops/get_reply_interval"))[1]["seconds"] == 5
+    application.load_command_set(application.channel_config.connected)
+    assert settings.cooldown_priority.moderator.enabled
     status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority",
                                    json={"roles": {"vip": {"enabled": True, "cooldown_seconds": -1}}})
     assert status == 400 and settings.cooldown_priority.moderator.enabled and not settings.cooldown_priority.vip.enabled

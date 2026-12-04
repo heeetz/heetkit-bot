@@ -10,7 +10,6 @@ from typing import cast
 
 import pytest
 
-from app.config.cooldown_priority import CooldownPriority, PriorityRole
 
 from app.app_settings import (
     APP_SETTINGS_VERSION,
@@ -18,7 +17,6 @@ from app.app_settings import (
     AISettings,
     AppSettings,
     AppSettingsStore,
-    ChatSettings,
     StartupSettings,
     TwitchConnectionPreset,
     TwitchSettings,
@@ -97,20 +95,12 @@ def test_app_settings_store_saves_atomically_and_reloads(tmp_path) -> None:
         close_to_tray=False,
         auto_start_bot=True,
     )
-    store.update_paused(True)
-    store.update_reply_interval(12)
-    with pytest.raises(ValueError):
-        store.update_reply_interval(61)
-    updated = store.update_cooldown_priority({"moderator": {"enabled": True, "cooldown_seconds": 10}})
-    with pytest.raises(ValueError):
-        store.update_cooldown_priority({"vip": {"enabled": "yes"}})
+    updated = store.update_paused(True)
 
     assert updated == AppSettings(
         window=WindowSettings(start_minimized=True, minimize_to_tray=True),
         startup=StartupSettings(auto_start_bot=True, paused=True),
         ai=AISettings(memory_enabled=False),
-        chat=ChatSettings(reply_interval_seconds=12),
-        cooldown_priority=CooldownPriority(moderator=PriorityRole(enabled=True, cooldown_seconds=10)),
     )
     assert AppSettingsStore(ConfigFile(settings_path)).snapshot() == updated
     assert read_section(settings_path, "app") == {
@@ -142,9 +132,9 @@ def test_app_settings_store_saves_atomically_and_reloads(tmp_path) -> None:
             "selected_preset_id": None,
         },
         "interface": {"language": "en"},
-        "chat": {"reply_interval_seconds": 12},
+        "chat": {"reply_interval_seconds": 5},
         "cooldown_priority": {
-            "moderator": {"enabled": True, "cooldown_seconds": 10},
+            "moderator": {"enabled": False, "cooldown_seconds": 0.0},
             "vip": {"enabled": False, "cooldown_seconds": 0.0},
             "subscriber": {"enabled": False, "cooldown_seconds": 0.0},
         },

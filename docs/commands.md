@@ -19,9 +19,9 @@ view. Use the question-mark buttons for field help.
 
 ## Settings per channel
 
-Commands, chat reactions, announcements, filters and user restrictions are saved for
-each channel.
-Limits, AI personalities and AI settings are shared by all channels.
+Commands, chat reactions, announcements, filters, limits and user restrictions are
+saved for each channel.
+AI personalities and AI settings are shared by all channels.
 
 **In HeetKit:** **Commands**, next to **Limits**, on Desktop or Server.
 
@@ -151,7 +151,8 @@ if an enabled command stays silent. Also check [filters](#filters) and
 
 Let moderators, VIPs or subscribers use commands more often than other viewers.
 
-**In HeetKit:** **Commands > Limits** on Desktop or Server.
+**In HeetKit:** **Commands > Limits** on Desktop or Server. Role cooldowns belong to
+the loaded [channel settings](#settings-per-channel).
 
 1. Open **Commands** and select **Limits**.
 2. Under **Who can skip cooldowns**, turn on **Moderators**, **VIP** or
@@ -260,8 +261,8 @@ Set the minimum pause between two bot replies in chat.
 
 **In HeetKit:** **Commands > Limits > Reply interval** on Desktop or Server.
 
-Enter 0–60 seconds (default 5) and select **Save**. The value stays on this
-installation; configuration transfer does not carry it. A reply that would arrive
+Enter 0–60 seconds (default 5) and select **Save**. The value belongs to the loaded
+channel settings and stays on this installation; configuration transfer does not carry it. A reply that would arrive
 sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
 Burst commands keep their own spacing.
 
