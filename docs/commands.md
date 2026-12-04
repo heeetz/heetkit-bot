@@ -14,7 +14,23 @@ view. Use the question-mark buttons for field help.
 - [Schedule an announcement](#scheduled-announcements)
 - [Restrict a user](#user-restrictions)
 - [Set up and test filters](#filters)
+- [Use settings of several channels](#settings-per-channel)
 - [Look up a built-in command](#built-in-commands)
+
+## Settings per channel
+
+Commands, chat reactions, announcements and filters are saved for each channel.
+Limits, AI personalities and AI settings are shared by all channels.
+
+**In HeetKit:** **Commands**, next to **Limits**, on Desktop or Server.
+
+- When you switch the connected channel in **Settings > Twitch**, HeetKit loads that
+  channel's settings. A channel used for the first time starts with default settings.
+- To edit or use another channel's settings while the bot stays in the connected
+  channel, pick that channel in **Channel settings**. It stays loaded until the
+  connected channel changes.
+- To start a channel from your current settings, use **Copy to…** and pick the
+  channel. Its old settings are replaced and kept in a backup.
 
 ## Custom commands
 

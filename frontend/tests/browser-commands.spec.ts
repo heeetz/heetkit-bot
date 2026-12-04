@@ -169,6 +169,25 @@ test('Limits saves role cooldowns and the reply interval together', async ({ pag
   ])
 })
 
+test('channel settings load another channel and copy to it after confirmation', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  const loaded = page.getByRole('combobox', { name: 'Channel settings' })
+  await expect(loaded).toHaveText('synthetic_channel (connected)')
+  await loaded.click()
+  await page.getByRole('option', { name: 'Friend' }).click()
+  await expect(loaded).toHaveText('Friend')
+  expect(api.calls.find(({ path }) => path === '/v1/ops/select_command_set')?.body).toEqual({ key: '300' })
+
+  await page.getByRole('combobox', { name: 'Copy these settings to another channel' }).click()
+  await page.getByRole('option', { name: 'synthetic_channel (connected)' }).click()
+  await page.getByRole('dialog', { name: 'Replace the settings of synthetic_channel?' })
+    .getByRole('button', { name: 'Replace settings' }).click()
+  await expect(page.getByText('Settings copied to synthetic_channel.')).toBeVisible()
+  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true })
+})
+
 test('opt-out history pages through more than one page of users', async ({ page }) => {
   await server(page)
   const users = Array.from({ length: 60 }, (_, index) => ({

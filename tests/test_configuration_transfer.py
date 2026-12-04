@@ -851,3 +851,35 @@ async def test_channel_switch_loads_that_channels_commands_reactions_announcemen
     app.use_channel("300")
     assert transfer.custom.get_by_name("only300") is not None
     assert transfer.custom.get_by_name("hello") is None
+
+
+async def test_command_set_picker_keeps_another_channels_set_until_the_connected_channel_changes(profiles):
+    transfer = profiles("picker")
+    management = ApplicationManagement(transfer.app, transfer.settings)
+    transfer.custom.save({"name": "home", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert management.select_command_set("../200")["ok"] is False
+
+    result = management.select_command_set("300")
+    assert (result["active"], result["connected"]) == ("300", "200")
+    assert management.get_app_status()["command_set"] == "300"
+    assert transfer.custom.get_by_name("home") is None
+    transfer.custom.save({"name": "guest", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+
+    restarted = build_application(transfer.app.settings)
+    try:
+        assert restarted.channel_config.key == "300"
+        restarted.use_channel("400")
+        assert restarted.channel_config.key == "400"
+        restarted.use_channel("200")
+        assert restarted.custom_commands.get_by_name("home") is not None
+    finally:
+        await restarted.shutdown()
+
+    assert management.copy_command_set("200", False)["ok"] is False
+    assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    assert management.copy_command_set("200", True)["ok"]
+    assert list(transfer.config.glob("backup-channels-200*"))
+    management.select_command_set("200")
+    assert transfer.custom.get_by_name("guest") is not None and transfer.custom.get_by_name("home") is None
