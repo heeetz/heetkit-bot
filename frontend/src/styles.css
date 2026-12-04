@@ -112,7 +112,10 @@ header { margin-bottom: 28px; }
 .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 /* Equal space above and below the heading button, matching main's top padding. */
 .page-header:has(> button, > .page-header-actions) { margin-bottom: var(--space-6); }
-.page-header-actions, .command-set-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.page-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+/* Its controls wrap with the Limits button, which stays at the right edge. */
+.command-set-controls { display: contents; }
+.page-header-actions > button:last-child { margin-left: auto; }
 .command-set-controls .select-trigger { width: max-content; min-width: 0; max-width: 260px; }
 h1, h2, h3, p { margin-top: 0; }
 h1 { margin-bottom: 0; font-size: var(--font-display); }
