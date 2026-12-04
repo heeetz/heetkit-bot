@@ -229,14 +229,15 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
-Commands, custom commands, chat reactions, announcements and filters belong to a
-channel: they live in `config/channels/<channel user ID>/` (`config.json` and
+Commands, custom commands, chat reactions, announcements, filters and limits (role
+cooldowns and the reply interval) belong to a channel: they live in `config/channels/<channel user ID>/` (`config.json` and
 `filters/`), while `config/config.json` keeps app settings and AI personalities. The
 first start with this layout moves the current ones into the configured channel and
 first copies `config.json` and `filters/` into `config/backup-channels/`. Without a
 configured channel they use `config/channels/unassigned/`, which the first configured
 channel takes over. Switching the connected channel loads that channel's set; a channel
-without one starts from defaults. The Commands page can load another channel's set
+without one starts from defaults, and a set without its own limits uses the limits saved in
+`config/config.json`. The Commands page can load another channel's set
 until the connected channel changes (`config/channels/selection.json`), and copy the
 loaded set to another channel; the replaced set moves to
 `config/backup-channels-<channel user ID>/`. Configuration transfer covers the loaded set.

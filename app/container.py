@@ -14,14 +14,15 @@ from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.command_order import CommandCreationOrder
 from app.custom_commands import CustomCommandStore
 from app.announcements import AnnouncementStore, AnnouncementScheduler
-from app.ai_user_blocks import AIUserBlocklist
+from app.ai_user_blocks import AIUserBlocklist, verified_user_id
 from app.utils.output_limiter import OutputLimiter
 from app.command_restrictions import CommandRestrictionStore
 from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
 from app.channel_sets import (
-    ChannelConfigFile, CHANNELS_DIR, channel_key, prepare_channel_set, save_selection, selected_set,
+    ChannelConfigFile, ChannelLimits, CHANNELS_DIR, channel_key, prepare_channel_set, read_limits, save_selection,
+    selected_set,
 )
 from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
@@ -59,6 +60,9 @@ class Application:
     message_triggers: MessageTriggerStore | None = None
     ai_playground: AIPlayground = field(init=False)
     announcement_scheduler: AnnouncementScheduler | None = field(init=False, default=None)
+    # The profile limits apply to channel sets without their own.
+    profile_limits: ChannelLimits | None = field(init=False, default=None)
+    limits: ChannelLimits | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         self.ai_playground = AIPlayground(self.settings, self.services)
@@ -89,6 +93,12 @@ class Application:
             logger = logging.getLogger(__name__)
             logger.exception("Filter loading failed unexpectedly; existing rules remain active")
 
+    def apply_limits(self, limits: ChannelLimits) -> None:
+        self.limits = limits
+        self.settings.reply_interval_seconds = limits.reply_interval_seconds
+        self.settings.cooldown_priority = limits.cooldown_priority
+        self.services.twitch.output_limiter.interval = limits.reply_interval_seconds
+
     def use_channel(self, channel_user_id: object) -> None:
         """A newly connected channel loads its own command set."""
         connected = channel_key(channel_user_id)
@@ -107,8 +117,10 @@ class Application:
             return
         with config.lock:
             config.key = key
+        self.services.command_restrictions.set_channel = verified_user_id(key)
         state = self.services.runtime_state
         load_channel_commands(self.custom_commands, config, state, self.registry)
+        self.apply_limits(read_limits(config, self.profile_limits))
         self.message_triggers.reload()
         self.announcements.reload()
         manager = self.services.filter_manager
@@ -209,6 +221,7 @@ def build_application(settings: Settings) -> Application:
     )
     services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, settings.twitch_channel_user_id)
     services.command_restrictions.rename_command("fate", f"custom:{FATE_ID}")
+    services.command_restrictions.set_channel = verified_user_id(key)
     message_triggers = MessageTriggerStore(channel_config, creation_order=creation_order)
     dispatcher = CommandDispatcher(
         registry=registry,
@@ -222,7 +235,7 @@ def build_application(settings: Settings) -> Application:
         custom_commands=custom_commands,
         message_triggers=message_triggers,
     )
-    return Application(
+    application = Application(
         settings=settings,
         database=database,
         http_client=http_client,
@@ -235,6 +248,9 @@ def build_application(settings: Settings) -> Application:
         channel_config=channel_config,
         message_triggers=message_triggers,
     )
+    application.profile_limits = ChannelLimits(settings.reply_interval_seconds, settings.cooldown_priority)
+    application.apply_limits(read_limits(channel_config, application.profile_limits))
+    return application
 
 
 def load_channel_commands(custom_commands, config, runtime_state, registry, *, reload=True) -> None:

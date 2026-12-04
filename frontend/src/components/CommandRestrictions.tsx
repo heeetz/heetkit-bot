@@ -149,12 +149,12 @@ export default function CommandRestrictions({ active, commands }: Props) {
         ...(draft.id ? { id: draft.id } : {}),
         username: draft.id ? draft.username : draft.username.trim().replace(/^@/, ''),
         scope: draft.scope,
-        command_ids: draft.scope === 'global_ai' ? ['ask'] : draft.allCommands ? [] : draft.commandIds,
+        command_ids: draft.allCommands ? [] : draft.commandIds,
         expires_at: expiryFor(draft),
         note: draft.note,
       }
       if (!draft.id && !data.username) throw new Error(text.usernameRequired)
-      if (draft.scope !== 'global_ai' && !draft.allCommands && draft.commandIds.length === 0) throw new Error(text.commandsRequired)
+      if (!draft.allCommands && draft.commandIds.length === 0) throw new Error(text.commandsRequired)
       if (data.note.length > 200) throw new Error(text.noteTooLong)
       if (/[\r\n]/.test(data.note)) throw new Error(text.noteOneLine)
       const result = await (await waitForBridge()).save_command_restriction(data)
@@ -199,10 +199,10 @@ export default function CommandRestrictions({ active, commands }: Props) {
       </div>
       <div className="form-field"><label htmlFor="restriction-note">{text.note} <span className="settings-hint">({draft.note.length}/200)</span></label><input id="restriction-note" aria-describedby="restriction-note-help" disabled={busy} type="text" maxLength={200} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /><span className="settings-hint" id="restriction-note-help">{text.noteHint}</span></div>
       <div className="restriction-ai-scope">
-        <label className="restriction-check"><input type="checkbox" disabled={busy || Boolean(draft.id)} checked={draft.scope === 'global_ai'} onChange={(event) => setDraft({ ...draft, scope: event.target.checked ? 'global_ai' : 'channel', ...(event.target.checked ? { allCommands: false, commandIds: ['ask'] } : {}) })} />{text.globalAI}</label>
+        <label className="restriction-check"><input type="checkbox" disabled={busy || Boolean(draft.id)} checked={draft.scope === 'global_ai'} onChange={(event) => setDraft({ ...draft, scope: event.target.checked ? 'global_ai' : 'channel' })} />{text.globalAI}</label>
         <p className="settings-hint">{draft.scope === 'global_ai' ? text.globalAIHint : fmt(text.appliesTo, { id: (draft.id ? draft.channelId : channelId) ?? text.notConfigured })}{draft.id && text.scopeFixed}</p>
       </div>
-      <fieldset className="restriction-commands" disabled={busy || draft.scope === 'global_ai'}><legend>{text.affected}</legend><label className="restriction-check"><input type="checkbox" checked={draft.allCommands} onChange={(event) => setDraft({ ...draft, allCommands: event.target.checked })} />{text.allCommands}</label>
+      <fieldset className="restriction-commands" disabled={busy}><legend>{text.affected}</legend><label className="restriction-check"><input type="checkbox" checked={draft.allCommands} onChange={(event) => setDraft({ ...draft, allCommands: event.target.checked })} />{text.allCommands}</label>
         <div className="restriction-choice-grid">{commandChoices.map((command) => <label className="restriction-check" key={command.id}><input type="checkbox" disabled={busy || draft.allCommands} checked={draft.commandIds.includes(command.id)} onChange={(event) => {
           const ids = event.target.checked ? [...draft.commandIds, command.id] : draft.commandIds.filter((id) => id !== command.id)
           setDraft({ ...draft, commandIds: ids })

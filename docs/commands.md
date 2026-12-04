@@ -19,8 +19,9 @@ view. Use the question-mark buttons for field help.
 
 ## Settings per channel
 
-Commands, chat reactions, announcements and filters are saved for each channel.
-Limits, AI personalities and AI settings are shared by all channels.
+Commands, chat reactions, announcements, filters, limits and user restrictions are
+saved for each channel.
+AI personalities and AI settings are shared by all channels.
 
 **In HeetKit:** **Commands**, next to **Limits**, on Desktop or Server.
 
@@ -150,7 +151,8 @@ if an enabled command stays silent. Also check [filters](#filters) and
 
 Let moderators, VIPs or subscribers use commands more often than other viewers.
 
-**In HeetKit:** **Commands > Limits** on Desktop or Server.
+**In HeetKit:** **Commands > Limits** on Desktop or Server. Role cooldowns belong to
+the loaded [channel settings](#settings-per-channel).
 
 1. Open **Commands** and select **Limits**.
 2. Under **Who can skip cooldowns**, turn on **Moderators**, **VIP** or
@@ -259,8 +261,8 @@ Set the minimum pause between two bot replies in chat.
 
 **In HeetKit:** **Commands > Limits > Reply interval** on Desktop or Server.
 
-Enter 0–60 seconds (default 5) and select **Save**. The value stays on this
-installation; configuration transfer does not carry it. A reply that would arrive
+Enter 0–60 seconds (default 5) and select **Save**. The value belongs to the loaded
+channel settings and stays on this installation; configuration transfer does not carry it. A reply that would arrive
 sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
 Burst commands keep their own spacing.
 
@@ -310,9 +312,10 @@ after confirmation. You can save up to 50 schedules.
 
 ## User restrictions
 
-Prevent a Twitch account from using selected commands in the current channel,
-or from using AI questions across the profile. You need the account's Twitch
-username and a configured target for a channel rule. The rule only controls
+Prevent a Twitch account from using selected commands in one channel or in all
+channels. A rule belongs to the loaded [channel settings](#settings-per-channel)
+unless you check **On all channels**. You need the account's Twitch username and a
+configured target for a channel rule. The rule only controls
 HeetKit. The account can still chat and use self-service `!optout`.
 
 **In HeetKit:** **Commands > User restrictions** on Desktop or Server.
@@ -322,9 +325,8 @@ set up when no target channel is configured.
 1. Open **Commands**.
 2. In **User restrictions**, select **Add restriction**.
 3. Enter the **Twitch username**.
-4. Choose **Affected commands**. Select individual commands or **All commands,
-   including ordinary-message reactions** for a channel rule. For a profile-wide
-   AI rule, select **Block AI questions across all channels in this profile** instead.
+4. Choose **Affected commands**. Select individual commands or **All commands
+   and chat reactions**. To apply the rule in every channel, check **On all channels**.
 5. Choose **Expiry**. Use **Permanent**, **Duration** or **Local date and time**.
 6. If the rule expires, set the duration or the local date and time.
 7. Optionally enter a **Private note (one line)** of up to 200 characters.

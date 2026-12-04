@@ -11,6 +11,7 @@ from concurrent.futures import Future
 
 import pytest
 
+from app.channel_sets import parse_limits
 from app.app_settings import AIModelPair, AppSettingsStore
 from app.configuration_transfer import (
     ConfigurationTransfer, MAX_ARCHIVE, MAX_CONFIGURATION, pack_configuration, unpack_configuration,
@@ -684,20 +685,20 @@ async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(p
     roles = {"moderator": {"enabled": True, "cooldown_seconds": 15.0},
              "vip": {"enabled": True, "cooldown_seconds": 0.0},
              "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
-    source.settings.update_cooldown_priority(roles)
+    source.app.apply_limits(parse_limits(5, roles))
     encoded = source.export()["archive_base64"]
     target.apply(encoded, target.preview(encoded)["preview_token"], True)
-    assert asdict(target.settings.snapshot().cooldown_priority) == roles
-    assert target.app.settings.cooldown_priority == target.settings.snapshot().cooldown_priority
-    assert read_section(target.settings._section.path, "app")["cooldown_priority"] == roles
+    assert asdict(target.app.limits.cooldown_priority) == roles
+    assert target.app.settings.cooldown_priority == target.app.limits.cooldown_priority
+    assert target.app.channel_config.load("limits")["cooldown_priority"] == roles
 
     payload, _, _ = unpack_configuration(source.export()["archive_base64"])
     del payload["cooldown_priority"]  # An archive from 1.7.1 or earlier.
     other = profiles("priority-older")
-    other.settings.update_cooldown_priority({"subscriber": {"enabled": True, "cooldown_seconds": 5}})
+    other.app.apply_limits(parse_limits(5, {"subscriber": {"enabled": True, "cooldown_seconds": 5}}))
     encoded = pack_configuration(payload)
     other.apply(encoded, other.preview(encoded)["preview_token"], True)
-    assert other.settings.snapshot().cooldown_priority.subscriber.enabled
+    assert other.app.limits.cooldown_priority.subscriber.enabled
 
 
 @pytest.mark.parametrize("case", ["cancel", "missing_window", "invalid_extension", "write_failure"])
@@ -866,10 +867,11 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
     assert transfer.custom.get_by_name("home") is None
     transfer.custom.save({"name": "guest", "enabled": True, "responses": ["Hi"], "permission": "USER",
                           "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert management.set_reply_interval(9)["ok"]
 
     restarted = build_application(transfer.app.settings)
     try:
-        assert restarted.channel_config.key == "300"
+        assert restarted.channel_config.key == "300" and restarted.settings.reply_interval_seconds == 9
         restarted.use_channel("400")
         assert restarted.channel_config.key == "400"
         restarted.use_channel("200")
@@ -879,7 +881,16 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
 
     assert management.copy_command_set("200", False)["ok"] is False
     assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    restrictions = transfer.restrictions
+    restrictions.save({"username": "guestviewer", "command_ids": [], "expires_at": None, "note": "", "scope": "channel"},
+                      channel_id="300", user_id="555", valid_command_ids=set())
+    assert restrictions.set_channel == "300"
+    assert management.get_command_restrictions()["channel_id"] == "300"
     assert management.copy_command_set("200", True)["ok"]
     assert list(transfer.config.glob("backup-channels-200*"))
     management.select_command_set("200")
     assert transfer.custom.get_by_name("guest") is not None and transfer.custom.get_by_name("home") is None
+    assert management.get_reply_interval()["seconds"] == 9
+    assert transfer.app.services.twitch.output_limiter.interval == 9
+    assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
+    assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]

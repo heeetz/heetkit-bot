@@ -17,7 +17,7 @@ from app.config.ai_models import (GEMINI_MODEL_PRESETS, AI_PROVIDERS, DEFAULT_DE
     DEFAULT_DEEPSEEK_FALLBACK_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_FALLBACK_MODEL, MAX_AI_CONNECTIONS,
     validate_ai_provider, provider_type, custom_base_url_origin)
 from app.config.personalities import AI_PERSONALITY_PROMPTS, build_protected_shared_instructions
-from app.channel_sets import channel_key, channel_set_keys, copy_channel_set
+from app.channel_sets import ChannelLimits, channel_key, channel_set_keys, copy_channel_set, parse_limits, save_limits
 from app.container import Application
 from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
@@ -36,6 +36,7 @@ from app.configuration_transfer import MAX_TRANSFER_BODY as TRANSFER_BODY
 AI_SETUP_BODY = 256 * 1024  # 20k Unicode instructions, including JSON escaping.
 TRIGGERS_BODY = 3 * 1024 * 1024  # 100 rules with up to ten 450-byte lines and JSON escaping.
 ANNOUNCEMENTS_BODY = 768 * 1024
+_UNCHANGED = object()  # A limits save that keeps the other limit.
 
 APPLICATION_NAME = "HeetKit"
 APPLICATION_SUBTITLE = "Desktop control center for Twitch chat"
@@ -274,18 +275,28 @@ class ApplicationManagement:
                 {"id": f"custom:{command.id}", "label": prefix + command.name}
                 for command in app.custom_commands.list()]
 
+    def _restriction_channel(self) -> str | None:
+        """New channel rules belong to the channel whose command set is loaded."""
+        application = self._backend.application
+        config = getattr(application, "channel_config", None)
+        return verified_user_id(config.key if config is not None else None) or verified_user_id(
+            application.services.settings.twitch_channel_user_id)
+
     @operation(write=False, passthrough_errors=True)
     def get_command_restrictions(self) -> dict[str, object]:
         try:
             services = self._backend.application.services
             if getattr(services, "ai_user_blocks", None) is not None:
                 services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, services.settings.twitch_channel_user_id)
+            channel_id = self._restriction_channel()
+            # The list shows this channel's rules and rules for all channels.
             return {"ok": True,
-                "channel_id": verified_user_id(services.settings.twitch_channel_user_id),
+                "channel_id": channel_id,
                 "commands": self._restriction_commands(),
                 "restrictions": [{**asdict(rule), "command_ids": list(rule.command_ids),
                                   "identity_state": "verified" if rule.twitch_user_id else "unresolved"}
-                                 for rule in services.command_restrictions.list()]}
+                                 for rule in services.command_restrictions.list()
+                                 if rule.scope == "global_ai" or rule.channel_id in (None, channel_id)]}
         except (OSError, ValueError):
             return {"ok": False, "error_code": "management.could_not_load_private_restrictions_check", "error_params": {}}
 
@@ -301,7 +312,7 @@ class ApplicationManagement:
                 raise UserError("command_restrictions.unexpected_or_missing_restriction_fields")
             username = normalize_ai_username(data["username"])
             services = self._backend.application.services
-            channel_id = verified_user_id(services.settings.twitch_channel_user_id)
+            channel_id = self._restriction_channel()
             store = services.command_restrictions
             scope = data.get("scope", "channel")
             if scope not in ("channel", "global_ai"):
@@ -317,7 +328,7 @@ class ApplicationManagement:
                     raise UserError("management.configure_verified_numeric_twitch_channel_id")
                 configured_channel = channel_id
                 user_id = await self._resolve_management_user(username, channel_id)
-                if configured_channel != verified_user_id(services.settings.twitch_channel_user_id):
+                if configured_channel != self._restriction_channel():
                     raise UserError("management.configured_channel_changed_during_lookup_refresh")
                 if scope == "global_ai":
                     channel_id = None
@@ -1303,6 +1314,9 @@ class ApplicationManagement:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
                 copy_channel_set(config.root.parent, config.key, target)
+                # Blocked users travel with the set; rules for all channels need no copy.
+                if verified_user_id(config.key) and verified_user_id(target):
+                    self._backend.application.services.command_restrictions.copy_channel(config.key, target)
         except OSError:
             return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
         except ValueError as error:
@@ -1311,37 +1325,39 @@ class ApplicationManagement:
 
     @operation(write=False, passthrough_errors=True)
     def get_reply_interval(self) -> dict[str, object]:
-        return {"ok": True, "seconds": self._app_settings.snapshot().chat.reply_interval_seconds}
+        return {"ok": True, "seconds": self._backend.application.limits.reply_interval_seconds}
 
     @operation(write=True, passthrough_errors=True)
     def set_reply_interval(self, seconds: object) -> dict[str, object]:
-        """Save, then apply to the one limiter that spaces every outgoing bot message."""
-        try:
-            value = self._app_settings.update_reply_interval(seconds).chat.reply_interval_seconds
-        except OSError:
-            return {"ok": False, "error_code": "management.could_not_save_reply_interval", "error_params": {}}
-        except ValueError as error:
-            return error_result(error)
-        application = self._backend.application
-        application.settings.reply_interval_seconds = value
-        application.services.twitch.output_limiter.interval = value
-        return {"ok": True, "seconds": value}
+        """Save to the loaded channel set, then apply to the limiter that spaces every bot message."""
+        limits = self._save_limits(seconds, _UNCHANGED, "management.could_not_save_reply_interval")
+        return limits if isinstance(limits, dict) else {"ok": True, "seconds": limits.reply_interval_seconds}
 
     @operation(write=False, passthrough_errors=True)
     def get_cooldown_priority(self) -> dict[str, object]:
-        return {"ok": True, "roles": asdict(self._app_settings.snapshot().cooldown_priority)}
+        return {"ok": True, "roles": asdict(self._backend.application.limits.cooldown_priority)}
 
     @operation(write=True, passthrough_errors=True)
     def set_cooldown_priority(self, roles: object) -> dict[str, object]:
-        """Save, then apply to the dispatcher, which reads the live runtime settings."""
+        """Save to the loaded channel set, then apply to the dispatcher's live settings."""
+        limits = self._save_limits(_UNCHANGED, roles, "management.could_not_save_cooldown_priority")
+        return limits if isinstance(limits, dict) else {"ok": True, "roles": asdict(limits.cooldown_priority)}
+
+    def _save_limits(self, seconds: object, roles: object, failure: str) -> ChannelLimits | dict[str, object]:
+        application = self._backend.application
+        config = application.channel_config
         try:
-            value = self._app_settings.update_cooldown_priority(roles).cooldown_priority
+            with config.lock:
+                loaded = application.limits
+                limits = parse_limits(loaded.reply_interval_seconds if seconds is _UNCHANGED else seconds,
+                                      asdict(loaded.cooldown_priority) if roles is _UNCHANGED else roles)
+                save_limits(config, limits, loaded)
+                application.apply_limits(limits)
         except OSError:
-            return {"ok": False, "error_code": "management.could_not_save_cooldown_priority", "error_params": {}}
+            return {"ok": False, "error_code": failure, "error_params": {}}
         except ValueError as error:
             return error_result(error)
-        self._backend.application.settings.cooldown_priority = value
-        return {"ok": True, "roles": asdict(value)}
+        return limits
 
     @operation(write=False, passthrough_errors=True)
     def get_setup_guide(self) -> dict[str, object]:

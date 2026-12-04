@@ -10,15 +10,21 @@ import json
 import logging
 import re
 import shutil
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app.app_settings import ChatSettingsModel
+from app.config.cooldown_priority import CooldownPriority, parse_cooldown_priority
 from app.config_file import CONFIG_NAME, CONFIG_VERSION, ConfigFile, _lock_for, encode, new_backup_dir, write_atomic
+from app.settings_models import parse
 from app.runtime_paths import DEFAULT_FILTERS, DEFAULT_TRIGGERS, FILTER_NAMES, _copy_if_missing
 
 CHANNELS_DIR = "channels"
 # The set used while no channel is configured; the first configured channel adopts it.
 UNASSIGNED = "unassigned"
 CHANNEL_SECTIONS = ("commands", "custom_commands", "triggers", "announcements", "fun")
+# Role cooldowns and the reply interval; a set without them uses the profile values.
+LIMITS = "limits"
 BACKUP_NAME = "backup-channels"
 # Which set is loaded for which connected channel: {"connected": key, "set": key}.
 SELECTION_NAME = "selection.json"
@@ -28,6 +34,42 @@ logger = logging.getLogger(__name__)
 
 def channel_key(channel_user_id: object) -> str:
     return channel_user_id if isinstance(channel_user_id, str) and re.fullmatch(r"\d{1,32}", channel_user_id) else UNASSIGNED
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelLimits:
+    reply_interval_seconds: int
+    cooldown_priority: CooldownPriority
+
+    def payload(self) -> dict[str, object]:
+        return {"version": 1, "reply_interval_seconds": self.reply_interval_seconds,
+                "cooldown_priority": asdict(self.cooldown_priority)}
+
+
+def parse_limits(reply_interval_seconds: object, cooldown_priority: object) -> ChannelLimits:
+    interval = parse(ChatSettingsModel, {"reply_interval_seconds": reply_interval_seconds}).reply_interval_seconds
+    return ChannelLimits(interval, parse_cooldown_priority(cooldown_priority))
+
+
+def read_limits(config: ConfigFile, default: ChannelLimits) -> ChannelLimits:
+    try:
+        payload = config.load(LIMITS)
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError):
+        logger.warning("Could not read the channel limits; using the profile limits")
+        return default
+    try:
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            raise ValueError
+        return parse_limits(payload.get("reply_interval_seconds"), payload.get("cooldown_priority"))
+    except ValueError:
+        logger.warning("Ignoring invalid channel limits; using the profile limits")
+        return default
+
+
+def save_limits(config: ConfigFile, limits: ChannelLimits, loaded: ChannelLimits) -> None:
+    config.section(LIMITS).save(limits.payload(), recovered=loaded.payload(), version=1)
 
 
 class ChannelConfigFile(ConfigFile):
