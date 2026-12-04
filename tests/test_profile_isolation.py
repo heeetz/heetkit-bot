@@ -10,6 +10,7 @@ import keyring
 from app.app_settings import AppSettingsStore
 from app.config.settings import Settings, load_settings_with_credentials
 from app.credentials import CredentialName, CredentialStore
+from app.channel_sets import CHANNELS_DIR, UNASSIGNED, prepare_channel_set
 from app.runtime_paths import DEFAULT_FILTERS, FILTER_NAMES, RuntimePaths, prepare_runtime_data
 from app.runtime_state import RuntimeState
 from app import webview_host
@@ -100,8 +101,9 @@ def test_clean_profile_never_imports_checkout_state_and_config_reset_preserves_a
     assert RuntimeState(ConfigFile(paths.config_file)).available_personalities == ('neutral',)
     assert RuntimeState(ConfigFile(paths.config_file)).profile_instructions == ''
     assert read_section(paths.config_file, "triggers")['triggers'] == []
+    prepare_channel_set(paths.config, UNASSIGNED)
     for filename in FILTER_NAMES:
-        assert (paths.filters / filename).read_bytes() == (DEFAULT_FILTERS / filename).read_bytes()
+        assert (paths.config / CHANNELS_DIR / UNASSIGNED / 'filters' / filename).read_bytes() == (DEFAULT_FILTERS / filename).read_bytes()
     paths.tokens.write_bytes(b'kept token')
     paths.database.write_bytes(b'kept database')
     shutil.rmtree(paths.config)
@@ -118,7 +120,8 @@ def test_profile_upgrade_preserves_all_local_files_and_custom_personalities(tmp_
     state = RuntimeState(ConfigFile(paths.config_file))
     state.create_ai_personality('my-style', 'User style with {literal braces}')
     state.save_active_ai_personality('my-style')
-    files = [*(paths.filters / name for name in FILTER_NAMES)]
+    prepare_channel_set(paths.config, UNASSIGNED)
+    files = [*(paths.config / CHANNELS_DIR / UNASSIGNED / 'filters' / name for name in FILTER_NAMES)]
     for path in files:
         path.write_text('local data', encoding='utf-8')
     snapshots = {path: path.read_bytes() for path in [*files, paths.config_file]}

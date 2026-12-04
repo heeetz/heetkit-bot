@@ -20,6 +20,7 @@ from app.command_restrictions import CommandRestrictionStore
 from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
+from app.channel_sets import ChannelConfigFile, CHANNELS_DIR, channel_key, prepare_channel_set
 from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
 from app.fate_command import FATE_ID, install_fate
@@ -52,6 +53,8 @@ class Application:
     dispatcher: CommandDispatcher
     custom_commands: CustomCommandStore | None = None
     announcements: AnnouncementStore | None = None
+    channel_config: ChannelConfigFile | None = None
+    message_triggers: MessageTriggerStore | None = None
     ai_playground: AIPlayground = field(init=False)
     announcement_scheduler: AnnouncementScheduler | None = field(init=False, default=None)
 
@@ -67,18 +70,45 @@ class Application:
             await leaderboards.start()
         if getattr(self.services, "analytics", None) is not None:
             await self.services.analytics.start()
+        self._load_filters()
+        if self.announcement_scheduler is not None:
+            self.announcement_scheduler.start()
+
+    @property
+    def filters_directory(self):
+        return self.channel_config.filters if self.channel_config is not None else RuntimePaths.default().filters
+
+    def _load_filters(self) -> None:
         # Optional filter files should not prevent the rest of the app from starting.
         try:
             from app.services.filter_loader import load_filters_from_directory
-            load_filters_from_directory(
-                self.services.filter_manager,
-                directory_path=str(RuntimePaths.default().filters),
-            )
+            load_filters_from_directory(self.services.filter_manager, directory_path=str(self.filters_directory))
         except Exception:
             logger = logging.getLogger(__name__)
             logger.exception("Filter loading failed unexpectedly; existing rules remain active")
+
+    def use_channel(self, channel_user_id: object) -> None:
+        """Load the command set of a newly configured channel; the bot is stopped meanwhile."""
+        key = channel_key(channel_user_id)
+        config = self.channel_config
+        if config is None or key == config.key:
+            return
+        prepare_channel_set(config.root.parent, key)
+        with config.lock:
+            config.key = key
+        state = self.services.runtime_state
+        load_channel_commands(self.custom_commands, config, state, self.registry)
+        self.message_triggers.reload()
+        self.announcements.reload()
+        manager = self.services.filter_manager
+        # Rules of the previous channel must not survive a missing file of this one.
+        manager.replace_blocked_words([])
+        manager.replace_blocked_phrases([])
+        manager.replace_blocked_patterns([])
+        self._load_filters()
         if self.announcement_scheduler is not None:
-            self.announcement_scheduler.start()
+            self.announcement_scheduler.reset()
+        logging.getLogger(__name__).info("Loaded the command set of the configured channel")
 
     async def shutdown(self) -> None:
         try:
@@ -124,7 +154,10 @@ def build_application(settings: Settings) -> Application:
     twitch_api.leaderboards = Leaderboards(user_repository, twitch_api, settings)
     memory = AIMemoryService(memory_repository)
     config = ConfigFile(paths.config_file)
-    runtime_state = RuntimeState(config)
+    key = channel_key(settings.twitch_channel_user_id)
+    prepare_channel_set(paths.config, key)
+    channel_config = ChannelConfigFile(paths.config / CHANNELS_DIR, key)
+    runtime_state = RuntimeState(config, channel_config=channel_config)
     ai_service = SharedAIService(
         settings,
         runtime_state=runtime_state,
@@ -140,19 +173,13 @@ def build_application(settings: Settings) -> Application:
     register_leaderboard_commands(registry)
     creation_order = CommandCreationOrder()
     custom_commands = CustomCommandStore(
-        config,
+        channel_config,
         {name for definition in registry.definitions() for name in (definition.name, *definition.aliases)}
         - YIELDING_BUILTINS,
         namespace_lock=runtime_state.command_namespace_lock,
         creation_order=creation_order,
     )
-    migrate_tg(custom_commands, config)
-    install_fate(custom_commands, config)
-    runtime_state.bind_custom_commands(custom_commands)
-    runtime_state.configure_commands(registry.definitions())
-    for name in YIELDING_BUILTINS:
-        if custom_commands.get_by_name(name) and not runtime_state.has_saved_command_override(name):
-            runtime_state.remove_builtin_command(name)
+    load_channel_commands(custom_commands, channel_config, runtime_state, registry, reload=False)
     services = ApplicationServices(
         users=user_repository,
         memory=memory,
@@ -170,7 +197,7 @@ def build_application(settings: Settings) -> Application:
     )
     services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, settings.twitch_channel_user_id)
     services.command_restrictions.rename_command("fate", f"custom:{FATE_ID}")
-    message_triggers = MessageTriggerStore(config, creation_order=creation_order)
+    message_triggers = MessageTriggerStore(channel_config, creation_order=creation_order)
     dispatcher = CommandDispatcher(
         registry=registry,
         cooldowns=CooldownManager(),
@@ -192,5 +219,20 @@ def build_application(settings: Settings) -> Application:
         registry=registry,
         custom_commands=custom_commands,
         dispatcher=dispatcher,
-        announcements=AnnouncementStore(config),
+        announcements=AnnouncementStore(channel_config),
+        channel_config=channel_config,
+        message_triggers=message_triggers,
     )
+
+
+def load_channel_commands(custom_commands, config, runtime_state, registry, *, reload=True) -> None:
+    """Custom and built-in commands of the active channel set, legacy entries migrated."""
+    if reload:
+        custom_commands.reload()
+    migrate_tg(custom_commands, config)
+    install_fate(custom_commands, config)
+    runtime_state.bind_custom_commands(custom_commands)
+    runtime_state.configure_commands(registry.definitions())
+    for name in YIELDING_BUILTINS:
+        if custom_commands.get_by_name(name) and not runtime_state.has_saved_command_override(name):
+            runtime_state.remove_builtin_command(name)

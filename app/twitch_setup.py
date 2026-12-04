@@ -345,6 +345,7 @@ class TwitchSetup:
                 selected_preset_id=selected_preset_id)
             for name, value in values.items():
                 setattr(self.settings, name, value)
+            self.runtime.application.use_channel(target.channel_user_id)
             self.credentials.validation[CredentialName.TWITCH_CLIENT_SECRET] = "not_tested"
         finally:
             self.policy.resume_after_setup(manual_running=manual_running)

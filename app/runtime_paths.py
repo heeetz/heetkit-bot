@@ -61,6 +61,7 @@ class RuntimePaths:
 
     @property
     def filters(self) -> Path:
+        # The 1.x profile-wide filters; app/channel_sets.py moves them into a channel set.
         return self.config / "filters"
 
     @property
@@ -112,10 +113,9 @@ def prepare_runtime_data(
     """Seed missing profile defaults and return the canonical runtime locations."""
     paths = paths or RuntimePaths.default()
     try:
-        for directory in (paths.config, paths.data, paths.auth, paths.cache, paths.filters):
+        for directory in (paths.config, paths.data, paths.auth, paths.cache):
             directory.mkdir(parents=True, exist_ok=True)
-        for filename in FILTER_NAMES:
-            _copy_if_missing(DEFAULT_FILTERS / filename, paths.filters / filename)
+        # Filters are seeded per channel set (app/channel_sets.py).
         migrate_config(paths.config, DEFAULT_TRIGGERS)
     except OSError as error:
         raise RuntimeDataError("Could not prepare the application data directory") from error

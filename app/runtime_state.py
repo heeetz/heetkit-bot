@@ -46,6 +46,8 @@ class RuntimeState:
     def __init__(
         self,
         config: ConfigFile | None = None,
+        *,
+        channel_config: ConfigFile | None = None,
     ) -> None:
         self._lock = RLock()
         self._command_defaults: dict[str, CommandSettings] = {}
@@ -57,7 +59,9 @@ class RuntimeState:
         self.server_stream_status: Callable[[], str] | None = None
         self._command_settings: dict[str, CommandSettings] = {}
         self._persisted_command_overrides: dict[str, CommandSettingsOverride] = {}
-        self._command_section = None if config is None else config.section("commands")
+        # Built-in command settings belong to the active channel set when there is one.
+        commands_config = channel_config or config
+        self._command_section = None if commands_config is None else commands_config.section("commands")
         self._personality_section = None if config is None else config.section("personalities")
         self._ai_memory_enabled = AI_MEMORY_ENABLED
         personality_settings = (

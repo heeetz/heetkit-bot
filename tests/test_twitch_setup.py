@@ -30,7 +30,7 @@ def setup(request, tmp_path):
     secrets.replace(CredentialName.TWITCH_CLIENT_SECRET, "synthetic-old-secret")
     manager = (ServerCredentialManager if request.param == "server" else CredentialManager)({}, secrets)
     policy = SimpleNamespace(suspend_for_setup=AsyncMock(), resume_after_setup=Mock(), desired_running=False)
-    runtime = SimpleNamespace(application=SimpleNamespace(settings=settings))
+    runtime = SimpleNamespace(application=SimpleNamespace(settings=settings, use_channel=Mock()))
     oauth = (ServerOAuth(redirect_uri="http://localhost:4343/oauth/callback")
         if request.param == "server" else DesktopOAuth(
             wait=lambda coroutine, **kwargs: asyncio.run(coroutine), timeout_error=TimeoutError,
@@ -49,6 +49,8 @@ def test_target_only_save_preserves_bot_authorization(setup):
     else:
         result = service.desktop_update_twitch_settings("otherchannel", "300")
     assert result["ok"] and result["requires_reconnect"]
+    if host == "server":  # Desktop loads the channel's command set when it reconnects.
+        service.runtime.application.use_channel.assert_called_once_with("300")
     assert service.token_path.read_bytes() == b"synthetic-bot-authorization"
     assert service.store.snapshot().twitch.channel == "otherchannel"
     assert not service.requires_restart(service.store.snapshot().twitch)

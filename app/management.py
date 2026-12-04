@@ -578,13 +578,14 @@ class ApplicationManagement:
 
     @operation(write=False)
     def get_filters(self) -> dict[str, object]:
-        return get_filter_settings(self._backend.application.services.filter_manager)
+        application = self._backend.application
+        return get_filter_settings(application.services.filter_manager, application.filters_directory)
 
     async def _change_filters(self, payload: object, *, save: bool) -> None:
         parsed = validate_filter_input(payload)
         manager = self._backend.application.services.filter_manager
         if save:
-            save_filter_settings(manager, parsed)
+            save_filter_settings(manager, parsed, self._backend.application.filters_directory)
         else:
             apply_filter_settings(manager, parsed)
 

@@ -201,6 +201,8 @@ class ConfigurationTransfer:
         self.triggers = application.dispatcher._message_triggers
         self.announcements = application.announcements
         self.config_file = app_settings._section.file
+        # Commands, reactions, announcements and filters of the active channel set.
+        self.channel_file = application.channel_config
         self.config = self.config_file.path.parent
         self.pending = {}
 
@@ -209,7 +211,7 @@ class ConfigurationTransfer:
         with ExitStack() as stack:
             for lock in (self.state.command_namespace_lock, self.settings._lock,
                          self.restrictions._lock, self.blocks._lock, self.triggers._lock, self.announcements._lock,
-                         self.config_file.lock):
+                         self.config_file.lock, self.channel_file.lock):
                 stack.enter_context(lock)
             yield
 
@@ -405,8 +407,8 @@ class ConfigurationTransfer:
                                if "cooldown_priority" in payload else self.settings.snapshot().cooldown_priority)
 
     def paths(self):
-        return [self.config_file.path, self.blocks._path,
-                *(self.config / "filters" / name for name in FILTER_NAMES), self.restrictions._path]
+        return [self.config_file.path, self.channel_file.path, self.blocks._path,
+                *(self.channel_file.filters / name for name in FILTER_NAMES), self.restrictions._path]
 
     def originals(self):
         originals = {}
@@ -544,9 +546,10 @@ class ConfigurationTransfer:
         # Existing recovery rules refuse corrupt/future local settings. Exact import
         # backups additionally preserve every affected file, even fully valid ones.
         original = originals[self.config_file.path]
-        document = self.config_file.checked(original, {"commands": None, "custom_commands": 2, "personalities": None,
-                                                       "app": APP_SETTINGS_VERSION, "triggers": 1,
-                                                       "announcements": 1})
+        document = self.config_file.checked(original, {"personalities": None, "app": APP_SETTINGS_VERSION})
+        channel_original = originals[self.channel_file.path]
+        channel_document = self.channel_file.checked(channel_original, {"commands": None, "custom_commands": 2,
+                                                                        "triggers": 1, "announcements": 1})
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
@@ -554,19 +557,22 @@ class ConfigurationTransfer:
                        "cooldown_priority": asdict(parsed.cooldown_priority)}
         # The imported list replaces !fate too, so a deleted !fate is not installed again.
         installed = tuple(dict.fromkeys((*self.custom.installed_defaults, "fate")))
-        sections = {
+        sections = {"personalities": parsed.personality, "app": app_payload}
+        channel_sections = {
             "commands": {name: value.to_json() for name, value in overrides.items() if not value.is_empty},
             "custom_commands": self.custom.payload(parsed.customs.values(), installed),
-            "personalities": parsed.personality, "app": app_payload,
             "triggers": {"version": 1, "triggers": [item.to_json() for item in parsed.triggers]},
             "announcements": {"version": 1, "announcements": [item.to_json() for item in parsed.announcements]},
         }
         if original is not None:
             self.config_file.preserve(original)
+        if channel_original is not None:
+            self.channel_file.preserve(channel_original)
         preserve_settings_recovery(self.blocks._path, None, version=1)
         files = {self.config_file.path: encode_config({**document, **sections}),
+                 self.channel_file.path: encode_config({**channel_document, **channel_sections}),
                  self.blocks._path: _encode(self.blocks._payload(()))}
-        for path, rules in zip(self.paths()[2:5], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
+        for path, rules in zip(self.paths()[3:6], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
             files[path] = "".join(f"{rule}\n" for rule in rules).encode("utf-8")
         migrated_rules = self.restrictions.migrated_ai_rules(parsed.users, self.app.settings.twitch_channel_user_id)
         if migrated_rules != self.restrictions._rules:

@@ -51,6 +51,7 @@ def seed():
         "fallback_model": "gemini-synthetic-fallback"}},
         "personalities": {"active_personality": "neutral", "overrides": {"neutral": "Synthetic saved personality."}, "profile_instructions": ""},
         "commands": {"ask": {"stream_availability": "live_only"}}}, recovered={})
+    paths.filters.mkdir(exist_ok=True)  # A 1.x profile: the first start moves it into the channel set.
     (paths.filters / "blocked_words.txt").write_text("syntheticblocked\n")
     paths.tokens.write_text(json.dumps({"100": {"user_id": "100", "token": "synthetic-access", "refresh": "synthetic-refresh-0"}}))
     paths.tokens.chmod(0o600)

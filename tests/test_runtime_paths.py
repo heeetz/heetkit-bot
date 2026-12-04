@@ -8,7 +8,8 @@ from sqlalchemy.engine import make_url
 from app.app_settings import AppSettingsStore
 from app.config_file import LEGACY_FILES, ConfigFile
 from app.custom_commands import CustomCommandStore
-from app.runtime_paths import RuntimePaths, prepare_runtime_data
+from app.channel_sets import CHANNELS_DIR, UNASSIGNED, prepare_channel_set
+from app.runtime_paths import DEFAULT_FILTERS, DEFAULT_TRIGGERS, RuntimePaths, prepare_runtime_data
 from app.runtime_state import RuntimeState
 
 
@@ -29,9 +30,7 @@ def test_missing_files_create_directories_and_seed_filter_defaults(tmp_path: Pat
     assert not paths.tokens.exists()
     assert token_file == str(paths.tokens)
     assert make_url(database_url).database == str(paths.database)
-    (paths.filters / "blocked_patterns.txt").unlink()
-    prepare_runtime_data(database_url, paths=paths)
-    assert "safe-pattern" not in (paths.filters / "blocked_patterns.txt").read_text(encoding="utf-8")
+    assert not paths.filters.exists()  # Filters are seeded per channel set.
 
 
 def test_initialization_preserves_existing_profile_bytes(tmp_path: Path) -> None:
@@ -95,3 +94,51 @@ def test_1_6_profile_moves_into_config_json_once_with_complete_backup(tmp_path: 
     prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
     assert paths.config_file.read_bytes() == migrated
     assert list(paths.config.glob("backup-1.6*")) == [backup]
+
+
+def test_profile_wide_commands_and_filters_move_into_the_channel_set_once(tmp_path: Path) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    sections = {"commands": {"ping": {"enabled": False}}, "custom_commands": {"version": 2, "commands": []},
+                "announcements": {"version": 1, "announcements": []}, "fun": {"version": 1}}
+    document = {**json.loads(paths.config_file.read_text(encoding="utf-8")), **sections,
+                "app": {"version": 1, "interface": {"language": "uk"}}}
+    paths.config_file.write_text(json.dumps(document), encoding="utf-8")
+    paths.filters.mkdir()
+    (paths.filters / "blocked_words.txt").write_text("ownword\n", encoding="utf-8")
+    original = paths.config_file.read_bytes()
+
+    prepare_channel_set(paths.config, "200")
+
+    channel = paths.config / CHANNELS_DIR / "200"
+    moved = json.loads((channel / "config.json").read_text(encoding="utf-8"))
+    assert moved == {"schema_version": 1, "triggers": document["triggers"], **sections}
+    assert set(json.loads(paths.config_file.read_text(encoding="utf-8"))) == {"schema_version", "app"}
+    assert (channel / "filters" / "blocked_words.txt").read_text(encoding="utf-8") == "ownword\n"
+    assert (channel / "filters" / "blocked_phrases.txt").read_bytes() == (DEFAULT_FILTERS / "blocked_phrases.txt").read_bytes()
+    assert not paths.filters.exists()
+    backup = paths.config / "backup-channels"
+    assert (backup / "config.json").read_bytes() == original
+    assert (backup / "filters" / "blocked_words.txt").read_text(encoding="utf-8") == "ownword\n"
+
+    prepare_channel_set(paths.config, "200")
+    assert list(paths.config.glob("backup-channels*")) == [backup]
+    assert json.loads((channel / "config.json").read_text(encoding="utf-8")) == moved
+
+
+def test_first_channel_takes_the_unassigned_set_and_another_starts_from_defaults(tmp_path: Path) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    prepare_channel_set(paths.config, UNASSIGNED)
+    unassigned = paths.config / CHANNELS_DIR / UNASSIGNED
+    (unassigned / "filters" / "blocked_words.txt").write_text("ownword\n", encoding="utf-8")
+
+    prepare_channel_set(paths.config, "200")
+    prepare_channel_set(paths.config, "300")
+
+    assert not unassigned.exists()
+    first, second = (paths.config / CHANNELS_DIR / key for key in ("200", "300"))
+    assert (first / "filters" / "blocked_words.txt").read_text(encoding="utf-8") == "ownword\n"
+    assert (second / "filters" / "blocked_words.txt").read_bytes() == (DEFAULT_FILTERS / "blocked_words.txt").read_bytes()
+    assert json.loads((second / "config.json").read_text(encoding="utf-8")) == {
+        "schema_version": 1, "triggers": json.loads(DEFAULT_TRIGGERS.read_text(encoding="utf-8"))}

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.channel_sets import CHANNELS_DIR, UNASSIGNED
 from app.config.settings import Settings
 from app.runtime_state import RuntimeState
 from app.container import build_application
@@ -123,8 +124,10 @@ async def test_local_protection_filters_chat_and_ai_replies_without_leaking_to_c
         finally:
             await application.shutdown()
 
-    assert {name: (configured.filters / name).read_bytes() for name in FILTER_NAMES} == saved
-    assert {name: (clean.filters / name).read_bytes() for name in FILTER_NAMES} == defaults
+    # Without a configured channel the filters live in the unassigned channel set.
+    configured_set, clean_set = (paths.config / CHANNELS_DIR / UNASSIGNED / "filters" for paths in (configured, clean))
+    assert {name: (configured_set / name).read_bytes() for name in FILTER_NAMES} == saved
+    assert {name: (clean_set / name).read_bytes() for name in FILTER_NAMES} == defaults
     assert {name: (DEFAULT_FILTERS / name).read_bytes() for name in FILTER_NAMES} == defaults
 
 

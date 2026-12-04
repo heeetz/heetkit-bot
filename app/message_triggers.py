@@ -82,10 +82,19 @@ class MessageTriggerStore:
 
     def __init__(self, config: ConfigFile, *, creation_order: CommandCreationOrder | None = None) -> None:
         self._section = config.section("triggers")
-        path = config.path
         self._lock = RLock()
         self._creation_order = creation_order or CommandCreationOrder()
         self._triggers: tuple[MessageTrigger, ...] = ()
+        self.reload()
+
+    def reload(self) -> None:
+        """Read the section again, for example after a channel switch."""
+        with self._lock:
+            self._triggers = ()
+            self._load()
+
+    def _load(self) -> None:
+        path = self._section.path
         try:
             payload = self._section.load()
         except FileNotFoundError:

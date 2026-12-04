@@ -216,7 +216,7 @@ assert paths.database.is_file()
 assert not paths.tokens.exists()
 assert paths.config_file.is_file()
 for name in ("blocked_words.txt", "blocked_phrases.txt", "blocked_patterns.txt"):
-    assert (paths.filters / name).read_bytes() == (DEFAULT_FILTERS / name).read_bytes()
+    assert (paths.config / "channels" / "unassigned" / "filters" / name).read_bytes() == (DEFAULT_FILTERS / name).read_bytes()
 assert DEFAULT_FILTERS.is_dir()
 """
     backend = subprocess.run(
