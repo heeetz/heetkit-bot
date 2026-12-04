@@ -363,14 +363,19 @@ async def test_global_ai_scope_and_legacy_management_no_invisible_blocks(api, mo
     saved = (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw}))[1]
     assert saved["ok"] and services.command_restrictions.match("999", "123", "ask")
     assert not services.command_restrictions.match("999", "123", "commands")
-    assert not (await call("POST", "/v1/ops/save_command_restriction", json={"data": {**raw, "command_ids": []}}))[1]["ok"]
+    # A rule for all channels can cover any commands.
+    every = {**raw, "username": "other", "command_ids": []}
+    monkeypatch.setattr(services.twitch, "resolve_user_id", AsyncMock(return_value="124"))
+    assert (await call("POST", "/v1/ops/save_command_restriction", json={"data": every}))[1]["ok"]
+    assert services.command_restrictions.match("999", "124", "commands")
+    monkeypatch.setattr(services.twitch, "resolve_user_id", AsyncMock(return_value="123"))
     retry = {key: row[key] for key in ("id", "username", "command_ids", "expires_at", "note", "scope")}
     assert (await call("POST", "/v1/ops/save_command_restriction", json={"data": retry}))[1]["ok"]
     assert services.command_restrictions.get(row["id"]).twitch_user_id == "123"
     # Factory reset preserves restrictions and opt-outs.
     await services.users.opt_out("456", username="other")
     assert (await call("POST", "/v1/ops/reset_all_builtin_commands", json={}))[1]["ok"]
-    assert len(services.command_restrictions.list()) == 2
+    assert len(services.command_restrictions.list()) == 3
     assert await services.users.is_storage_opted_out("456")
 
 

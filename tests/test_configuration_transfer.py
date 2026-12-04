@@ -879,7 +879,14 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
 
     assert management.copy_command_set("200", False)["ok"] is False
     assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    restrictions = transfer.restrictions
+    restrictions.save({"username": "guestviewer", "command_ids": [], "expires_at": None, "note": "", "scope": "channel"},
+                      channel_id="300", user_id="555", valid_command_ids=set())
+    assert restrictions.set_channel == "300"
+    assert management.get_command_restrictions()["channel_id"] == "300"
     assert management.copy_command_set("200", True)["ok"]
     assert list(transfer.config.glob("backup-channels-200*"))
     management.select_command_set("200")
     assert transfer.custom.get_by_name("guest") is not None and transfer.custom.get_by_name("home") is None
+    assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
+    assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]

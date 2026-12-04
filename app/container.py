@@ -14,7 +14,7 @@ from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.command_order import CommandCreationOrder
 from app.custom_commands import CustomCommandStore
 from app.announcements import AnnouncementStore, AnnouncementScheduler
-from app.ai_user_blocks import AIUserBlocklist
+from app.ai_user_blocks import AIUserBlocklist, verified_user_id
 from app.utils.output_limiter import OutputLimiter
 from app.command_restrictions import CommandRestrictionStore
 from app.message_triggers import MessageTriggerStore
@@ -107,6 +107,7 @@ class Application:
             return
         with config.lock:
             config.key = key
+        self.services.command_restrictions.set_channel = verified_user_id(key)
         state = self.services.runtime_state
         load_channel_commands(self.custom_commands, config, state, self.registry)
         self.message_triggers.reload()
@@ -209,6 +210,7 @@ def build_application(settings: Settings) -> Application:
     )
     services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, settings.twitch_channel_user_id)
     services.command_restrictions.rename_command("fate", f"custom:{FATE_ID}")
+    services.command_restrictions.set_channel = verified_user_id(key)
     message_triggers = MessageTriggerStore(channel_config, creation_order=creation_order)
     dispatcher = CommandDispatcher(
         registry=registry,

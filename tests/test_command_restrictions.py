@@ -201,6 +201,25 @@ async def test_reused_login_other_channel_and_immediate_remove(core):
     assert dispatcher._cooldowns.check_and_record.call_count == 1
 
 
+def test_loaded_channel_set_owns_channel_rules_and_copies_them(core):
+    rules = core[0]
+    home = save(rules, command_ids=["ping"])
+    rules.save(data(username="everywhere", scope="global_ai", command_ids=[]), channel_id=None, user_id="777",
+               valid_command_ids={"ask", "ping"})
+    rules.set_channel = "300"  # Another channel's settings are loaded in the connected chat.
+    assert not rules.match("200", "123", "ping")
+    assert rules.match("200", "777", "ping")
+    rules.set_channel = None
+    assert rules.match("200", "123", "ping") == home
+
+    rules.copy_channel("200", "300")
+    copied = [rule for rule in rules.list() if rule.channel_id == "300"]
+    assert [(rule.username, rule.command_ids) for rule in copied] == [("viewer", ("ping",))]
+    assert copied[0].id != home.id and rules.get(home.id) == home
+    rules.copy_channel("400", "300")  # A source without rules leaves the target empty.
+    assert not any(rule.channel_id == "300" for rule in rules.list())
+
+
 async def test_custom_stable_id_survives_rename_aliases_and_restart(core):
     rules, services, dispatcher, _, custom, _, _ = core
     command = custom.save({"name": "greet", "enabled": True, "responses": ["hi"], "permission": "USER",

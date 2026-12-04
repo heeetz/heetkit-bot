@@ -274,18 +274,28 @@ class ApplicationManagement:
                 {"id": f"custom:{command.id}", "label": prefix + command.name}
                 for command in app.custom_commands.list()]
 
+    def _restriction_channel(self) -> str | None:
+        """New channel rules belong to the channel whose command set is loaded."""
+        application = self._backend.application
+        config = getattr(application, "channel_config", None)
+        return verified_user_id(config.key if config is not None else None) or verified_user_id(
+            application.services.settings.twitch_channel_user_id)
+
     @operation(write=False, passthrough_errors=True)
     def get_command_restrictions(self) -> dict[str, object]:
         try:
             services = self._backend.application.services
             if getattr(services, "ai_user_blocks", None) is not None:
                 services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, services.settings.twitch_channel_user_id)
+            channel_id = self._restriction_channel()
+            # The list shows this channel's rules and rules for all channels.
             return {"ok": True,
-                "channel_id": verified_user_id(services.settings.twitch_channel_user_id),
+                "channel_id": channel_id,
                 "commands": self._restriction_commands(),
                 "restrictions": [{**asdict(rule), "command_ids": list(rule.command_ids),
                                   "identity_state": "verified" if rule.twitch_user_id else "unresolved"}
-                                 for rule in services.command_restrictions.list()]}
+                                 for rule in services.command_restrictions.list()
+                                 if rule.scope == "global_ai" or rule.channel_id in (None, channel_id)]}
         except (OSError, ValueError):
             return {"ok": False, "error_code": "management.could_not_load_private_restrictions_check", "error_params": {}}
 
@@ -301,7 +311,7 @@ class ApplicationManagement:
                 raise UserError("command_restrictions.unexpected_or_missing_restriction_fields")
             username = normalize_ai_username(data["username"])
             services = self._backend.application.services
-            channel_id = verified_user_id(services.settings.twitch_channel_user_id)
+            channel_id = self._restriction_channel()
             store = services.command_restrictions
             scope = data.get("scope", "channel")
             if scope not in ("channel", "global_ai"):
@@ -317,7 +327,7 @@ class ApplicationManagement:
                     raise UserError("management.configure_verified_numeric_twitch_channel_id")
                 configured_channel = channel_id
                 user_id = await self._resolve_management_user(username, channel_id)
-                if configured_channel != verified_user_id(services.settings.twitch_channel_user_id):
+                if configured_channel != self._restriction_channel():
                     raise UserError("management.configured_channel_changed_during_lookup_refresh")
                 if scope == "global_ai":
                     channel_id = None
@@ -1303,6 +1313,9 @@ class ApplicationManagement:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
                 copy_channel_set(config.root.parent, config.key, target)
+                # Blocked users travel with the set; rules for all channels need no copy.
+                if verified_user_id(config.key) and verified_user_id(target):
+                    self._backend.application.services.command_restrictions.copy_channel(config.key, target)
         except OSError:
             return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
         except ValueError as error:
