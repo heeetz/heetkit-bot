@@ -61,6 +61,7 @@ async def test_real_core_restarts_with_saved_profile_and_sqlite(monkeypatch):
     value = settings()
     paths = RuntimePaths.default()
     # Exercise the actual stores, filters, memory preference and persistent users.
+    paths.filters.mkdir(exist_ok=True)  # 1.x profile-wide filters move into the channel set.
     (paths.filters / "blocked_words.txt").write_text("syntheticblocked\n", encoding="utf-8")
     profile = AppSettings(ai=AISettings(memory_enabled=False))
     stop = asyncio.Event()

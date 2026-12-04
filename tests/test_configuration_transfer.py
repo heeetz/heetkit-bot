@@ -17,7 +17,7 @@ from app.configuration_transfer import (
 )
 from app.config.settings import Settings
 from app.container import build_application
-from app.filter_settings import apply_filter_settings, validate_filter_input
+from app.filter_settings import apply_filter_settings, save_filter_settings, validate_filter_input
 from app.management import ApplicationManagement
 from app.runtime_paths import FILTER_NAMES
 from app.webview_host import DESKTOP_OPERATIONS, WebUIBridge
@@ -816,3 +816,38 @@ async def test_personal_command_restrictions_and_notes_never_transfer(profiles):
     with pytest.raises(ValueError):
         target.preview(pack_configuration(payload))
     assert target.app.services.command_restrictions._path.read_bytes() == original
+
+
+
+async def test_channel_switch_loads_that_channels_commands_reactions_announcements_and_filters(profiles):
+    transfer = profiles("channels")
+    app, state = transfer.app, transfer.state
+    state.save_builtin_enabled("followage", False)
+    state.save_profile_instructions("Profile instructions.")
+    transfer.custom.save({"name": "hello", "enabled": True, "responses": ["Hi {sender}!"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    transfer.triggers.save([{"id": "hello", "enabled": True, "match_mode": "exact", "text": "hello",
+                             "case_sensitive": False, "probability": 1, "cooldown_seconds": 5,
+                             "responses": ["Welcome"]}])
+    transfer.announcements.save([{"name": "First", "enabled": True, "messages": ["First channel"],
+                                  "message_mode": "single", "interval_seconds": 600, "min_messages": 0,
+                                  "stream_availability": "anytime"}])
+    save_filter_settings(app.services.filter_manager, validate_filter_input(
+        {"words": ["firstword"], "phrases": [], "patterns": []}), app.filters_directory)
+    first = transfer.snapshot()
+
+    app.use_channel("300")
+    second = transfer.snapshot()
+    assert [item["name"] for item in second["custom_commands"]] == ["fate"]  # Defaults of a new channel.
+    assert second["commands"]["followage"]["enabled"] is True
+    assert second["announcements"] == [] and all(item["id"] != "hello" for item in second["triggers"])
+    assert "firstword" not in second["filters"]["words"]
+    assert second["personalities"] == first["personalities"]  # Personalities stay profile-wide.
+    transfer.custom.save({"name": "only300", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+
+    app.use_channel("200")
+    assert transfer.snapshot() == first
+    app.use_channel("300")
+    assert transfer.custom.get_by_name("only300") is not None
+    assert transfer.custom.get_by_name("hello") is None

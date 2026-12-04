@@ -1,0 +1,96 @@
+"""Per-channel command sets: built-in command settings, custom commands, reactions,
+announcements and filters live in ``config/channels/<channel user ID>/``.
+
+The profile-wide ``config.json`` keeps the app settings and AI personalities.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+from pathlib import Path
+
+from app.config_file import CONFIG_NAME, CONFIG_VERSION, ConfigFile, _lock_for, encode, new_backup_dir, write_atomic
+from app.runtime_paths import DEFAULT_FILTERS, DEFAULT_TRIGGERS, FILTER_NAMES, _copy_if_missing
+
+CHANNELS_DIR = "channels"
+# The set used while no channel is configured; the first configured channel adopts it.
+UNASSIGNED = "unassigned"
+CHANNEL_SECTIONS = ("commands", "custom_commands", "triggers", "announcements", "fun")
+BACKUP_NAME = "backup-channels"
+
+logger = logging.getLogger(__name__)
+
+
+def channel_key(channel_user_id: object) -> str:
+    return channel_user_id if isinstance(channel_user_id, str) and re.fullmatch(r"\d{1,32}", channel_user_id) else UNASSIGNED
+
+
+class ChannelConfigFile(ConfigFile):
+    """The active channel's ``config.json``; every section of it follows a switch."""
+
+    def __init__(self, root: Path, key: str) -> None:
+        self.root, self.key = root, key
+        # One lock for every channel file: a switch waits for a save in progress.
+        self.lock = _lock_for(root)
+
+    @property
+    def path(self) -> Path:
+        return self.root / self.key / CONFIG_NAME
+
+    @property
+    def filters(self) -> Path:
+        return self.root / self.key / "filters"
+
+
+def prepare_channel_set(config_dir: Path, key: str) -> None:
+    """Move 1.x profile-wide data into ``key`` once, then make sure ``key`` exists.
+
+    The old ``config.json`` and ``filters/`` are copied to ``backup-channels`` first.
+    """
+    root = config_dir / CHANNELS_DIR
+    target = root / key
+    _move_global_data(config_dir, target)
+    if not (target / CONFIG_NAME).exists():
+        unassigned = root / UNASSIGNED
+        if key != UNASSIGNED and (unassigned / CONFIG_NAME).exists():
+            unassigned.rename(target)
+            logger.info("The first configured channel took over the unassigned command set")
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+            write_atomic(target / CONFIG_NAME, encode({
+                "schema_version": CONFIG_VERSION,
+                "triggers": json.loads(DEFAULT_TRIGGERS.read_text(encoding="utf-8"))}))
+    for filename in FILTER_NAMES:
+        _copy_if_missing(DEFAULT_FILTERS / filename, target / "filters" / filename)
+
+
+def _move_global_data(config_dir: Path, target: Path) -> None:
+    profile = ConfigFile(config_dir / CONFIG_NAME)
+    legacy_filters = config_dir / "filters"
+    try:
+        document = profile.read()
+    except (OSError, ValueError):
+        document = {}  # A missing or unreadable profile keeps its own recovery rules.
+    sections = {name: document[name] for name in CHANNEL_SECTIONS if name in document}
+    if not sections and not legacy_filters.is_dir():
+        return
+    backup = new_backup_dir(config_dir, BACKUP_NAME)
+    if profile.path.exists():
+        shutil.copy2(profile.path, backup / CONFIG_NAME)
+    if legacy_filters.is_dir():
+        shutil.copytree(legacy_filters, backup / "filters")
+    target.mkdir(parents=True, exist_ok=True)
+    # A retry after an interruption keeps the set that was already written.
+    if not (target / CONFIG_NAME).exists():
+        write_atomic(target / CONFIG_NAME, encode({"schema_version": CONFIG_VERSION, **sections}))
+    if legacy_filters.is_dir() and not (target / "filters").exists():
+        shutil.copytree(legacy_filters, target / "filters")
+    if sections:
+        profile.save({}, recovered={}, drop=CHANNEL_SECTIONS)
+    if legacy_filters.is_dir():
+        shutil.rmtree(legacy_filters)
+    logger.info("Moved commands, reactions, announcements and filters into channel set %s; originals in %s",
+                target.name, backup.name)

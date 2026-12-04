@@ -229,6 +229,15 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
+Commands, custom commands, chat reactions, announcements and filters belong to a
+channel: they live in `config/channels/<channel user ID>/` (`config.json` and
+`filters/`), while `config/config.json` keeps app settings and AI personalities. The
+first start with this layout moves the current ones into the configured channel and
+first copies `config.json` and `filters/` into `config/backup-channels/`. Without a
+configured channel they use `config/channels/unassigned/`, which the first configured
+channel takes over. Switching the connected channel loads that channel's set; a channel
+without one starts from defaults. Configuration transfer covers the active channel.
+
 The first start after the Fate change turns the former `!fate` built-in into an
 ordinary custom Random command with the same name, aliases, access, cooldowns and
 text. It first copies `config.json` into `config/backup-fate/`. A profile with more
@@ -237,5 +246,5 @@ full list stays in that backup. Older versions do not read the new command.
 
 Unreadable/future settings stay intact and refuse saves/resets. Stop, back up and repair
 only the named file. Lossy saves retain exact `<filename>.<unique-id>.recovery` copies;
-these, `backup-1.6/`, `backup-fate/` and import backups have no automatic expiry. Review/delete them separately.
+these, `backup-1.6/`, `backup-fate/`, `backup-channels/` and import backups have no automatic expiry. Review/delete them separately.
 Rotate exposed credentials at their provider and follow [SECURITY.md](../SECURITY.md).

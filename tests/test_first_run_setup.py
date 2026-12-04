@@ -4,6 +4,7 @@ import json
 import pytest
 
 from app import webview_host
+from app.channel_sets import CHANNELS_DIR
 from app.app_settings import AppSettingsStore
 from app.config.settings import Settings, load_settings_with_credentials
 from app.credentials import CredentialStore
@@ -207,12 +208,13 @@ def test_existing_owner_profile_and_keyring_survive_without_legacy_files(tmp_pat
         assert state.get_command_settings("ask").enabled is False
     finally:
         backend.close()
-    # Only the one-time !fate install adds a section.
-    config = before.pop(paths.config_file)
+    # Commands move into the channel set; only the one-time !fate install adds a section.
+    config = json.loads(before.pop(paths.config_file))
     assert all(path.read_bytes() == content for path, content in before.items())
-    after = json.loads(paths.config_file.read_text(encoding="utf-8"))
-    assert after.pop("custom_commands")["installed_defaults"] == ["fate"]
-    assert after == json.loads(config)
+    channel = json.loads((paths.config / CHANNELS_DIR / "200" / "config.json").read_text(encoding="utf-8"))
+    assert channel.pop("custom_commands")["installed_defaults"] == ["fate"]
+    assert channel == {"schema_version": config["schema_version"], "commands": config.pop("commands")}
+    assert json.loads(paths.config_file.read_text(encoding="utf-8")) == config
     assert not list(tmp_path.rglob(".env"))
 
 
