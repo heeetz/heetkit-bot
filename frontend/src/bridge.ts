@@ -8,6 +8,8 @@ export interface AppStatus {
   twitch_recovery?: { reason: string; cause?: string; attempt: number; elapsed_seconds: number; next_retry_seconds: number | null } | null
   uptime_seconds: number
   channel: string
+  /** Channel user ID (or "unassigned") whose commands, reactions, announcements and filters are loaded. */
+  command_set?: string
   leaderboard_channel_id?: string | null
   account: string
   operation?: BrowserOperation
@@ -122,6 +124,19 @@ export interface CommandSettingsMetadata {
 }
 
 export type PriorityRoleName = 'moderator' | 'vip' | 'subscriber'
+export interface CommandSet {
+  key: string
+  /** Saved or connected channel name; empty for an unknown channel. */
+  name: string
+  saved: boolean
+}
+
+export interface CommandSetsResponse extends ActionResult {
+  active?: string
+  connected?: string
+  sets?: CommandSet[]
+}
+
 export type CooldownPriority = Record<PriorityRoleName, { enabled: boolean; cooldown_seconds: number }>
 
 export interface CommandsResponse {
@@ -741,6 +756,9 @@ export interface PythonApi {
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>
   set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
+  get_command_sets(): Promise<CommandSetsResponse>
+  select_command_set(key: string): Promise<CommandSetsResponse>
+  copy_command_set(target: string, confirmed: boolean): Promise<CommandSetsResponse>
   get_cooldown_priority(): Promise<ActionResult & { roles?: CooldownPriority }>
   set_cooldown_priority(roles: CooldownPriority): Promise<ActionResult & { roles?: CooldownPriority }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>

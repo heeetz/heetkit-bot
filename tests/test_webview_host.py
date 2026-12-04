@@ -479,6 +479,7 @@ def test_bridge_reads_shared_runtime_status() -> None:
     application = SimpleNamespace(
         services=SimpleNamespace(runtime_state=runtime_state),
         settings=SimpleNamespace(twitch_channel="channel", twitch_bot_username="bot", twitch_channel_user_id="200"),
+        channel_config=SimpleNamespace(key="300"),
     )
     backend = SimpleNamespace(application=application)
 
@@ -491,6 +492,7 @@ def test_bridge_reads_shared_runtime_status() -> None:
         "twitch_recovery": None,
         "uptime_seconds": 42,
         "channel": "channel",
+        "command_set": "300",
         "leaderboard_channel_id": "200",
         "account": "bot",
     }
@@ -720,6 +722,7 @@ def twitch_authorization_bridge(tmp_path, *, running=True, state="auth_required"
 
     application = SimpleNamespace(
         services=SimpleNamespace(runtime_state=runtime_state, twitch=SimpleNamespace(begin_authorization=begin_authorization)), settings=settings,
+        channel_config=SimpleNamespace(key="200"),
     )
     return WebUIBridge(
         cast(AsyncioBackendHost, SimpleNamespace(application=application, submit=complete_bridge_coroutine)),

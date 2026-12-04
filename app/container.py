@@ -20,7 +20,9 @@ from app.command_restrictions import CommandRestrictionStore
 from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
-from app.channel_sets import ChannelConfigFile, CHANNELS_DIR, channel_key, prepare_channel_set
+from app.channel_sets import (
+    ChannelConfigFile, CHANNELS_DIR, channel_key, prepare_channel_set, save_selection, selected_set,
+)
 from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
 from app.fate_command import FATE_ID, install_fate
@@ -88,12 +90,21 @@ class Application:
             logger.exception("Filter loading failed unexpectedly; existing rules remain active")
 
     def use_channel(self, channel_user_id: object) -> None:
-        """Load the command set of a newly configured channel; the bot is stopped meanwhile."""
-        key = channel_key(channel_user_id)
+        """A newly connected channel loads its own command set."""
+        connected = channel_key(channel_user_id)
         config = self.channel_config
-        if config is None or key == config.key:
+        if config is None or connected == config.connected:
             return
+        config.connected = connected
+        self.load_command_set(connected)
+
+    def load_command_set(self, key: str) -> None:
+        """Load another channel's set, kept until the connected channel changes."""
+        config = self.channel_config
         prepare_channel_set(config.root.parent, key)
+        save_selection(config.root, config.connected, key)
+        if key == config.key:
+            return
         with config.lock:
             config.key = key
         state = self.services.runtime_state
@@ -154,9 +165,10 @@ def build_application(settings: Settings) -> Application:
     twitch_api.leaderboards = Leaderboards(user_repository, twitch_api, settings)
     memory = AIMemoryService(memory_repository)
     config = ConfigFile(paths.config_file)
-    key = channel_key(settings.twitch_channel_user_id)
-    prepare_channel_set(paths.config, key)
-    channel_config = ChannelConfigFile(paths.config / CHANNELS_DIR, key)
+    connected = channel_key(settings.twitch_channel_user_id)
+    prepare_channel_set(paths.config, connected)
+    key = selected_set(paths.config / CHANNELS_DIR, connected)
+    channel_config = ChannelConfigFile(paths.config / CHANNELS_DIR, key, connected)
     runtime_state = RuntimeState(config, channel_config=channel_config)
     ai_service = SharedAIService(
         settings,

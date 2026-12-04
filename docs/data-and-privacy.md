@@ -236,7 +236,10 @@ first start with this layout moves the current ones into the configured channel 
 first copies `config.json` and `filters/` into `config/backup-channels/`. Without a
 configured channel they use `config/channels/unassigned/`, which the first configured
 channel takes over. Switching the connected channel loads that channel's set; a channel
-without one starts from defaults. Configuration transfer covers the active channel.
+without one starts from defaults. The Commands page can load another channel's set
+until the connected channel changes (`config/channels/selection.json`), and copy the
+loaded set to another channel; the replaced set moves to
+`config/backup-channels-<channel user ID>/`. Configuration transfer covers the loaded set.
 
 The first start after the Fate change turns the former `!fate` built-in into an
 ordinary custom Random command with the same name, aliases, access, cooldowns and
@@ -246,5 +249,5 @@ full list stays in that backup. Older versions do not read the new command.
 
 Unreadable/future settings stay intact and refuse saves/resets. Stop, back up and repair
 only the named file. Lossy saves retain exact `<filename>.<unique-id>.recovery` copies;
-these, `backup-1.6/`, `backup-fate/`, `backup-channels/` and import backups have no automatic expiry. Review/delete them separately.
+these, `backup-1.6/`, `backup-fate/`, `backup-channels*/` and import backups have no automatic expiry. Review/delete them separately.
 Rotate exposed credentials at their provider and follow [SECURITY.md](../SECURITY.md).

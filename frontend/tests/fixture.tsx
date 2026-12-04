@@ -59,6 +59,7 @@ const operations: Record<string, (payload: any) => Promise<unknown>> = {
   providers: [{ id: 'gemini', type: 'gemini', label: '', credential: { configured: true, source: 'credential_store', managed: true }, base_url: null, private_network: false, models: ['test-model'], selected_model: 'test-model', fallback_model: '' }],
   capabilities: { gemini: {}, deepseek: {}, openai: {}, custom: {} } }),
   get_reply_interval: async () => ({ ok: true, seconds: 5 }),
+  get_command_sets: async () => ({ ok: true, active: '200', connected: '200', sets: [{ key: '200', name: 'synthetic_channel', saved: true }] }),
   get_cooldown_priority: async () => ({ ok: true, roles: { moderator: { enabled: false, cooldown_seconds: 0 }, vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } } }),
   set_ai_enabled: async ({ enabled: value }: { enabled: boolean }) => {
     bridgeCalls.push(['set_ai_enabled', value])

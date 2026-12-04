@@ -17,6 +17,7 @@ from app.config.ai_models import (GEMINI_MODEL_PRESETS, AI_PROVIDERS, DEFAULT_DE
     DEFAULT_DEEPSEEK_FALLBACK_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_FALLBACK_MODEL, MAX_AI_CONNECTIONS,
     validate_ai_provider, provider_type, custom_base_url_origin)
 from app.config.personalities import AI_PERSONALITY_PROMPTS, build_protected_shared_instructions
+from app.channel_sets import channel_key, channel_set_keys, copy_channel_set
 from app.container import Application
 from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
@@ -457,6 +458,7 @@ class ApplicationManagement:
             "twitch_recovery": runtime_state.twitch_recovery,
             "uptime_seconds": uptime,
             "channel": application.settings.twitch_channel,
+            "command_set": application.channel_config.key,
             "leaderboard_channel_id": self._leaderboard_channel(),
             "account": application.settings.twitch_bot_username,
         }
@@ -1257,6 +1259,55 @@ class ApplicationManagement:
             value = credentials.effective_value(credentials.ai_key_name(kind))
             setattr(settings, kind + "_api_key", SecretStr(value) if value else None)
         load_ai_connection_keys(settings, credentials)
+
+    def _command_set_names(self) -> dict[str, str]:
+        """Saved and connected channels by channel user ID, for the command set picker."""
+        settings = self._backend.application.settings
+        names = {preset.channel_user_id: preset.display_name for preset in self._app_settings.snapshot().twitch.presets}
+        if settings.twitch_channel_user_id and settings.twitch_channel:
+            names.setdefault(settings.twitch_channel_user_id, settings.twitch_channel)
+        return names
+
+    @operation(write=False, passthrough_errors=True)
+    def get_command_sets(self) -> dict[str, object]:
+        config = self._backend.application.channel_config
+        names = self._command_set_names()
+        keys = dict.fromkeys([*channel_set_keys(config.root), *names, config.key, config.connected])
+        return {"ok": True, "active": config.key, "connected": config.connected, "sets": [
+            {"key": key, "name": names.get(key, ""), "saved": (config.root / key).is_dir()} for key in keys]}
+
+    def _command_set_key(self, key: object) -> str:
+        if not isinstance(key, str) or channel_key(key) != key:
+            raise UserError("management.unknown_command_set")
+        return key
+
+    @operation(write=True, passthrough_errors=True)
+    def select_command_set(self, key: object) -> dict[str, object]:
+        try:
+            self._backend.application.load_command_set(self._command_set_key(key))
+        except OSError:
+            return {"ok": False, "error_code": "management.could_not_load_command_set", "error_params": {}}
+        except ValueError as error:
+            return error_result(error)
+        return self.get_command_sets()
+
+    @operation(write=True, passthrough_errors=True)
+    def copy_command_set(self, target: object, confirmed: object) -> dict[str, object]:
+        """Replace another channel's set with the loaded one; the replaced set is backed up."""
+        config = self._backend.application.channel_config
+        try:
+            target = self._command_set_key(target)
+            if target == config.key:
+                raise UserError("management.unknown_command_set")
+            if confirmed is not True:
+                raise UserError("management.confirm_command_set_copy")
+            with config.lock:
+                copy_channel_set(config.root.parent, config.key, target)
+        except OSError:
+            return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
+        except ValueError as error:
+            return error_result(error)
+        return self.get_command_sets()
 
     @operation(write=False, passthrough_errors=True)
     def get_reply_interval(self) -> dict[str, object]:

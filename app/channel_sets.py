@@ -20,6 +20,8 @@ CHANNELS_DIR = "channels"
 UNASSIGNED = "unassigned"
 CHANNEL_SECTIONS = ("commands", "custom_commands", "triggers", "announcements", "fun")
 BACKUP_NAME = "backup-channels"
+# Which set is loaded for which connected channel: {"connected": key, "set": key}.
+SELECTION_NAME = "selection.json"
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +33,9 @@ def channel_key(channel_user_id: object) -> str:
 class ChannelConfigFile(ConfigFile):
     """The active channel's ``config.json``; every section of it follows a switch."""
 
-    def __init__(self, root: Path, key: str) -> None:
-        self.root, self.key = root, key
+    def __init__(self, root: Path, key: str, connected: str) -> None:
+        # ``key`` is the loaded set; ``connected`` is the channel the bot is set up for.
+        self.root, self.key, self.connected = root, key, connected
         # One lock for every channel file: a switch waits for a save in progress.
         self.lock = _lock_for(root)
 
@@ -94,3 +97,38 @@ def _move_global_data(config_dir: Path, target: Path) -> None:
         shutil.rmtree(legacy_filters)
     logger.info("Moved commands, reactions, announcements and filters into channel set %s; originals in %s",
                 target.name, backup.name)
+
+
+def channel_set_keys(root: Path) -> list[str]:
+    try:
+        return sorted(path.name for path in root.iterdir() if (path / CONFIG_NAME).is_file())
+    except FileNotFoundError:
+        return []
+
+
+def selected_set(root: Path, connected: str) -> str:
+    """The set picked for ``connected``; any other connected channel loads its own set."""
+    try:
+        selection = json.loads((root / SELECTION_NAME).read_text(encoding="utf-8"))
+        chosen = selection["set"] if selection["connected"] == connected else connected
+    except (OSError, ValueError, TypeError, KeyError):
+        return connected
+    return chosen if isinstance(chosen, str) and channel_key(chosen) == chosen and (root / chosen / CONFIG_NAME).is_file() else connected
+
+
+def save_selection(root: Path, connected: str, key: str) -> None:
+    write_atomic(root / SELECTION_NAME, encode({"connected": connected, "set": key}))
+
+
+def copy_channel_set(config_dir: Path, source: str, target: str) -> None:
+    """Replace ``target`` with a copy of ``source``; the replaced set goes to a backup."""
+    root = config_dir / CHANNELS_DIR
+    staged = root / f".{target}.copy"
+    shutil.rmtree(staged, ignore_errors=True)
+    shutil.copytree(root / source, staged)
+    if (root / target).exists():
+        backup = new_backup_dir(config_dir, f"{BACKUP_NAME}-{target}")
+        backup.rmdir()
+        (root / target).rename(backup)
+    staged.rename(root / target)
+    logger.info("Copied command set %s to %s", source, target)
