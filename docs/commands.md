@@ -262,8 +262,9 @@ Set the minimum pause between two bot replies in chat.
 **In HeetKit:** **Commands > Limits > Reply interval** on Desktop or Server.
 
 Enter 0–60 seconds (default 5) and select **Save**. The value belongs to the loaded
-channel settings and stays on this installation; configuration transfer does not carry it. A reply that would arrive
-sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
+channel settings and moves with
+[configuration transfer](data-and-privacy.md#portable-configuration-transfer). A reply
+that would arrive sooner is skipped and shows as a limiter skip in **Logs**. 0 turns the limit off.
 Burst commands keep their own spacing.
 
 ## Scheduled announcements

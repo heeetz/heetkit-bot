@@ -378,8 +378,13 @@ export interface ConfigurationExportResponse extends ActionResult {
   cancelled?: boolean
 }
 
+/** What a configuration file can carry; the first six belong to a channel. */
+export const TRANSFER_SECTIONS = ['commands', 'triggers', 'announcements', 'filters', 'restrictions', 'limits', 'personalities', 'ai'] as const
+export type TransferSection = typeof TRANSFER_SECTIONS[number]
+
 export interface ConfigurationImportSection {
   name: string
+  channel?: boolean
   incoming_count: number
   current_count: number
   /** Plain strings are data (names); facts carry a code the panel translates. */
@@ -390,6 +395,8 @@ export interface ConfigurationImportPreviewResponse extends ActionResult {
   preview_token?: string
   application_version?: string
   format_version?: number
+  /** The loaded channel settings that channel sections are imported into. */
+  channel?: string
   sections?: ConfigurationImportSection[]
   effects?: string[]
   preserved?: string[]
@@ -741,9 +748,9 @@ export interface PythonApi {
   get_app_settings(): Promise<AppSettingsResponse>
   get_profile_info(): Promise<ProfileInfo>
   open_profile_folder(): Promise<ActionResult>
-  export_configuration(): Promise<ConfigurationExportResponse>
+  export_configuration(channel: string | null, sections: TransferSection[] | null): Promise<ConfigurationExportResponse>
   preview_configuration_import(archiveBase64: string): Promise<ConfigurationImportPreviewResponse>
-  apply_configuration_import(archiveBase64: string, previewToken: string, confirmed: boolean): Promise<ConfigurationImportResponse>
+  apply_configuration_import(archiveBase64: string, previewToken: string, confirmed: boolean, sections: TransferSection[]): Promise<ConfigurationImportResponse>
   update_app_settings(startMinimized: boolean, minimizeToTray: boolean, closeToTray: boolean, autoStartBot: boolean): Promise<ActionResult>
   get_twitch_settings(): Promise<TwitchSettingsResponse>
   update_twitch_settings(targetChannel: string, targetChannelUserId: string, selectedPresetId?: string | null, clientId?: string, botUsername?: string, botUserId?: string): Promise<ActionResult>
