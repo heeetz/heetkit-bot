@@ -195,14 +195,19 @@ also deletes opt-outs and allows recollection. Confirm the local scope privately
 ## Portable configuration transfer
 
 Use **Settings > Configuration transfer** to export a ZIP, preview it on the destination
-and confirm import. Included collections replace destination settings. The preview
-expires after ten minutes. Commands, command counters, personalities, instructions, AI
-settings, role cooldowns, filters, triggers and schedules transfer, including applied session
-edits.
+and confirm import. **Export configuration** opens a window: keep **Everything** on, or
+pick a channel and the sections to include. Channel sections are commands with their
+counters, chat reactions, announcements, filters, user restrictions and limits (role
+cooldowns and the reply interval); shared sections are AI personalities with instructions
+and AI settings. The import window lists the sections the ZIP carries; turn off the ones to
+keep. Selected sections replace the destination's; channel sections go into the loaded
+channel settings. The preview expires after ten minutes. Applied session edits transfer.
 
-Keys, OAuth, management credentials, personal databases, opt-outs, private restrictions,
-machine paths and host preferences are excluded. Text in configuration can still be
-private; protect the ZIP. Legacy AI blocks merge into private restrictions on import.
+Keys, OAuth, management credentials, personal databases, opt-outs, private notes of user
+restrictions, machine paths and host preferences are excluded. An imported restriction
+replaces the loaded channel's restrictions and keeps the note of the same rule; restrictions
+on all channels with the same rule are replaced. Text in configuration can still be
+private; protect the ZIP. Legacy AI blocks merge into restrictions on import.
 Exact replaced files remain in `config/import-backups/configuration-<unique-id>/` with a
 manifest. Remove unneeded copies yourself. Interrupted multi-file replacement can need
 manual recovery from that manifest; see [configuration API](management-api.md).
@@ -229,6 +234,20 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
+Commands, custom commands, chat reactions, announcements, filters and limits (role
+cooldowns and the reply interval) belong to a channel: they live in `config/channels/<channel user ID>/` (`config.json` and
+`filters/`), while `config/config.json` keeps app settings and AI personalities. The
+first start with this layout moves the current ones into the configured channel and
+first copies `config.json` and `filters/` into `config/backup-channels/`. Without a
+configured channel they use `config/channels/unassigned/`, which the first configured
+channel takes over. Switching the connected channel loads that channel's set; a channel
+without one starts from defaults, and a set without its own limits uses the limits saved in
+`config/config.json`. The Commands page can load another channel's set
+until the connected channel changes (`config/channels/selection.json`), and copy the
+loaded set to another channel; the replaced set moves to
+`config/backup-channels-<channel user ID>/`. Configuration transfer exports a chosen
+channel's set and imports into the loaded set.
+
 The first start after the Fate change turns the former `!fate` built-in into an
 ordinary custom Random command with the same name, aliases, access, cooldowns and
 text. It first copies `config.json` into `config/backup-fate/`. A profile with more
@@ -237,5 +256,5 @@ full list stays in that backup. Older versions do not read the new command.
 
 Unreadable/future settings stay intact and refuse saves/resets. Stop, back up and repair
 only the named file. Lossy saves retain exact `<filename>.<unique-id>.recovery` copies;
-these, `backup-1.6/`, `backup-fate/` and import backups have no automatic expiry. Review/delete them separately.
+these, `backup-1.6/`, `backup-fate/`, `backup-channels*/` and import backups have no automatic expiry. Review/delete them separately.
 Rotate exposed credentials at their provider and follow [SECURITY.md](../SECURITY.md).

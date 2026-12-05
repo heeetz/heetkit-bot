@@ -220,6 +220,13 @@ class CustomCommandStore:
         self._creation_order = creation_order or CommandCreationOrder()
         self._load()
 
+    def reload(self) -> None:
+        """Read the section again, for example after a channel switch."""
+        with self._lock:
+            self.installed_defaults = ()
+            self._publish({})
+            self._load()
+
     def list(self) -> tuple[CustomCommand, ...]:
         with self._lock:
             return tuple(sorted(self._commands.values(), key=lambda command: command.name))

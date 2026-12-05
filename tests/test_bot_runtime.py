@@ -39,6 +39,10 @@ class FakeApplication:
         self.services = SimpleNamespace(runtime_state=FakeRuntimeState())
         self.startup_calls = 0
         self.shutdown_calls = 0
+        self.channel_sets: list[str] = []
+
+    def use_channel(self, channel_user_id: str) -> None:
+        self.channel_sets.append(channel_user_id)
 
     async def startup(self) -> None:
         self.startup_calls += 1
@@ -135,6 +139,7 @@ async def test_runtime_reconnects_running_session_with_new_channel(monkeypatch) 
     assert session_count == 2
     assert application.settings.twitch_channel == "newchannel"
     assert application.settings.twitch_channel_user_id == "200"
+    assert application.channel_sets == ["200"]
     assert application.services.runtime_state.running is True
     await runtime.shutdown()
 

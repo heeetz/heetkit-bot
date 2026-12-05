@@ -575,22 +575,6 @@ class AppSettingsStore:
             self._settings = updated
         return updated
 
-    def update_reply_interval(self, seconds: object) -> AppSettings:
-        chat = parse(ChatSettingsModel, {"reply_interval_seconds": seconds})
-        with self._lock:
-            updated = replace(self._settings, chat=ChatSettings(**chat.model_dump()))
-            save_app_settings(self._section, updated, recovered_settings=self._settings)
-            self._settings = updated
-        return updated
-
-    def update_cooldown_priority(self, value: object) -> AppSettings:
-        parsed = parse_cooldown_priority(value)
-        with self._lock:
-            updated = replace(self._settings, cooldown_priority=parsed)
-            save_app_settings(self._section, updated, recovered_settings=self._settings)
-            self._settings = updated
-        return updated
-
     def update_interface_language(self, language: object) -> AppSettings:
         parsed = validate_interface_language(language)
         with self._lock:

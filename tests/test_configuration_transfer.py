@@ -4,6 +4,7 @@ from dataclasses import asdict
 import base64
 import io
 import json
+import shutil
 import os
 import stat
 import zipfile
@@ -11,13 +12,15 @@ from concurrent.futures import Future
 
 import pytest
 
+from app.channel_sets import parse_limits
 from app.app_settings import AIModelPair, AppSettingsStore
 from app.configuration_transfer import (
+    GROUPS,
     ConfigurationTransfer, MAX_ARCHIVE, MAX_CONFIGURATION, pack_configuration, unpack_configuration,
 )
 from app.config.settings import Settings
 from app.container import build_application
-from app.filter_settings import apply_filter_settings, validate_filter_input
+from app.filter_settings import apply_filter_settings, save_filter_settings, validate_filter_input
 from app.management import ApplicationManagement
 from app.runtime_paths import FILTER_NAMES
 from app.webview_host import DESKTOP_OPERATIONS, WebUIBridge
@@ -330,11 +333,14 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     assert file_state(target) == before
     assert not (target.config / "import-backups").exists()
     assert len(preview["sections"]) == 8 and preview["preserved"] and preview["effects"]
+    assert {section["name"] for section in preview["sections"]} == {
+        "commands", "triggers", "announcements", "filters", "restrictions", "limits", "personalities", "ai"}
     server = ApplicationManagement(target.app, target.settings)
     server._configuration_transfer = target
     result = await server.apply_configuration_import(encoded, preview["preview_token"], True)
     assert result["ok"]
-    assert target.snapshot() == {**source.snapshot(), "blocked_users": []}
+    # The legacy AI block arrives as a restriction of the loaded channel.
+    assert target.snapshot() == {**source.snapshot(), "blocked_users": [], "restrictions": target.snapshot()["restrictions"]}
     assert target.settings.snapshot().twitch.channel == "keepchannel"
     assert target.settings.snapshot().startup.auto_start_bot
     assert target.settings.snapshot().startup.operation_mode == "disabled"
@@ -373,7 +379,9 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     finally:
         await replacement.shutdown()
     # Reverse transport uses the same format too.
-    assert unpack_configuration(target.export()["archive_base64"])[0] == {**payload, "blocked_users": []}
+    reverse = unpack_configuration(target.export()["archive_base64"])[0]
+    assert reverse == {**payload, "blocked_users": [], "restrictions": reverse["restrictions"]}
+    assert [rule["twitch_user_id"] for rule in reverse["restrictions"]] == ["12345"]
 
 
 async def test_import_rejects_too_many_random_templates_without_writes(profiles):
@@ -684,20 +692,20 @@ async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(p
     roles = {"moderator": {"enabled": True, "cooldown_seconds": 15.0},
              "vip": {"enabled": True, "cooldown_seconds": 0.0},
              "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
-    source.settings.update_cooldown_priority(roles)
+    source.app.apply_limits(parse_limits(5, roles))
     encoded = source.export()["archive_base64"]
     target.apply(encoded, target.preview(encoded)["preview_token"], True)
-    assert asdict(target.settings.snapshot().cooldown_priority) == roles
-    assert target.app.settings.cooldown_priority == target.settings.snapshot().cooldown_priority
-    assert read_section(target.settings._section.path, "app")["cooldown_priority"] == roles
+    assert asdict(target.app.limits.cooldown_priority) == roles
+    assert target.app.settings.cooldown_priority == target.app.limits.cooldown_priority
+    assert target.app.channel_config.load("limits")["cooldown_priority"] == roles
 
     payload, _, _ = unpack_configuration(source.export()["archive_base64"])
     del payload["cooldown_priority"]  # An archive from 1.7.1 or earlier.
     other = profiles("priority-older")
-    other.settings.update_cooldown_priority({"subscriber": {"enabled": True, "cooldown_seconds": 5}})
+    other.app.apply_limits(parse_limits(5, {"subscriber": {"enabled": True, "cooldown_seconds": 5}}))
     encoded = pack_configuration(payload)
     other.apply(encoded, other.preview(encoded)["preview_token"], True)
-    assert other.settings.snapshot().cooldown_priority.subscriber.enabled
+    assert other.app.limits.cooldown_priority.subscriber.enabled
 
 
 @pytest.mark.parametrize("case", ["cancel", "missing_window", "invalid_extension", "write_failure"])
@@ -794,25 +802,201 @@ async def test_server_export_transfers_explicit_anytime_and_restrictions(profile
     assert target.state.command_stream_available("live_only")
 
 
-async def test_personal_command_restrictions_and_notes_never_transfer(profiles):
+async def test_restrictions_transfer_on_request_without_private_notes(profiles):
     source, target = profiles("restricted-desktop"), profiles("restricted-server")
-    def restrict(transfer, note, user_id):
+    def restrict(transfer, note, user_id, channel_id="200"):
         store = transfer.app.services.command_restrictions
-        store.save({"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": note},
-                   channel_id="200", user_id=user_id, valid_command_ids={"ask"})
+        store.save({"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": note,
+                    "scope": "channel" if channel_id else "global_ai"},
+                   channel_id=channel_id, user_id=user_id, valid_command_ids={"ask"})
         return store._path.read_bytes()
     restrict(source, "SOURCE PRIVATE NOTE", "123")
+    restrict(target, "OTHER CHANNEL NOTE", "789", channel_id="300")
     original = restrict(target, "DESTINATION PRIVATE NOTE", "456")
     encoded = source.export()["archive_base64"]
     payload, _, _ = unpack_configuration(encoded)
     assert "SOURCE PRIVATE NOTE" not in json.dumps(payload)
-    assert "command_restrictions" not in payload
+    assert [(rule["twitch_user_id"], rule["channel_id"]) for rule in payload["restrictions"]] == [("123", None)]
+    store = target.app.services.command_restrictions
+    others = [name for name in GROUPS if name != "restrictions"]
     preview = target.preview(encoded)
-    assert "restrictions" in preview["preserved"]
-    target.apply(encoded, preview["preview_token"], True)
-    assert target.app.services.command_restrictions._path.read_bytes() == original
-    assert target.app.services.command_restrictions.match("200", "456", "ask")
+    assert "restrictions" in {section["name"] for section in preview["sections"]}
+    target.apply(encoded, preview["preview_token"], True, others)
+    assert store._path.read_bytes() == original
+    preview = target.preview(encoded)
+    target.apply(encoded, preview["preview_token"], True, ["restrictions"])
+    # The loaded channel's rules are replaced; another channel keeps its own.
+    assert store.match("200", "123", "ask") and not store.match("200", "456", "ask")
+    assert [rule.note for rule in store.list() if rule.channel_id == "300"] == ["OTHER CHANNEL NOTE"]
+    assert "SOURCE PRIVATE NOTE" not in store._path.read_text()
     payload["command_restrictions"] = [{"note": "INJECTED NOTE"}]
     with pytest.raises(ValueError):
         target.preview(pack_configuration(payload))
-    assert target.app.services.command_restrictions._path.read_bytes() == original
+
+
+async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(profiles):
+    source, target = profiles("sections-source"), profiles("sections-target")
+    source.custom.save({"name": "fromsource", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                        "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    management = ApplicationManagement(source.app, source.settings)
+    management.select_command_set("300")
+    source.custom.save({"name": "otherchannel", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                        "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert management.set_reply_interval(7)["ok"]
+    # Export the connected channel's commands while another set stays loaded.
+    payload, _, _ = unpack_configuration(source.export("200", ["commands", "limits"])["archive_base64"])
+    assert set(payload) == {"commands", "custom_commands", "cooldown_priority", "reply_interval"}
+    assert {item["name"] for item in payload["custom_commands"]} >= {"fromsource"}
+    assert "otherchannel" not in {item["name"] for item in payload["custom_commands"]}
+    assert payload["reply_interval"] == 5
+    assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    with pytest.raises(ValueError):
+        source.export("999", None)
+    with pytest.raises(ValueError):
+        source.export(None, [])
+
+    target.custom.save({"name": "keepme", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                        "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    target.state.save_profile_instructions("Destination instructions.")
+    encoded = source.export(None, None)["archive_base64"]
+    preview = target.preview(encoded)
+    target.apply(encoded, preview["preview_token"], True, ["limits"])
+    assert target.app.limits.reply_interval_seconds == 7
+    assert target.custom.get_by_name("keepme") is not None
+    assert target.state.profile_instructions == "Destination instructions."
+    # A partial archive keeps every section it does not carry.
+    partial = pack_configuration(unpack_configuration(source.export(None, ["commands"])["archive_base64"])[0])
+    preview = target.preview(partial)
+    assert [section["name"] for section in preview["sections"]] == ["commands"]
+    target.apply(partial, preview["preview_token"], True)
+    assert target.custom.get_by_name("otherchannel") is not None and target.custom.get_by_name("keepme") is None
+    assert target.state.profile_instructions == "Destination instructions."
+    assert target.app.limits.reply_interval_seconds == 7
+
+
+async def test_channel_switch_loads_that_channels_commands_reactions_announcements_and_filters(profiles):
+    transfer = profiles("channels")
+    app, state = transfer.app, transfer.state
+    state.save_builtin_enabled("followage", False)
+    state.save_profile_instructions("Profile instructions.")
+    transfer.custom.save({"name": "hello", "enabled": True, "responses": ["Hi {sender}!"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    transfer.triggers.save([{"id": "hello", "enabled": True, "match_mode": "exact", "text": "hello",
+                             "case_sensitive": False, "probability": 1, "cooldown_seconds": 5,
+                             "responses": ["Welcome"]}])
+    transfer.announcements.save([{"name": "First", "enabled": True, "messages": ["First channel"],
+                                  "message_mode": "single", "interval_seconds": 600, "min_messages": 0,
+                                  "stream_availability": "anytime"}])
+    save_filter_settings(app.services.filter_manager, validate_filter_input(
+        {"words": ["firstword"], "phrases": [], "patterns": []}), app.filters_directory)
+    first = transfer.snapshot()
+
+    app.use_channel("300")
+    second = transfer.snapshot()
+    assert [item["name"] for item in second["custom_commands"]] == ["fate"]  # Defaults of a new channel.
+    assert second["commands"]["followage"]["enabled"] is True
+    assert second["announcements"] == [] and all(item["id"] != "hello" for item in second["triggers"])
+    assert "firstword" not in second["filters"]["words"]
+    assert second["personalities"] == first["personalities"]  # Personalities stay profile-wide.
+    transfer.custom.save({"name": "only300", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+
+    app.use_channel("200")
+    assert transfer.snapshot() == first
+    app.use_channel("300")
+    assert transfer.custom.get_by_name("only300") is not None
+    assert transfer.custom.get_by_name("hello") is None
+
+
+async def test_command_set_picker_keeps_another_channels_set_until_the_connected_channel_changes(profiles):
+    transfer = profiles("picker")
+    management = ApplicationManagement(transfer.app, transfer.settings)
+    transfer.custom.save({"name": "home", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert management.select_command_set("../200")["ok"] is False
+
+    result = management.select_command_set("300")
+    assert (result["active"], result["connected"]) == ("300", "200")
+    assert management.get_app_status()["command_set"] == "300"
+    assert transfer.custom.get_by_name("home") is None
+    transfer.custom.save({"name": "guest", "enabled": True, "responses": ["Hi"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert management.set_reply_interval(9)["ok"]
+
+    restarted = build_application(transfer.app.settings)
+    try:
+        assert restarted.channel_config.key == "300" and restarted.settings.reply_interval_seconds == 9
+        restarted.use_channel("400")
+        assert restarted.channel_config.key == "400"
+        restarted.use_channel("200")
+        assert restarted.custom_commands.get_by_name("home") is not None
+    finally:
+        await restarted.shutdown()
+
+    assert management.copy_command_set("200", False)["ok"] is False
+    assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    restrictions = transfer.restrictions
+    restrictions.save({"username": "guestviewer", "command_ids": [], "expires_at": None, "note": "", "scope": "channel"},
+                      channel_id="300", user_id="555", valid_command_ids=set())
+    assert restrictions.set_channel == "300"
+    assert management.get_command_restrictions()["channel_id"] == "300"
+    assert management.copy_command_set("200", True)["ok"]
+    assert list(transfer.config.glob("backup-channels-200*"))
+    management.select_command_set("200")
+    assert transfer.custom.get_by_name("guest") is not None and transfer.custom.get_by_name("home") is None
+    assert management.get_reply_interval()["seconds"] == 9
+    assert transfer.app.services.twitch.output_limiter.interval == 9
+    assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
+    assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]
+
+
+async def test_a_1_7_1_profile_upgrades_into_the_connected_channel_without_losses(profiles):
+    from app.config.profile_settings import apply_twitch_app_settings
+
+    transfer = profiles("upgrade-1-7-1")
+    seed(transfer)
+    transfer.state.save_builtin_enabled("followage", False)
+    transfer.state.save_profile_instructions("Profile instructions.")
+    transfer.announcements.save([{"name": "Rules", "enabled": True, "messages": ["Be kind"], "message_mode": "single",
+                                  "interval_seconds": 600, "min_messages": 0, "stream_availability": "anytime"}])
+    save_filter_settings(transfer.app.services.filter_manager, validate_filter_input(
+        {"words": ["oldword"], "phrases": [], "patterns": []}), transfer.channel_file.filters)
+    transfer.restrictions.save({"username": "viewer", "command_ids": ["ping"], "expires_at": None, "note": "Kept note"},
+                               channel_id="200", user_id="555", valid_command_ids={"ping"})
+    config, channels = transfer.config, transfer.channel_file.root
+    # Rebuild the 1.7.1 layout: channel sections and filters lived in the profile itself,
+    # limits in its app settings.
+    channel_sections = json.loads((channels / "200" / "config.json").read_text(encoding="utf-8"))
+    channel_sections.pop("schema_version")
+    document = json.loads((config / "config.json").read_text(encoding="utf-8"))
+    document["app"] = {**document.get("app", {"version": 1}), "chat": {"reply_interval_seconds": 9},
+                       "cooldown_priority": {"moderator": {"enabled": True, "cooldown_seconds": 30.0}}}
+    (config / "config.json").write_text(json.dumps({**document, **channel_sections}), encoding="utf-8")
+    shutil.copytree(channels / "200" / "filters", config / "filters", dirs_exist_ok=True)
+    shutil.rmtree(channels)
+    old_profile = (config / "config.json").read_bytes()
+    restrictions = (config / "command_restrictions.json").read_bytes()
+
+    settings = apply_twitch_app_settings(transfer.app.settings, AppSettingsStore(ConfigFile(config / "config.json")).snapshot())
+    upgraded = build_application(settings)
+    try:
+        assert upgraded.channel_config.key == "200"
+        assert upgraded.custom_commands.get_by_name("greeting").name == "hello"
+        assert not upgraded.services.runtime_state.get_command_settings("followage").enabled
+        assert upgraded.services.runtime_state.profile_instructions == "Profile instructions."
+        assert [item.id for item in upgraded.message_triggers.list()] == ["hello"]
+        assert [item.name for item in upgraded.announcements.list()] == ["Rules"]
+        upgraded._load_filters()
+        assert not upgraded.services.filter_manager.evaluate_message("oldword").allowed
+        assert upgraded.services.command_restrictions.match("200", "555", "ping").note == "Kept note"
+        assert upgraded.settings.reply_interval_seconds == 9
+        assert upgraded.services.twitch.output_limiter.interval == 9
+        assert upgraded.settings.cooldown_priority.moderator.cooldown_seconds == 30
+        assert old_profile in [path.read_bytes() for path in config.glob("backup-channels*/config.json")]
+        # Earlier rules stay; a still unmigrated AI block becomes a rule of this channel.
+        assert {rule.id for rule in upgraded.services.command_restrictions.list()} >= {
+            rule["id"] for rule in json.loads(restrictions)["restrictions"]}
+        assert upgraded.services.command_restrictions.match("200", "12345", "ask", "blocked_viewer")
+        assert not (config / "filters").exists()
+    finally:
+        await upgraded.shutdown()

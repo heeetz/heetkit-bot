@@ -78,7 +78,8 @@ class RestrictionModel(SettingsModel):
             raise UserError("command_restrictions.restrictions_require_verified_numeric_user_channel")
         if "optout" in self.command_ids or len(set(self.command_ids)) != len(self.command_ids):
             raise UserError("command_restrictions.select_valid_distinct_command_ids_optout")
-        if (self.scope == "global_ai" or self.legacy_ai) and self.command_ids != ("ask",):
+        # "global_ai" is the stored name of the all-channels scope; it covers any commands.
+        if self.legacy_ai and self.command_ids != ("ask",):
             raise UserError("command_restrictions.global_ai_scope_migrated_ai_blocks")
         return self
 
@@ -107,6 +108,8 @@ class CommandRestrictionStore:
         self._path = path
         self._lock = RLock()
         self._rules: tuple[CommandRestriction, ...] = ()
+        # The channel whose command set is loaded; its channel rules apply in the connected chat.
+        self.set_channel: str | None = None
         try:
             with path.open("rb") as source:
                 raw = source.read(MAX_FILE_BYTES + 1)
@@ -136,6 +139,7 @@ class CommandRestrictionStore:
 
     def match(self, channel_id: str, user_id: str, command_id: str, username: str = "") -> CommandRestriction | None:
         with self._lock:
+            channel_id = self.set_channel or channel_id
             now = utcnow()
             matches = [rule for rule in self._rules if (rule.scope == "global_ai" or rule.channel_id is None or rule.channel_id == channel_id)
                 and (rule.twitch_user_id == user_id or rule.twitch_user_id is None and rule.username == username.lower())
@@ -192,11 +196,12 @@ class CommandRestrictionStore:
             for user in users:
                 blocks.unblock(user.username)
 
-    def migrated_ai_rules(self, users, channel_id):
+    def migrated_ai_rules(self, users, channel_id, rules=None):
         with self._lock:
             channel_id = verified_user_id(channel_id)
             rules = tuple(replace(rule, channel_id=channel_id) if rule.legacy_ai and rule.channel_id is None
-                          and rule.scope == "channel" and channel_id else rule for rule in self._rules)
+                          and rule.scope == "channel" and channel_id else rule
+                          for rule in (self._rules if rules is None else rules))
             for user in users:
                 identity = "id:" + user.twitch_user_id if user.twitch_user_id else "login:" + user.username
                 identifier = uuid5(NAMESPACE_URL, "heetkit:legacy-ai:" + identity).hex
@@ -214,6 +219,17 @@ class CommandRestrictionStore:
                           if old in rule.command_ids else rule for rule in self._rules)
             if rules != self._rules:
                 self._save(rules)
+
+    def copy_channel(self, source: str, target: str) -> None:
+        """Replace the target channel's rules with copies of the source channel's rules."""
+        with self._lock:
+            now = utcnow()
+            kept = tuple(rule for rule in self._rules if rule.active(now) and rule.channel_id != target)
+            copies = tuple(replace(rule, id=uuid4().hex, channel_id=target, legacy_ai=False)
+                           for rule in kept if rule.channel_id == source and rule.scope == "channel")
+            if len(kept) + len(copies) > MAX_RULES:
+                raise UserError("command_restrictions.most_1000_active_restrictions_supported")
+            self._save((*kept, *copies))
 
     def remove(self, identifier: object) -> None:
         with self._lock:

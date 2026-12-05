@@ -64,7 +64,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     last_checked_at: '2026-10-20T12:00:00Z', error: null as null | 'connection_failed', paused: false,
     ...operationOverrides,
   }
-  const status = { running: true, twitch_connected: true, twitch_connection_state: 'connected' as const, uptime_seconds: 10, channel: 'synthetic_channel', account: 'synthetic_bot', leaderboard_channel_id: '200', ...statusOverrides, operation }
+  const status = { running: true, twitch_connected: true, twitch_connection_state: 'connected' as const, uptime_seconds: 10, channel: 'synthetic_channel', command_set: '200', account: 'synthetic_bot', leaderboard_channel_id: '200', ...statusOverrides, operation }
   const ai = () => ({ provider: 'Google Gemini', enabled, available: aiConfigured, memory_enabled: memoryEnabled, active_personality: activePersonality, available_personalities: personalities.map(({ name }) => name), model: 'test-model' })
   const aiProvider = { provider: 'Gemini', selected_model: 'test-model', fallback_model: 'test-fallback', presets: [], credential: null, connected: aiConfigured }
   const key = (configured: boolean) => ({ configured, source: configured ? 'server_file' : 'missing', managed: true })
@@ -78,6 +78,8 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     shared_instructions: null, provider_drafts: {} }
   let setupGuide = { dismissed: false, ai_skipped: false }
   let replyInterval = 5
+  const commandSets = () => ({ ok: true, active: status.command_set, connected: '200', sets: [
+    { key: '200', name: 'synthetic_channel', saved: true }, { key: '300', name: 'Friend', saved: false }] })
   let cooldownPriority = { moderator: { enabled: false, cooldown_seconds: 0 }, vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } }
   const twitch: Record<string, unknown> = { client_id: 'synthetic-client', bot_username: 'synthetic_bot', bot_user_id: '100', target_channel: 'synthetic_channel', target_channel_user_id: '200', active_channel: 'synthetic_channel', requires_restart: false, requires_reconnect: false, oauth_token_available: true, saved_bot_authorization: true, oauth_callback_url: 'http://localhost:8765/oauth/callback', authorization_status: 'verified', authorized_account: 'synthetic_bot', setup_complete: true }
   const credentials = [{ name: 'twitch_client_secret', label: 'Twitch client secret', configured: true, source: 'environment', managed: false, validation_status: 'not_tested', secure_storage_available: false }, { name: 'gemini_api_key', label: 'Gemini API key', configured: false, source: 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }, { name: 'deepseek_api_key', label: 'DeepSeek API key', configured: aiConfigured, source: aiConfigured ? 'server_file' : 'missing', managed: true, validation_status: 'not_tested', secure_storage_available: false }]
@@ -120,6 +122,8 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       operation = { ...operation, paused: false, desired_running: true, error: null, pending: false }
       Object.assign(status, { operation, running: true, twitch_connected: true, twitch_connection_state: 'connected' as const })
     }
+    if (path === '/v1/ops/select_command_set') status.command_set = body!.key as string
+    if (['/v1/ops/get_command_sets', '/v1/ops/select_command_set', '/v1/ops/copy_command_set'].includes(path)) result = commandSets()
     if (path === '/v1/ops/get_reply_interval' || path === '/v1/ops/set_reply_interval') {
       if (path.endsWith('/set_reply_interval')) replyInterval = body!.seconds as number
       result = { ok: true, seconds: replyInterval }

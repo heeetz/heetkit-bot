@@ -162,6 +162,7 @@ class BotRuntime:
                     await task
             self.application.settings.twitch_channel = channel
             self.application.settings.twitch_channel_user_id = channel_user_id
+            self.application.use_channel(channel_user_id)
             if was_running:
                 self._start_bot_locked()
             return was_running

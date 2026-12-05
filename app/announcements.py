@@ -81,15 +81,21 @@ class AnnouncementStore:
     def __init__(self, config: ConfigFile) -> None:
         self._section, self._lock = config.section("announcements"), RLock()
         self._announcements: tuple[Announcement, ...] = ()
-        try:
-            payload = self._section.load()
-            if not isinstance(payload, dict) or set(payload) != {"version", "announcements"} or type(payload["version"]) is not int or payload["version"] != 1:
-                raise UserError("announcements.unsupported_announcement_settings")
-            self._announcements = parse_announcements(payload["announcements"])
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, UnicodeError):
-            logger.warning("Could not load announcements; scheduled messages disabled.")
+        self.reload()
+
+    def reload(self) -> None:
+        """Read the section again, for example after a channel switch."""
+        with self._lock:
+            self._announcements = ()
+            try:
+                payload = self._section.load()
+                if not isinstance(payload, dict) or set(payload) != {"version", "announcements"} or type(payload["version"]) is not int or payload["version"] != 1:
+                    raise UserError("announcements.unsupported_announcement_settings")
+                self._announcements = parse_announcements(payload["announcements"])
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, UnicodeError):
+                logger.warning("Could not load announcements; scheduled messages disabled.")
 
     def list(self) -> tuple[Announcement, ...]:
         with self._lock:

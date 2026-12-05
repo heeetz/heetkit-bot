@@ -63,6 +63,7 @@ const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'))
 const SettingsPage = lazyPage(() => import('./pages/SettingsPage'))
 const AboutPage = lazyPage(() => import('./pages/AboutPage'))
 const CommandLimitsDialog = lazyPage(() => import('./components/CommandLimitsDialog'))
+const CommandSetControls = lazyPage(() => import('./components/CommandSetControls'))
 
 function PageLoading({ children }: { children: ReactNode }) {
   const text = useCatalog(common)
@@ -553,6 +554,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const main = useRef<HTMLElement | null>(null)
   const sidebar = useRef<HTMLElement | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
+  const [notice, setNotice] = useState('')
   const [aiStatus, setAIStatus] = useState<AIStatus | null>(null)
   const [error, setError] = useState('')
   const [actionBusy, setActionBusy] = useState('')
@@ -700,6 +702,14 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
     }
   }
 
+  const refreshStatus = () => void (async () => {
+    try {
+      setStatus(await (await waitForBridge()).get_app_status())
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : commonText.backendFailed)
+    }
+  })()
+
   const changeBrowserMode = async (mode: BrowserOperationMode) => {
     if (!isBrowserMode()) return
     setError('')
@@ -796,10 +806,12 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
           <header className="page-header"><h1>{shellText.sections[section]}</h1>
             {section === 'Dashboard' && windowsDesktop && updates.result?.update_available && <button type="button" className="secondary dashboard-update"
               onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}
-            {section === 'Commands' && <button type="button" className="secondary" aria-haspopup="dialog"
-              onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button>}</header>
+            {section === 'Commands' && <div className="page-header-actions">
+              <Suspense fallback={null}><CommandSetControls onChanged={refreshStatus} onError={setError} onNotice={setNotice} /></Suspense>
+              <button type="button" className="secondary" aria-haspopup="dialog"
+                onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button></div>}</header>
           {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
-          <FeedbackToast error={error} onDismiss={() => setError('')} />
+          <FeedbackToast error={error} notice={notice} onDismiss={() => { setError(''); setNotice('') }} />
           {section === 'Dashboard' && (
             <Dashboard
               status={status}
@@ -813,8 +825,8 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               onNavigate={navigate}
             />
           )}
-          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
-          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage active={section === 'Filters'} /></PageLoading></div>}
+          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage key={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage key={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
           {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
           {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}

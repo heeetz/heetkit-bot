@@ -407,7 +407,7 @@ class DesktopOperations(ApplicationManagement):
             raise BridgeOperationTimedOut(operation) from error
 
     @operation(write=True, hosts=(DESKTOP,), failure="webview_host.configuration_transfer_failed_inspect_current_settings")
-    def export_configuration(self) -> dict[str, object]:
+    def export_configuration(self, channel: object = None, sections: object = None) -> dict[str, object]:
         # pywebview deliberately disables browser downloads. Use a native Save
         # dialog for this explicit action instead of enabling arbitrary downloads.
         import base64
@@ -415,7 +415,7 @@ class DesktopOperations(ApplicationManagement):
         from app.configuration_transfer import ConfigurationTransfer
 
         result = self._wait_for_backend(
-            ApplicationManagement.export_configuration(self), operation="configuration transfer",
+            ApplicationManagement.export_configuration(self, channel, sections), operation="configuration transfer",
             timeout=BRIDGE_SETTINGS_TIMEOUT_SECONDS,
         )
         if not result.get("ok"):

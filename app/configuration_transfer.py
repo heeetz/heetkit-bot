@@ -24,6 +24,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 from typing import Annotated
 
 from pydantic import Field
@@ -37,7 +38,8 @@ from app.command_settings import CommandSettings, CommandSettingsOverride, merge
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
-from app.config.cooldown_priority import parse_cooldown_priority
+from app.channel_sets import LIMITS, channel_key, channel_set_keys, parse_limits
+from app.command_restrictions import MAX_RULES, parse_restriction, utcnow
 from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
 from app.custom_commands import parse_custom_command
@@ -63,11 +65,38 @@ MAX_TRANSFER_BODY = 4 * ((MAX_ARCHIVE + 2) // 3) + 1024
 SECTIONS = ("commands", "custom_commands", "personalities", "ai", "filters", "blocked_users", "triggers", "announcements")
 # Archives up to 1.7.1 also carry built-in !fate settings and answers (and the older !tg message).
 LEGACY_SECTIONS = ("responses",)
-# Added after 1.7.1; an archive without it keeps the destination's role cooldowns.
-OPTIONAL_SECTIONS = ("cooldown_priority",)
+# Added later; an archive without one keeps the destination's value.
+OPTIONAL_SECTIONS = ("cooldown_priority", "reply_interval", "restrictions")
+# What the panel offers to export or import, and the archive sections each one covers.
+# An archive holds any of them; a missing or unselected one keeps the destination's.
+GROUPS = {
+    "commands": ("commands", "custom_commands", "responses"),
+    "triggers": ("triggers",),
+    "announcements": ("announcements",),
+    "filters": ("filters",),
+    "restrictions": ("restrictions", "blocked_users"),
+    "limits": ("cooldown_priority", "reply_interval"),
+    "personalities": ("personalities",),
+    "ai": ("ai",),
+}
+CHANNEL_GROUPS = ("commands", "triggers", "announcements", "filters", "restrictions", "limits")
 # Stable codes; the panel owns the text in each language (frontend i18n/settings.ts, transfer).
 EFFECTS = ["apply_now", "in_flight"]
-PRESERVED = ["twitch", "credentials", "restrictions", "history", "local_settings"]
+PRESERVED = ["twitch", "credentials", "history", "local_settings"]
+
+
+def _groups(value):
+    """The selected groups; ``None`` means all of them."""
+    if value is None:
+        return tuple(GROUPS)
+    if (not isinstance(value, list) or not value or len(value) > len(GROUPS)
+            or any(not isinstance(item, str) or item not in GROUPS for item in value) or len(set(value)) != len(value)):
+        raise UserError("configuration_transfer.select_sections_to_transfer")
+    return tuple(name for name in GROUPS if name in value)
+
+
+def _present_groups(payload):
+    return tuple(name for name, sections in GROUPS.items() if any(section in payload for section in sections))
 
 
 def _fact(code, **params):
@@ -201,6 +230,8 @@ class ConfigurationTransfer:
         self.triggers = application.dispatcher._message_triggers
         self.announcements = application.announcements
         self.config_file = app_settings._section.file
+        # Commands, reactions, announcements and filters of the active channel set.
+        self.channel_file = application.channel_config
         self.config = self.config_file.path.parent
         self.pending = {}
 
@@ -209,7 +240,7 @@ class ConfigurationTransfer:
         with ExitStack() as stack:
             for lock in (self.state.command_namespace_lock, self.settings._lock,
                          self.restrictions._lock, self.blocks._lock, self.triggers._lock, self.announcements._lock,
-                         self.config_file.lock):
+                         self.config_file.lock, self.channel_file.lock):
                 stack.enter_context(lock)
             yield
 
@@ -239,13 +270,31 @@ class ConfigurationTransfer:
             "blocked_users": [asdict(item) for item in self.blocks.list()],
             "triggers": [item.to_json(include_order=False) for item in self.triggers.list()],
             "announcements": [item.to_json() for item in self.announcements.list()],
-            "cooldown_priority": asdict(self.settings.snapshot().cooldown_priority),
+            "cooldown_priority": asdict(self.app.limits.cooldown_priority),
+            "reply_interval": self.app.limits.reply_interval_seconds,
+            # Private notes never leave the profile.
+            "restrictions": [{**asdict(rule), "channel_id": None, "command_ids": list(rule.command_ids), "note": ""}
+                             for rule in self.channel_restrictions()],
         }
+
+    def channel_restrictions(self):
+        """Active rules of the loaded channel and rules for all channels."""
+        channel, now = verified_user_id(self.channel_file.key), utcnow()
+        return tuple(rule for rule in self.restrictions.list() if rule.active(now) and (
+            rule.scope == "global_ai" or channel is not None and rule.channel_id == channel))
 
     def validate(self, payload):
         from app.management import ApplicationManagement
 
-        _fields(payload, (*SECTIONS, *(name for name in (*LEGACY_SECTIONS, *OPTIONAL_SECTIONS) if name in payload)))
+        if not isinstance(payload, dict) or not payload or set(payload) - {*SECTIONS, *LEGACY_SECTIONS, *OPTIONAL_SECTIONS}:
+            raise UserError("configuration_transfer.unexpected_or_missing_configuration_fields")
+        for name in _present_groups(payload):
+            # A group travels whole; only sections added later may be missing.
+            _fields({key: None for key in GROUPS[name] if key in payload},
+                    [key for key in GROUPS[name] if key in payload or key in SECTIONS])
+        incoming = set(payload)
+        # A missing section keeps the destination's.
+        payload = {**{key: value for key, value in self.snapshot().items() if key in SECTIONS}, **payload}
         command_names = set(self.state.runtime_toggleable_commands)
         incoming_names = payload["commands"].keys() if isinstance(payload["commands"], dict) else set()
         has_legacy_fate = "fate" in incoming_names and "responses" in payload
@@ -361,7 +410,7 @@ class ConfigurationTransfer:
                      "deepseek_selected_model", "deepseek_fallback_model", "openai_selected_model",
                      "openai_fallback_model", "setup"})
         setup = parse_ai_setup(ai["setup"], require_consent=False) if ai["setup"] is not None else None
-        if setup and setup.fallback and setup.fallback.provider != setup.primary.provider:
+        if "ai" in incoming and setup and setup.fallback and setup.fallback.provider != setup.primary.provider:
             # Portable consent never grants a new destination permission to route.
             setup = replace(setup, cross_provider_acknowledged=False)
         if type(ai["memory_enabled"]) is not bool:
@@ -397,16 +446,25 @@ class ConfigurationTransfer:
                 raise UserError("configuration_transfer.duplicate_trigger_id")
             triggers.append(replace(trigger, creation_order=trigger_order.get(trigger.id, 0)))
             used.add(trigger.id)
+        # Channel rules travel without their channel; import gives them the loaded one.
+        rules = [replace(parse_restriction({**raw, "channel_id": None if raw.get("scope") == "global_ai" else "1"}),
+                         channel_id=None) if isinstance(raw, dict) else parse_restriction(raw)
+                 for raw in _list(payload.get("restrictions", []), MAX_RULES)]
+        if len({rule.id for rule in rules}) != len(rules):
+            raise UserError("configuration_transfer.duplicate_restriction")
+        limits = parse_limits(payload.get("reply_interval", self.app.limits.reply_interval_seconds),
+                              payload["cooldown_priority"] if "cooldown_priority" in payload
+                              else asdict(self.app.limits.cooldown_priority))
         return SimpleNamespace(commands=commands, customs=customs,
                                personality=personality, ai=ai, setup=setup, language=language, filters=filters,
                                users=tuple(users), triggers=tuple(triggers),
                                announcements=parse_announcements(payload["announcements"]),
-                               cooldown_priority=parse_cooldown_priority(payload["cooldown_priority"])
-                               if "cooldown_priority" in payload else self.settings.snapshot().cooldown_priority)
+                               limits=limits,
+                               restrictions=tuple(rules) if "restrictions" in payload else None)
 
     def paths(self):
-        return [self.config_file.path, self.blocks._path,
-                *(self.config / "filters" / name for name in FILTER_NAMES), self.restrictions._path]
+        return [self.config_file.path, self.channel_file.path, self.blocks._path,
+                *(self.channel_file.filters / name for name in FILTER_NAMES), self.restrictions._path]
 
     def originals(self):
         originals = {}
@@ -437,13 +495,31 @@ class ConfigurationTransfer:
             digest.update(b"missing" if data is None else hashlib.sha256(data).digest())
         return digest.hexdigest()
 
-    def export(self):
+    def export(self, channel=None, groups=None):
+        """The selected groups; channel groups come from ``channel`` (default: the loaded set)."""
+        groups = _groups(groups)
+        loaded = self.channel_file.key
+        if channel is not None and (not isinstance(channel, str) or channel_key(channel) != channel
+                                    or channel not in channel_set_keys(self.channel_file.root)):
+            raise UserError("management.unknown_command_set")
+        other = channel not in (None, loaded)
+        if other:
+            # Load the other set for the snapshot only; nothing runs between the two loads.
+            self.app.load_command_set(channel)
+        try:
+            return self._export(groups)
+        finally:
+            if other:
+                self.app.load_command_set(loaded)
+
+    def _export(self, groups):
         with self.locked():
-            payload = self.snapshot()
-            if self.state.server_runtime:
+            payload = {key: value for key, value in self.snapshot().items()
+                       if any(key in GROUPS[name] for name in groups)}
+            if "commands" in groups and self.state.server_runtime:
                 for raw, item in zip(payload["custom_commands"], self.custom.list()):
                     raw["stream_availability"] = item.stream_availability
-            else:
+            elif "commands" in groups:
                 for raw in (*payload["commands"].values(), *payload["custom_commands"]):
                     raw.pop("stream_availability", None)
             # Normalize tuples through JSON before using the strict wire validators.
@@ -465,11 +541,16 @@ class ConfigurationTransfer:
                 del self.pending[next(iter(self.pending))]
             token = secrets.token_urlsafe(32)
             self.pending[token] = (now + 600, digest, fingerprint)
+        sections = []
+        for group in _present_groups(payload):
+            names = [name for name in GROUPS[group] if name in payload and name != "responses"]
+            sections.append({"name": group, "channel": group in CHANNEL_GROUPS,
+                             "incoming_count": sum(self.count(name, payload[name]) for name in names),
+                             "current_count": sum(self.count(name, current[name]) for name in names),
+                             "details": [item for name in names for item in self.details(name, payload[name])]})
         return {"ok": True, "preview_token": token, "format_version": FORMAT_VERSION,
-                "application_version": manifest["application_version"],
-                "sections": [{"name": name, "incoming_count": self.count(name, payload[name]),
-                              "current_count": self.count(name, current[name]), "details": self.details(name, payload[name])}
-                             for name in SECTIONS], "effects": EFFECTS, "preserved": PRESERVED}
+                "application_version": manifest["application_version"], "channel": self.channel_file.key,
+                "sections": sections, "effects": EFFECTS, "preserved": PRESERVED}
 
     @staticmethod
     def count(name, value):
@@ -477,6 +558,10 @@ class ConfigurationTransfer:
             return len(value["overrides"])
         if name == "filters":
             return sum(map(len, value.values()))
+        if name == "cooldown_priority":
+            return sum(1 for role in value.values() if isinstance(role, dict) and role.get("enabled"))
+        if name == "reply_interval":
+            return 1
         return len(value)
 
     @staticmethod
@@ -512,12 +597,23 @@ class ConfigurationTransfer:
                     _fact("response_language", mode=value["response_language"]["mode"])]
         if name == "filters":
             return [_fact("count", name=key, count=len(entries)) for key, entries in value.items()]
-        return [item["username" if name == "blocked_users" else "id"] for item in value]
+        if name == "cooldown_priority":
+            return [_fact("role_cooldown", role=role, seconds=item["cooldown_seconds"])
+                    for role, item in value.items() if item["enabled"]]
+        if name == "reply_interval":
+            return [_fact("reply_interval", seconds=value)]
+        return [item["username" if name in ("blocked_users", "restrictions") else "id"] for item in value]
 
-    def apply(self, encoded, token, confirmed):
+    def apply(self, encoded, token, confirmed, groups=None):
         if confirmed is not True or not isinstance(token, str):
             raise UserError("configuration_transfer.preview_explicitly_confirm_configuration_import_first")
+        groups = _groups(groups)
         payload, _, digest = unpack_configuration(encoded)
+        if isinstance(payload, dict):
+            # Unselected groups keep the destination's settings.
+            payload = {key: value for key, value in payload.items() if any(key in GROUPS[name] for name in groups)}
+            if not payload:
+                raise UserError("configuration_transfer.select_sections_to_transfer")
         with self.locked():
             plan = self.pending.pop(token, None)
             originals = self.originals()
@@ -544,31 +640,39 @@ class ConfigurationTransfer:
         # Existing recovery rules refuse corrupt/future local settings. Exact import
         # backups additionally preserve every affected file, even fully valid ones.
         original = originals[self.config_file.path]
-        document = self.config_file.checked(original, {"commands": None, "custom_commands": 2, "personalities": None,
-                                                       "app": APP_SETTINGS_VERSION, "triggers": 1,
-                                                       "announcements": 1})
+        document = self.config_file.checked(original, {"personalities": None, "app": APP_SETTINGS_VERSION})
+        channel_original = originals[self.channel_file.path]
+        channel_document = self.channel_file.checked(channel_original, {"commands": None, "custom_commands": 2,
+                                                                        "triggers": 1, "announcements": 1, LIMITS: 1})
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
-        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)},
-                       "cooldown_priority": asdict(parsed.cooldown_priority)}
+        app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)}}
+        limits = parsed.limits
         # The imported list replaces !fate too, so a deleted !fate is not installed again.
         installed = tuple(dict.fromkeys((*self.custom.installed_defaults, "fate")))
-        sections = {
+        sections = {"personalities": parsed.personality, "app": app_payload}
+        channel_sections = {
             "commands": {name: value.to_json() for name, value in overrides.items() if not value.is_empty},
             "custom_commands": self.custom.payload(parsed.customs.values(), installed),
-            "personalities": parsed.personality, "app": app_payload,
             "triggers": {"version": 1, "triggers": [item.to_json() for item in parsed.triggers]},
             "announcements": {"version": 1, "announcements": [item.to_json() for item in parsed.announcements]},
+            LIMITS: limits.payload(),
         }
         if original is not None:
             self.config_file.preserve(original)
+        if channel_original is not None:
+            self.channel_file.preserve(channel_original)
         preserve_settings_recovery(self.blocks._path, None, version=1)
         files = {self.config_file.path: encode_config({**document, **sections}),
+                 self.channel_file.path: encode_config({**channel_document, **channel_sections}),
                  self.blocks._path: _encode(self.blocks._payload(()))}
-        for path, rules in zip(self.paths()[2:5], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
+        for path, rules in zip(self.paths()[3:6], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
             files[path] = "".join(f"{rule}\n" for rule in rules).encode("utf-8")
-        migrated_rules = self.restrictions.migrated_ai_rules(parsed.users, self.app.settings.twitch_channel_user_id)
+        # Legacy AI blocks of older archives merge after the imported rules.
+        migrated_rules = self.restrictions.migrated_ai_rules(
+            parsed.users, self.app.settings.twitch_channel_user_id,
+            self.imported_rules(self.restrictions._rules, parsed.restrictions))
         if migrated_rules != self.restrictions._rules:
             files[self.restrictions._path] = _encode({"version": 2, "restrictions": [asdict(rule) for rule in migrated_rules]})
         backup_root = self.config / "import-backups"
@@ -592,7 +696,7 @@ class ConfigurationTransfer:
                          self.app.settings.ai_response_language, self.app.settings.ai_provider,
                          self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
                          self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-                         self.app.settings.ai_setup, self.app.settings.cooldown_priority)
+                         self.app.settings.ai_setup, self.app.limits)
         try:
             for path, data in files.items():
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -600,7 +704,8 @@ class ConfigurationTransfer:
             for path, temporary in staged.items():
                 os.replace(temporary, path)
                 replaced.append(path)
-            self.publish(parsed, overrides, replace(old_app, ai=new_ai, cooldown_priority=parsed.cooldown_priority), installed)
+            self.publish(parsed, overrides, replace(old_app, ai=new_ai), installed)
+            self.app.apply_limits(limits)
             self.blocks._users = ()
             self.restrictions._rules = migrated_rules
         except BaseException:
@@ -624,13 +729,33 @@ class ConfigurationTransfer:
              self.app.settings.ai_response_language, self.app.settings.ai_provider,
              self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
              self.app.settings.openai_model, self.app.settings.openai_fallback_model,
-             self.app.settings.ai_setup, self.app.settings.cooldown_priority) = old_effective
+             self.app.settings.ai_setup, old_limits) = old_effective
+            self.app.apply_limits(old_limits)
             if rollback_failed:
                 raise UserOSError("configuration_transfer.import_rollback_needs_recovery_from_config") from None
             raise
         finally:
             for temporary in staged.values():
                 temporary.unlink(missing_ok=True)
+
+    def imported_rules(self, rules, incoming):
+        """Replace the loaded channel's rules and the same rules for all channels."""
+        if incoming is None:
+            return rules
+        channel = verified_user_id(self.channel_file.key)
+        if channel is None and any(rule.scope == "channel" for rule in incoming):
+            raise UserError("configuration_transfer.restrictions_need_channel")
+        others = {rule.id for rule in rules if rule.scope == "channel" and rule.channel_id != channel}
+        incoming = tuple(replace(rule, channel_id=channel, id=uuid4().hex if rule.id in others else rule.id)
+                         if rule.scope == "channel" else rule for rule in incoming)
+        notes = {rule.id: rule.note for rule in rules}
+        incoming = tuple(replace(rule, note=notes.get(rule.id, "")) for rule in incoming)
+        ids = {rule.id for rule in incoming}
+        kept = tuple(rule for rule in rules
+                     if not (rule.scope == "channel" and rule.channel_id == channel) and rule.id not in ids)
+        if len(kept) + len(incoming) > MAX_RULES:
+            raise UserError("command_restrictions.most_1000_active_restrictions_supported")
+        return (*kept, *incoming)
 
     @staticmethod
     def write_new(path, data):
@@ -678,5 +803,4 @@ class ConfigurationTransfer:
         self.app.settings.openai_fallback_model = parsed.ai["openai_fallback_model"]
         self.app.settings.ai_response_language = parsed.language
         self.app.settings.ai_setup = parsed.setup
-        self.app.settings.cooldown_priority = parsed.cooldown_priority
         apply_filter_settings(self.app.services.filter_manager, parsed.filters)

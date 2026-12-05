@@ -169,6 +169,25 @@ test('Limits saves role cooldowns and the reply interval together', async ({ pag
   ])
 })
 
+test('channel settings load another channel and copy to it after confirmation', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  const loaded = page.getByRole('combobox', { name: 'Channel settings' })
+  await expect(loaded).toHaveText('synthetic_channel (connected)')
+  await loaded.click()
+  await page.getByRole('option', { name: 'Friend' }).click()
+  await expect(loaded).toHaveText('Friend')
+  expect(api.calls.find(({ path }) => path === '/v1/ops/select_command_set')?.body).toEqual({ key: '300' })
+
+  await page.getByRole('combobox', { name: 'Copy these settings to another channel' }).click()
+  await page.getByRole('option', { name: 'synthetic_channel (connected)' }).click()
+  await page.getByRole('dialog', { name: 'Replace the settings of synthetic_channel?' })
+    .getByRole('button', { name: 'Replace settings' }).click()
+  await expect(page.getByText('Settings copied to synthetic_channel.')).toBeVisible()
+  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true })
+})
+
 test('opt-out history pages through more than one page of users', async ({ page }) => {
   await server(page)
   const users = Array.from({ length: 60 }, (_, index) => ({
@@ -284,24 +303,26 @@ test('Burst enforces its permission floor and keeps delivery settings when toggl
   await expect(review.getByLabel('Allow argument count override')).toBeChecked()
 })
 
-test('changing a restriction keeps its verified identity and saves the selected global AI scope', async ({ page }) => {
+test('changing a restriction keeps its verified identity and saves the all-channels scope', async ({ page }) => {
   const api = await server(page)
   await signIn(page)
   await navigate(page, 'Commands')
   const panel = page.locator('#command-restrictions')
   await panel.getByRole('button', { name: 'Add restriction' }).click()
   await panel.getByLabel('Twitch username').fill('httpviewer')
-  await panel.getByLabel('Block AI questions across all channels in this profile').check()
-  await expect(panel.getByRole('checkbox', { name: '!ping', exact: true })).toBeDisabled()
+  await panel.getByLabel('On all channels').check()
+  await panel.getByRole('checkbox', { name: 'All commands and chat reactions' }).uncheck()
+  await panel.getByRole('checkbox', { name: '!ping', exact: true }).check()
   await panel.getByRole('button', { name: 'Save restriction' }).click()
   const edit = panel.getByRole('button', { name: /Edit/ })
   await edit.click()
   await expect(panel.getByLabel('Twitch username')).toBeDisabled()
+  await expect(panel.getByLabel('On all channels')).toBeDisabled()
   await panel.getByLabel('Private note').fill('Operator note')
   await panel.getByRole('button', { name: 'Save restriction' }).click()
   await expect(edit).toBeVisible()
   const writes = api.calls.filter(({ path }) => path === '/v1/ops/save_command_restriction')
-  expect(writes[0]?.body).toMatchObject({ data: { scope: 'global_ai', command_ids: ['ask'] } })
+  expect(writes[0]?.body).toMatchObject({ data: { scope: 'global_ai', command_ids: ['ping'] } })
   expect(writes[1]?.body).toMatchObject({ data: { id: 'http-restriction', scope: 'global_ai', note: 'Operator note' } })
 })
 
