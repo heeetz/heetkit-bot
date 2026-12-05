@@ -196,11 +196,12 @@ class CommandRestrictionStore:
             for user in users:
                 blocks.unblock(user.username)
 
-    def migrated_ai_rules(self, users, channel_id):
+    def migrated_ai_rules(self, users, channel_id, rules=None):
         with self._lock:
             channel_id = verified_user_id(channel_id)
             rules = tuple(replace(rule, channel_id=channel_id) if rule.legacy_ai and rule.channel_id is None
-                          and rule.scope == "channel" and channel_id else rule for rule in self._rules)
+                          and rule.scope == "channel" and channel_id else rule
+                          for rule in (self._rules if rules is None else rules))
             for user in users:
                 identity = "id:" + user.twitch_user_id if user.twitch_user_id else "login:" + user.username
                 identifier = uuid5(NAMESPACE_URL, "heetkit:legacy-ai:" + identity).hex

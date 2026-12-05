@@ -92,8 +92,8 @@ class ApplicationManagement:
     @operation(write=True,
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
                validation_failure="webview_host.configuration_transfer_failed_inspect_current_settings")
-    async def export_configuration(self) -> dict[str, object]:
-        return await self._configuration_action("export")
+    async def export_configuration(self, channel: object = None, sections: object = None) -> dict[str, object]:
+        return await self._configuration_action("export", channel, sections)
 
     @operation(write=True, max_body=TRANSFER_BODY,
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
@@ -105,9 +105,9 @@ class ApplicationManagement:
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
                validation_failure="webview_host.configuration_transfer_failed_inspect_current_settings")
     async def apply_configuration_import(
-        self, archive_base64: object, preview_token: object, confirmed: object,
+        self, archive_base64: object, preview_token: object, confirmed: object, sections: object = None,
     ) -> dict[str, object]:
-        return await self._configuration_action("apply", archive_base64, preview_token, confirmed)
+        return await self._configuration_action("apply", archive_base64, preview_token, confirmed, sections)
 
     @operation("set_ai_memory_enabled", write=True)
     async def _save_ai_memory_enabled(self, enabled: bool) -> None:

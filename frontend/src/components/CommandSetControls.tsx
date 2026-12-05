@@ -6,6 +6,17 @@ import { useConfirmation } from './Confirmation'
 import HelpTip from './HelpTip'
 import { Select } from './Select'
 
+/** A channel's settings by name, marking the connected channel. */
+export function useCommandSetLabel() {
+  const { channelSet: text } = useCatalog(commandsText)
+  const { fmt } = useI18n()
+  const name = (set: CommandSet) => set.name || (set.key === 'unassigned' ? text.unassigned : fmt(text.unknown, { id: set.key }))
+  return {
+    name,
+    label: (set: CommandSet, connected?: string) => set.key === connected ? fmt(text.connected, { name: name(set) }) : name(set),
+  }
+}
+
 /** Commands page header: which channel's settings are loaded, and copying them to another channel. */
 export default function CommandSetControls({ onChanged, onError, onNotice }: {
   /** Reloads the pages after the loaded settings changed. */
@@ -31,8 +42,9 @@ export default function CommandSetControls({ onChanged, onError, onNotice }: {
     })()
   }, [onError, text.loadFailed])
 
-  const name = (set: CommandSet) => set.name || (set.key === 'unassigned' ? text.unassigned : fmt(text.unknown, { id: set.key }))
-  const label = (set: CommandSet) => set.key === sets?.connected ? fmt(text.connected, { name: name(set) }) : name(set)
+  const setLabel = useCommandSetLabel()
+  const name = setLabel.name
+  const label = (set: CommandSet) => setLabel.label(set, sets?.connected)
   const all = sets?.sets ?? []
   const active = all.find((set) => set.key === sets?.active)
 

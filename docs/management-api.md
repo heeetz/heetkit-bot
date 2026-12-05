@@ -377,10 +377,10 @@ with `{}`.
 | `complete_twitch_authorization` | `callback_url` | authenticated paste completion for this session and the fixed configured redirect, returning no tokens; default local and configured HTTPS modes complete through GET `/oauth/callback` |
 | `cancel_twitch_authorization` | `{}` | cancels this session's pending attempt |
 | `get_app_status` | Running, Twitch connection state, session uptime, account/channel and `operation` policy/monitor status | ? |
-| `export_configuration` | `{}` | returns `filename` and ZIP `archive_base64` |
-| `preview_configuration_import` | `archive_base64` | validates ZIP and returns a ten-minute `preview_token`, source `application_version`, `format_version`, replacement `sections` with counts/details, `effects` and `preserved` settings. Section names, `effects` and `preserved` are stable codes; a detail is either plain data (a name) or `{code, params}`, and the panel shows both in its UI language |
-| `apply_configuration_import` | The same `archive_base64`, `preview_token` and `confirmed: true` | saves/applies only after revalidation against the preview and unchanged destination |
-| `get_reply_interval`, `set_reply_interval` | `{}` / `seconds` (integer 0–60) | minimum pause between bot replies; saves and applies at once; installation-local, not exported |
+| `export_configuration` | optional `channel` (channel settings key; default: the loaded ones) and `sections` (list of `commands`, `triggers`, `announcements`, `filters`, `restrictions`, `limits`, `personalities`, `ai`; default: all) | returns `filename` and ZIP `archive_base64` |
+| `preview_configuration_import` | `archive_base64` | validates ZIP and returns a ten-minute `preview_token`, source `application_version`, `format_version`, the loaded `channel`, `sections` the ZIP carries (with `channel: true` for channel sections) with counts/details, `effects` and `preserved` settings. Section names, `effects` and `preserved` are stable codes; a detail is either plain data (a name) or `{code, params}`, and the panel shows both in its UI language |
+| `apply_configuration_import` | The same `archive_base64`, `preview_token` and `confirmed: true`; optional `sections` to apply (default: all in the ZIP) | saves/applies only after revalidation against the preview and unchanged destination |
+| `get_reply_interval`, `set_reply_interval` | `{}` / `seconds` (integer 0–60) | minimum pause between bot replies in the loaded channel settings; saves and applies at once |
 | `start_bot`, `stop_bot` | `{}` | clear or save the manual stop (`paused`) and reconcile, `changed` and current `operation`; completion is asynchronous |
 | `set_bot_mode` | `mode`: `always_on`, `stream_only`, `manual` or `disabled` | persist and reconcile without process restart |
 | `get_commands` | Built-ins with stable `name` IDs, effective/default `primary_name` triggers, aliases, permissions, cooldowns, delivery and response pools | ? |
