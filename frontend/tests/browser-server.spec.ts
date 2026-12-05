@@ -85,7 +85,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       await page.locator('#filters-words textarea').fill('real browser saved rule')
       await page.getByRole('button', { name: 'Save filters', exact: true }).click()
       await expect(page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Dismiss message' }) })).toBeVisible()
-      expect(await readFile(join(profile, 'config', 'filters', 'blocked_words.txt'), 'utf8')).toContain('real browser saved rule')
+      expect(await readFile(join(profile, 'config', 'channels', '200', 'filters', 'blocked_words.txt'), 'utf8')).toContain('real browser saved rule')
       await page.reload()
       await page.getByRole('button', { name: 'Filters', exact: true }).click()
       await page.getByRole('button', { name: 'Edit filters', exact: true }).click()
@@ -136,8 +136,13 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       expect(settings.twitch.presets).toHaveLength(0)
       expect(settings.twitch.channel).toBe('otherchannel')
       const transfer = page.getByRole('region', { name: 'Configuration transfer' })
-      const downloadPromise = page.waitForEvent('download')
+      // The connected channel changed above; export the first channel's settings into it.
       await transfer.getByRole('button', { name: 'Export configuration', exact: true }).click()
+      const exportDialog = page.getByRole('dialog', { name: 'Export configuration' })
+      await exportDialog.getByRole('combobox', { name: 'Channel', exact: true }).click()
+      await page.getByRole('option', { name: 'Channel ID 200', exact: true }).click()
+      const downloadPromise = page.waitForEvent('download')
+      await exportDialog.getByRole('button', { name: 'Export', exact: true }).click()
       const download = await downloadPromise
       const downloadPath = await download.path()
       expect(downloadPath).not.toBeNull()
@@ -146,11 +151,11 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       await transfer.locator('input[type="file"]').setInputFiles({
         name: download.suggestedFilename(), mimeType: 'application/zip', buffer: exportedArchive,
       })
-      await expect(transfer.getByRole('heading', { name: 'Import preview' })).toBeVisible()
-      await expect(transfer).toContainText('filters')
+      const importDialog = page.getByRole('dialog', { name: 'Import configuration' })
+      await expect(importDialog.getByRole('checkbox', { name: 'Filters' })).toBeChecked()
       await Promise.all([
         page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
-        transfer.getByRole('button', { name: 'Confirm import and reload', exact: true }).click(),
+        importDialog.getByRole('button', { name: 'Confirm import and reload', exact: true }).click(),
       ])
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'Filters', exact: true }).click()
