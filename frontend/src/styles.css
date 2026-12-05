@@ -1095,3 +1095,5 @@ nav button.active, .sidebar-subnav button.active { color: var(--text); backgroun
 .configuration-transfer-body section { display: grid; gap: var(--space-3); }
 .configuration-transfer-body h3 { margin: 0; font-size: var(--font-lg); }
 .configuration-transfer-body .switch-control { margin: 0; }
+.configuration-transfer-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
+@media (max-width: 600px) { .configuration-transfer-switches { grid-template-columns: minmax(0, 1fr); } }

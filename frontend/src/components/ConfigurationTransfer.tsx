@@ -233,8 +233,8 @@ export default function ConfigurationTransfer() {
     return set ? setLabel.name(set) : key ?? ''
   }
   const sectionSwitches = (names: readonly TransferSection[], selected: TransferSection[], onChange: (next: TransferSection[]) => void) =>
-    names.map((name) => <Switch key={name} checked={selected.includes(name)} disabled={Boolean(busy)}
-      onCheckedChange={(on) => onChange(toggle(selected, name, on))}>{label(text.sectionNames, name)}</Switch>)
+    <div className="configuration-transfer-switches">{names.map((name) => <Switch key={name} checked={selected.includes(name)} disabled={Boolean(busy)}
+      onCheckedChange={(on) => onChange(toggle(selected, name, on))}>{label(text.sectionNames, name)}</Switch>)}</div>
 
   return (
     <section className="card settings-page" id="configuration-transfer" aria-labelledby="configuration-transfer-heading" aria-busy={Boolean(busy)}>
