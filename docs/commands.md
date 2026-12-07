@@ -407,6 +407,7 @@ to change the settings.
 | `!ping` | Check for a `pong` reply. | Moderator |
 | `!rank` | Show your place and message count in this channel’s monthly leaderboard. | User |
 | `!seen <username>` | Show when HeetKit last saw a known chatter in this channel. | User |
+| `!so <channel>` | Shout out another channel: Twitch's shoutout plus a chat message. Can run on raids. | Moderator |
 | `!top` | Show the most active chatters in this channel this month. | User |
 | `!title` | Show the stream title. | User |
 | `!game` | Show the stream category. | User |
@@ -430,6 +431,27 @@ title or category. They share the Twitch data of the `{game}`, `{title}` and
 before these built-ins existed, it keeps the name and the built-in appears under
 **Disabled**. Rename the built-in to use both. Before this version `!uptime` showed
 how long HeetKit had run; the Dashboard still shows that.
+
+### Shoutouts and raids
+
+`!so <channel>` gives Twitch's own shoutout to the channel and sends the command
+message. The message can use `{user}` (the channel's name), `{link}` (its Twitch
+link), `{game}` (the category it streamed last) and `{sender}`.
+
+The **Raids** tab of the `!so` editor turns on the automatic shoutout. When a raid
+with at least the set number of viewers arrives, HeetKit gives Twitch's shoutout to
+the raider and sends the raid message the set number of times (1–5), one second
+apart. The raid message can use `{raider}`, `{viewers}`, `{game}` and `{link}`. It
+works even while `!so` is turned off in chat. A raid delivered twice within 10
+minutes is shouted out once. Like other channel settings, raid settings belong to
+the channel and travel with its commands in configuration transfer.
+
+Twitch's shoutout works only while the stream is live, at most once every 2 minutes
+and once an hour for the same channel, and only when the bot account is a moderator
+with `moderator:manage:shoutouts` consent. After updating, authorize Twitch again
+(see [Twitch setup](twitch-setup.md)). Otherwise only the chat message is sent. If a
+custom command already used the name `so`, it keeps the name and the built-in
+appears under **Disabled**.
 
 `!erase` removes AI memory for the named viewer in this channel only.
 For a storage opt-out, see [Manage a storage opt-out in HeetKit](data-and-privacy.md#manage-a-storage-opt-out-in-heetkit).

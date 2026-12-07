@@ -87,7 +87,7 @@ def _payload_types() -> dict[tuple[str, str], Any]:
     command_options = create_model("CommandOptions", __config__=ConfigDict(extra="forbid"),
         **{key: (CommandOverrideModel.model_fields[key].rebuild_annotation(), None)
            for key in ("primary_name", "aliases", "display_name", "burst_interval_ms", "burst_max_count",
-                       "send_as", "entry_limit", "chat_template", "stream_availability")},
+                       "send_as", "entry_limit", "chat_template", "raid", "stream_availability")},
         reactivate_removed=(StrictBool, False))
     # The management handlers are also called directly and still accept dictionaries.
     return {

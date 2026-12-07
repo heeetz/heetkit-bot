@@ -1146,7 +1146,7 @@ def test_bridge_gets_commands_from_registry_and_effective_runtime_settings() -> 
         permission=SimpleNamespace(name="BROADCASTER"),
         cooldown=SimpleNamespace(per_user_seconds=3.0, global_seconds=5.0),
         aliases=("forget",), display_name="", removed=False, burst_interval_ms=0, burst_max_count=10, send_as=None,
-        entry_limit=None, chat_template=None,
+        entry_limit=None, chat_template=None, raid=None,
     )
     runtime_state = SimpleNamespace(
         get_command_settings=lambda name: settings,

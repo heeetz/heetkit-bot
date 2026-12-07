@@ -52,6 +52,7 @@ def test_desktop_authorization_preserves_scopes_callback_and_consent(monkeypatch
     assert set(calls[0]["scopes"].selected) == {
         "user:read:chat", "user:write:chat", "user:bot", "moderator:read:followers",
         "moderator:manage:announcements",
+        "moderator:manage:shoutouts",
     }
 
 

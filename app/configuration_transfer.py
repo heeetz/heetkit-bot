@@ -34,7 +34,7 @@ from app.ai_user_blocks import BlockedAIUser, normalize_ai_username, verified_us
 from app.app_settings import APP_SETTINGS_VERSION, LEGACY_AI_MODEL_FIELDS, AIModelPair
 from app.announcements import parse_announcements
 from app.config_file import encode as encode_config
-from app.command_settings import CommandSettings, CommandSettingsOverride, merge_commands_into_help
+from app.command_settings import CommandSettings, CommandSettingsOverride, merge_commands_into_help, validate_raid
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
@@ -250,7 +250,7 @@ class ConfigurationTransfer:
         return {
             "commands": {name: {**{key: item for key, item in asdict(value).items()
                                    if key not in {"burst_interval_ms", "burst_max_count"}
-                                   and (key not in {"send_as", "entry_limit", "chat_template"} or item is not None)},
+                                   and (key not in {"send_as", "entry_limit", "chat_template", "raid"} or item is not None)},
                                    "permission": value.permission.name, "aliases": list(value.aliases)}
                          for name in state.runtime_toggleable_commands
                          for value in (state.get_command_settings(name),)},
@@ -307,7 +307,7 @@ class ConfigurationTransfer:
         commands = {}
         for name, value in payload["commands"].items():
             optional_fields = {"stream_availability", "primary_name", "send_as", "entry_limit", "chat_template",
-                               "burst_interval_ms", "burst_max_count"}
+                               "raid", "burst_interval_ms", "burst_max_count"}
             fields = set(CommandSettings.__dataclass_fields__) - optional_fields
             if isinstance(value, dict):
                 fields |= optional_fields & value.keys()
@@ -323,7 +323,8 @@ class ConfigurationTransfer:
             commands[name] = CommandSettings(**{"primary_name": name,
                                                  "stream_availability": current.stream_availability,
                                                  "entry_limit": current.entry_limit, "chat_template": current.chat_template,
-                                                 **value, "cooldown": policy, "permission": permission,
+                                                 **value, "raid": validate_raid(value["raid"]) if "raid" in value else current.raid,
+                                                 "cooldown": policy, "permission": permission,
                                                  "aliases": tuple(_list(value["aliases"], 10))})
         incoming_custom_names = {name for raw in payload["custom_commands"] if isinstance(raw, dict)
                                  for name in (raw.get("name"), *(raw.get("aliases") or ()))} \

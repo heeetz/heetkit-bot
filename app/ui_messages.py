@@ -206,6 +206,7 @@ MESSAGES: dict[str, str] = {
     "runtime_state.command_uses_fixed_delivery_mode": "This command uses a fixed delivery mode.",
     "runtime_state.find_ai_command_under_disabled_commands": "Find the AI command under Disabled in Commands and enable it there.",
     "runtime_state.only_top_supports_leaderboard_entry_limit": "Only Top supports a leaderboard entry limit.",
+    "runtime_state.only_so_supports_raid_shoutouts": "Only So supports raid shoutouts.",
     "runtime_state.personality_name_already_exists": "A personality with that name already exists.",
     "runtime_state.personality_settings_persistence_not_configured": "Personality settings persistence is not configured.",
     "runtime_state.save_custom_personality_before_setting_active": "Save the custom personality before setting it active.",

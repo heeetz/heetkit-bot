@@ -236,7 +236,7 @@ settings files into it and keeps their exact copies in `config/backup-1.6/`; an
 unreadable 1.6 file stays only in that backup. HeetKit 1.6 cannot read `config.json`,
 so going back to 1.6 means restoring those files.
 
-Commands, custom commands, chat reactions, announcements, filters and limits (role
+Commands (with `!so` raid settings), custom commands, chat reactions, announcements, filters and limits (role
 cooldowns and the reply interval) belong to a channel: they live in `config/channels/<channel user ID>/` (`config.json` and
 `filters/`), while `config/config.json` keeps app settings and AI personalities. The
 first start with this layout moves the current ones into the configured channel and

@@ -19,7 +19,8 @@ from app.command_settings import (
     validate_command_aliases,
     validate_display_name,
     validate_primary_name,
-    validate_leaderboard_template,
+    validate_command_template,
+    validate_raid,
 )
 from app.config.personalities import AI_PERSONALITY_PROMPTS
 from app.config_file import ConfigFile
@@ -199,7 +200,11 @@ class RuntimeState:
         if settings.chat_template is not None:
             if defaults.chat_template is None:
                 raise UserError("runtime_state.command_does_not_support_leaderboard_message")
-            settings = replace(settings, chat_template=validate_leaderboard_template(name, settings.chat_template))
+            settings = replace(settings, chat_template=validate_command_template(name, settings.chat_template))
+        if settings.raid is not None:
+            if defaults.raid is None:
+                raise UserError("runtime_state.only_so_supports_raid_shoutouts")
+            settings = replace(settings, raid=validate_raid(settings.raid))
         if not getattr(definition, "identity_editable", True):
             if settings.aliases != defaults.aliases or settings.display_name != defaults.display_name:
                 if not loading:
@@ -285,6 +290,7 @@ class RuntimeState:
         chat_template: str | None = None,
         stream_availability: str | None = None,
         send_as: str | None = None,
+        raid: object = None,
     ) -> CommandSettings:
         with self._lock:
             current = self.get_command_settings(command_name)
@@ -301,6 +307,7 @@ class RuntimeState:
                 chat_template=current.chat_template if chat_template is None else chat_template,
                 stream_availability=current.stream_availability if stream_availability is None else stream_availability,
                 send_as=current.send_as if send_as is None else send_as,
+                raid=current.raid if raid is None else validate_raid(raid),
             )
             updated = self._validated_command_settings(command_name, updated)
             self._command_settings[command_name] = updated
@@ -327,6 +334,7 @@ class RuntimeState:
         chat_template: str | None = None,
         stream_availability: str | None = None,
         send_as: str | None = None,
+        raid: object = None,
         reactivate_removed: bool = False,
     ) -> CommandSettings:
         with self._lock:
@@ -345,6 +353,7 @@ class RuntimeState:
                 chat_template=current.chat_template if chat_template is None else chat_template,
                 stream_availability=current.stream_availability if stream_availability is None else stream_availability,
                 send_as=current.send_as if send_as is None else send_as,
+                raid=current.raid if raid is None else validate_raid(raid),
             )
             updated = self._validated_command_settings(command_name, updated)
             self._save_command_settings(command_name, updated)

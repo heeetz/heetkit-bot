@@ -6,7 +6,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Protocol
-from pydantic import AfterValidator, Field, StrictBool, StrictStr
+from pydantic import AfterValidator, Field, StrictBool, StrictInt, StrictStr
 from app.settings_models import (SettingsModel, CommandName, StreamAvailability, SendAs, BurstInterval,
     EntryLimit, NonNegativeSeconds, ControlFree, PermissionName, field_value, parse)
 
@@ -18,16 +18,49 @@ from app.utils.cooldown import CooldownPolicy
 from app.utils.text import validate_chat_template
 
 logger = logging.getLogger(__name__)
-LEADERBOARD_TEMPLATES = {"top": "Monthly top: {entries}", "rank": "{sender}, you’re #{place} this month with {messages} messages."}
-LEADERBOARD_VARIABLES = {"top": ("entries",), "rank": ("place", "messages")}
+COMMAND_TEMPLATES = {"top": "Monthly top: {entries}", "rank": "{sender}, you’re #{place} this month with {messages} messages.",
+                     "so": "Go check out {user} at {link}"}
+# Command -> (required, optional) template variables.
+COMMAND_VARIABLES = {"top": (("entries",), ("sender",)), "rank": (("place", "messages"), ("sender",)),
+                     "so": ((), ("sender", "user", "game", "link"))}
+RAID_VARIABLES = ("raider", "viewers", "game", "link")
 
 
 def validate_entry_limit(value):
     return field_value(EntryLimit, value, "entry_limit")
 
 
-def validate_leaderboard_template(name, value):
-    return validate_chat_template(value, required=LEADERBOARD_VARIABLES[name], optional=("sender",))
+def validate_command_template(name, value):
+    required, optional = COMMAND_VARIABLES[name]
+    return validate_chat_template(value, required=required, optional=optional)
+
+
+@dataclass(frozen=True, slots=True)
+class RaidShoutout:
+    """Automatic !so for an incoming raid of at least ``min_viewers``."""
+
+    enabled: bool = False
+    min_viewers: int = 1
+    message: str = "Thanks for the raid, {raider}! Go check them out at {link}"
+    repeat: int = 1
+
+    def to_json(self) -> dict[str, object]:
+        return {"enabled": self.enabled, "min_viewers": self.min_viewers, "message": self.message, "repeat": self.repeat}
+
+
+class RaidShoutoutModel(SettingsModel):
+    enabled: StrictBool
+    min_viewers: Annotated[StrictInt, Field(ge=1, le=100000)]
+    message: StrictStr
+    repeat: Annotated[StrictInt, Field(ge=1, le=5)]
+
+
+def validate_raid(value: object) -> RaidShoutout:
+    if isinstance(value, RaidShoutout):
+        value = value.to_json()
+    model = parse(RaidShoutoutModel, value)
+    return RaidShoutout(model.enabled, model.min_viewers,
+                        validate_chat_template(model.message, required=(), optional=RAID_VARIABLES), model.repeat)
 
 
 class CommandNameConflict(UserError):
@@ -61,6 +94,7 @@ class CommandOverrideModel(SettingsModel):
     send_as: SendAs | None = None
     entry_limit: EntryLimit | None = None
     chat_template: StrictStr | None = None
+    raid: RaidShoutoutModel | None = None
 
 
 def validate_primary_name(value: object) -> str:
@@ -108,6 +142,7 @@ class CommandSettings:
     send_as: str | None = None
     entry_limit: int | None = None
     chat_template: str | None = None
+    raid: RaidShoutout | None = None
 
     def __post_init__(self) -> None:
         if type(self.enabled) is not bool:
@@ -159,12 +194,14 @@ class CommandSettingsOverride:
     send_as: str | None = None
     entry_limit: int | None = None
     chat_template: str | None = None
+    raid: RaidShoutout | None = None
 
     @property
     def is_empty(self) -> bool:
         return all(value is None for value in (self.enabled, self.cooldown, self.permission,
                    self.aliases, self.display_name, self.removed, self.burst_interval_ms, self.burst_max_count,
-                   self.stream_availability, self.primary_name, self.send_as, self.entry_limit, self.chat_template))
+                   self.stream_availability, self.primary_name, self.send_as, self.entry_limit, self.chat_template,
+                   self.raid))
 
     def apply(self, defaults: CommandSettings) -> CommandSettings:
         return CommandSettings(
@@ -181,6 +218,7 @@ class CommandSettingsOverride:
             send_as=defaults.send_as if self.send_as is None else self.send_as,
             entry_limit=defaults.entry_limit if self.entry_limit is None else self.entry_limit,
             chat_template=defaults.chat_template if self.chat_template is None else self.chat_template,
+            raid=defaults.raid if self.raid is None else self.raid,
         )
 
     @classmethod
@@ -203,6 +241,7 @@ class CommandSettingsOverride:
             send_as=settings.send_as if settings.send_as != defaults.send_as else None,
             entry_limit=settings.entry_limit if settings.entry_limit != defaults.entry_limit else None,
             chat_template=settings.chat_template if settings.chat_template != defaults.chat_template else None,
+            raid=settings.raid if settings.raid != defaults.raid else None,
         )
 
     def to_json(self) -> dict[str, object]:
@@ -223,6 +262,8 @@ class CommandSettingsOverride:
             value = getattr(self, key)
             if value is not None:
                 result[key] = value
+        if self.raid is not None:
+            result["raid"] = self.raid.to_json()
         return result
 
 
@@ -307,12 +348,14 @@ def _parse_override(
     for key, definition in CommandOverrideModel.model_fields.items():
         if key not in raw_override or raw_override[key] is None:
             continue
-        if key in {"entry_limit", "chat_template"} and getattr(defaults, key) is None:
+        if key in {"entry_limit", "chat_template", "raid"} and getattr(defaults, key) is None:
             continue
         try:
             values[key] = field_value(definition.rebuild_annotation(), raw_override[key], key)
             if key == "chat_template":
-                values[key] = validate_leaderboard_template(command_name, values[key])
+                values[key] = validate_command_template(command_name, values[key])
+            if key == "raid":
+                values[key] = validate_raid(values[key])
         except ValueError:
             values.pop(key, None)
             logger.warning("Ignoring invalid %s setting for command name=%s", key, command_name)

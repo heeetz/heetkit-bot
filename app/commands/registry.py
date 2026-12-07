@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 
-from app.command_settings import CommandSettings, LEADERBOARD_TEMPLATES
+from app.command_settings import CommandSettings, COMMAND_TEMPLATES, RaidShoutout
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
 from app.config.privacy import PRIVACY_COMMAND
@@ -66,7 +66,9 @@ class CommandDefinition:
             aliases=self.aliases,
             primary_name=self.name,
             entry_limit=5 if self.name == "top" and self.prepare_reply else None,
-            chat_template=LEADERBOARD_TEMPLATES.get(self.name) if self.prepare_reply else None,
+            # !so has a handler, not prepare_reply: its Twitch shoutout is a side effect after cooldown checks.
+            chat_template=COMMAND_TEMPLATES.get(self.name) if self.prepare_reply or self.name == "so" else None,
+            raid=RaidShoutout() if self.name == "so" else None,
         )
 
 

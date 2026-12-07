@@ -504,6 +504,7 @@ class ApplicationManagement:
                     "removed": settings.removed,
                     **({"entry_limit": settings.entry_limit} if settings.entry_limit is not None else {}),
                     **({"chat_template": settings.chat_template} if settings.chat_template is not None else {}),
+                    **({"raid": settings.raid.to_json()} if settings.raid is not None else {}),
                     "minimum_permission": definition.minimum_permission.name,
                     "identity_editable": definition.identity_editable,
                     "supports_send_as": definition.supports_send_as,
@@ -649,6 +650,7 @@ class ApplicationManagement:
             "removed": settings.removed,
             **({"entry_limit": settings.entry_limit} if settings.entry_limit is not None else {}),
             **({"chat_template": settings.chat_template} if settings.chat_template is not None else {}),
+            **({"raid": settings.raid.to_json()} if settings.raid is not None else {}),
             "cooldown": {
                 "per_user_seconds": settings.cooldown.per_user_seconds,
                 "global_seconds": settings.cooldown.global_seconds,
@@ -800,7 +802,7 @@ class ApplicationManagement:
     def _parse_command_options(self, options: object, *, saving: bool = False) -> dict[str, object]:
         if options is None:
             return {}
-        allowed = ("primary_name", "aliases", "display_name", "send_as", "entry_limit", "chat_template")
+        allowed = ("primary_name", "aliases", "display_name", "send_as", "entry_limit", "chat_template", "raid")
         if saving:
             allowed += ("reactivate_removed",)
         if self._backend.application.services.runtime_state.server_runtime:
