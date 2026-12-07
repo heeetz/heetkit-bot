@@ -807,17 +807,12 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             <span>{text.raidShoutout}</span>
           </Switch>
           <HelpTip label={text.raidShoutout}><p>{text.raidShoutoutHelp}</p></HelpTip>
-          <label className="raid-min-viewers">
-            <span>{text.raidFrom}</span>
-            <input aria-label={text.raidMinViewers} type="number" min={1} max={100000} step={1} required disabled={busy}
-              value={draft.raidMinViewers} onChange={(event) => updateDraft(command.name, { raidMinViewers: event.target.value })} />
-            <span>{text.raidViewersUnit}</span>
-          </label>
-          <label className="raid-min-viewers">
-            <span>{text.raidRepeat}</span>
-            <input aria-label={text.raidRepeatCount} type="number" min={1} max={5} step={1} required disabled={busy}
-              value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} />
-          </label>
+          <span className="raid-fields">
+            <span className="command-number-control raid-field"><input aria-label={text.raidMinViewers} type="number" min={1} max={100000} step={1} required disabled={busy}
+              value={draft.raidMinViewers} onChange={(event) => updateDraft(command.name, { raidMinViewers: event.target.value })} /><span>{text.raidViewersUnit}</span></span>
+            <span className="command-number-control raid-field"><input aria-label={text.raidRepeatCount} type="number" min={1} max={5} step={1} required disabled={busy}
+              value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} /><span>{text.raidRepeat}</span></span>
+          </span>
         </div>
         <div className="form-field">
           <label className="command-field-label" htmlFor={`raid-message-${command.name}`}>{text.raidMessage}</label>
