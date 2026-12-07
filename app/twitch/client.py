@@ -43,6 +43,7 @@ from app.twitch.socket import OwnedWebsocket
 from app.utils.text import parse_command
 from app.utils.logging import privacy_log_scope, operator_event_scope, operator_event, event_metadata
 from app.analytics import analytics_scope_for
+from app.commands.shoutout import raid_shoutout
 
 
 class TwitchConnectionError(UserError, RuntimeError):
@@ -63,8 +64,8 @@ STABLE_RESET = 300.0
 
 OAUTH_REDIRECT_URI = "http://localhost:4343/oauth/callback"
 CHAT_SCOPES = Scopes(["user:read:chat", "user:write:chat", "user:bot", "moderator:read:followers"])
-# New consent includes highlighted sending; existing base-chat grants remain valid.
-OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements"])
+# New consent includes highlighted sending and Twitch shoutouts; existing base-chat grants remain valid.
+OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements", "moderator:manage:shoutouts"])
 OAUTH_STATE_TTL_SECONDS = 300.0
 _transport_origin: ContextVar[str | None] = ContextVar("twitch_transport_origin", default=None)
 _dispatch_origin: ContextVar[tuple | None] = ContextVar("twitch_dispatch_origin", default=None)
@@ -704,6 +705,22 @@ class TwitchChatBot(commands.Bot):
             await socket.connect(fail_once=True)
             sockets[socket.session_id] = socket
         await self.subscribe_websocket(payload=subscription, as_bot=True)
+        try:
+            # Raids need no extra scope; chat works without them.
+            await self.subscribe_websocket(payload=eventsub.ChannelRaidSubscription(
+                to_broadcaster_user_id=self._account.channel_user_id), as_bot=True)
+        except Exception as error:
+            self._logger.warning("Could not subscribe to Twitch raids: %s", type(error).__name__)
+
+    async def event_raid(self, payload) -> None:
+        if not self._owns_session() or self._closing_requested or self._retired:
+            return
+        raider = payload.from_broadcaster
+        try:
+            await raid_shoutout(self._services, str(raider.id), str(raider.name), str(raider.display_name or raider.name),
+                                int(payload.viewer_count), logger=self._logger)
+        except Exception:
+            self._logger.exception("Unexpected raid shoutout failure")
 
     async def event_ready(self) -> None:
         if self.bot_id not in self.tokens:

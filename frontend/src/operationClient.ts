@@ -6,7 +6,7 @@ export type OperationTransport = <T = any>(name: string, args?: Record<string, u
 const commandPayload = (command_name: string, enabled: boolean, per_user_seconds: number, global_seconds: number, permission: string, options?: CommandSettingsMetadata) => ({
   command_name, enabled, per_user_seconds, global_seconds, permission,
   ...(options ? { options: { primary_name: options.primary_name, aliases: options.aliases, display_name: options.display_name,
-    entry_limit: options.entry_limit, chat_template: options.chat_template,
+    entry_limit: options.entry_limit, chat_template: options.chat_template, raid: options.raid,
     send_as: options.send_as, stream_availability: options.stream_availability } } : {}),
 })
 

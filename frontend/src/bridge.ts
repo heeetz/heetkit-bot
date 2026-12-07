@@ -66,6 +66,13 @@ export function twitchAuthorizationLabel(state: TwitchConnectionState, tokenCach
   return tokenCacheAvailable ? text.notVerifiedCache : text.notVerified
 }
 
+export interface RaidShoutout {
+  enabled: boolean
+  min_viewers: number
+  message: string
+  repeat: number
+}
+
 export interface CommandInfo {
   name: string
   primary_name?: string
@@ -74,6 +81,7 @@ export interface CommandInfo {
   removed?: boolean
   entry_limit?: number
   chat_template?: string
+  raid?: RaidShoutout
   minimum_permission?: string
   identity_editable?: boolean
   supports_send_as?: boolean
@@ -118,6 +126,7 @@ export interface CommandSettingsMetadata {
   display_name?: string
   entry_limit?: number
   chat_template?: string
+  raid?: RaidShoutout
   stream_availability?: StreamAvailability
   send_as?: SendAs
   reactivate_removed?: boolean

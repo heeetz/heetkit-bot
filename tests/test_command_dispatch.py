@@ -16,6 +16,8 @@ from app.commands.fun import register_fun_commands
 from app.fate_command import DEFAULT_FATES
 from app.commands.info import command_help_page, register_info_commands, register_weather_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
+from app.commands.shoutout import raid_shoutout, register_shoutout_commands
+from app.command_settings import RaidShoutout
 from app.custom_commands import CustomCommandStore
 from app.config.settings import Settings
 from app.config.cooldown_priority import CooldownPriority, PriorityRole
@@ -25,7 +27,7 @@ from app.services.ai_request_policy import AIRequestPolicy
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
 from app.services.weather import WeatherLocationError, WeatherServiceError
-from app.services.twitch import StreamInfo
+from app.services.twitch import ShoutoutTarget, StreamInfo
 from app.runtime_state import RuntimeState
 from app.twitch.client import process_twitch_message
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -1093,3 +1095,76 @@ async def test_builtin_delivery_persists_for_ask_and_weather(tmp_path, send_as):
         else:
             thread.assert_not_awaited()
             assert transport.replies == [f"@viewer{separator}{expected}" if send_as == "mention" else expected]
+
+
+def shoutout_setup(**raid):
+    registry = CommandRegistry()
+    register_shoutout_commands(registry)
+    state = RuntimeState()
+    state.configure_commands(registry.definitions())
+    if raid:
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), **raid})
+    sent = []
+
+    class Sender:
+        async def reply_sequence(self, contents, interval_ms):
+            sent.extend(contents)
+            return [True] * len(contents)
+
+    twitch = SimpleNamespace(
+        get_shoutout_target=AsyncMock(side_effect=lambda login: ShoutoutTarget("42", login, "Raider", "Celeste")
+                                      if login == "raider" else None),
+        get_channel_game=AsyncMock(return_value="Celeste"), send_shoutout=AsyncMock(return_value="sent"),
+        chat_sender=lambda: Sender(), recent_raids={})
+    return registry, state, cast(ApplicationServices, SimpleNamespace(twitch=twitch, runtime_state=state)), sent
+
+
+@pytest.mark.parametrize(("content", "moderator", "reply", "shoutout"), [
+    ("!so @Raider", True, "Go check out Raider at https://twitch.tv/raider", True),
+    ("!so raider", False, None, False),
+    ("!so", True, "Usage: !so <channel>", False),
+    ("!so nobody", True, None, False),
+])
+async def test_so_sends_twitch_shoutout_and_message(content, moderator, reply, shoutout) -> None:
+    registry, state, services, _ = shoutout_setup()
+    transport = FakeChatTransport(content, is_moderator=moderator)
+
+    assert await build_dispatcher(registry, runtime_state=state).dispatch(transport.message, services)
+    assert transport.replies == ([] if reply is None else [reply])
+    assert services.twitch.send_shoutout.await_count == int(shoutout)
+
+
+@pytest.mark.parametrize(("raid", "viewers", "outcome", "messages"), [
+    ({}, 50, "disabled", []),
+    ({"enabled": True, "min_viewers": 10}, 9, "below_minimum", []),
+    ({"enabled": True, "min_viewers": 10, "message": "{raider} x{viewers} {game} {link}", "repeat": 3}, 10, "sent",
+     ["Raider x10 Celeste https://twitch.tv/raider"] * 3),
+])
+async def test_raid_shoutout_follows_so_raid_settings(raid, viewers, outcome, messages) -> None:
+    _, _, services, sent = shoutout_setup(**raid)
+    logger = logging.getLogger("tests.raids")
+
+    assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger) == outcome
+    assert sent == messages
+    assert services.twitch.send_shoutout.await_count == int(bool(messages))
+    if messages:  # A repeated delivery of the same raid is not shouted out again.
+        assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger) == "repeat"
+        assert len(sent) == len(messages)
+
+
+def test_raid_settings_persist_and_are_validated(tmp_path) -> None:
+    registry, _, _, _ = shoutout_setup()
+    path = tmp_path / "config.json"
+    state = RuntimeState(ConfigFile(path))
+    state.configure_commands(registry.definitions())
+    defaults = state.get_command_default_settings("so")
+    raid = RaidShoutout(True, 25, "Thanks {raider}!", 2)
+    state.save_command_settings("so", enabled=True, cooldown=defaults.cooldown, permission=defaults.permission,
+                                raid=raid.to_json())
+    loaded = RuntimeState(ConfigFile(path))
+    loaded.configure_commands(registry.definitions())
+    assert loaded.get_command_settings("so").raid == raid
+    with pytest.raises(ValueError):
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "message": "Hi {sender}"})
+    with pytest.raises(ValueError):
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "repeat": 6})
