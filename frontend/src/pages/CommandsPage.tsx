@@ -766,7 +766,6 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             <span className="command-context-control"><input id={`chat-template-${command.name}`} aria-label={text.commandMessage} placeholder={text.commandMessage} disabled={busy} maxLength={450} value={draft.chatTemplate}
               onChange={(event) => updateDraft(command.name, { chatTemplate: event.target.value })} /></span>
           </div>}
-          {command.raid !== undefined && variableTable(shoutoutVariables)}
           {command.entry_limit !== undefined && <div className="form-field">
             <label className="command-field-label" htmlFor="leaderboard-entry-limit">{text.entryLimit}</label>
             <span className="command-context-control"><input id="leaderboard-entry-limit" aria-label={text.entryLimit} placeholder="1–10" type="number" min={1} max={10} step={1} required disabled={busy}
@@ -783,6 +782,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </div>
           </div>
           {supportsSendAs && <SendAsField id={`send-as-${command.name}`} value={draft.sendAs} disabled={busy} onChange={(sendAs) => updateDraft(command.name, { sendAs })} />}
+          {command.raid !== undefined && variableTable(shoutoutVariables)}
         </div>
       },
       {
@@ -813,17 +813,17 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               value={draft.raidMinViewers} onChange={(event) => updateDraft(command.name, { raidMinViewers: event.target.value })} />
             <span>{text.raidViewersUnit}</span>
           </label>
+          <label className="raid-min-viewers">
+            <span>{text.raidRepeat}</span>
+            <input aria-label={text.raidRepeatCount} type="number" min={1} max={5} step={1} required disabled={busy}
+              value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} />
+          </label>
         </div>
         <div className="form-field">
           <label className="command-field-label" htmlFor={`raid-message-${command.name}`}>{text.raidMessage}</label>
           <span className="command-context-control"><input id={`raid-message-${command.name}`} aria-label={text.raidMessage} required disabled={busy} maxLength={450}
             value={draft.raidMessage} onChange={(event) => updateDraft(command.name, { raidMessage: event.target.value })} /></span>
         </div>
-        <div className="command-fields"><div className="form-field">
-          <label className="command-field-label" htmlFor={`raid-repeat-${command.name}`}>{text.raidRepeat}</label>
-          <span className="command-number-control"><input id={`raid-repeat-${command.name}`} aria-label={text.raidRepeat} type="number" min={1} max={5} step={1} required disabled={busy}
-            value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} /><span>{text.timesUnit}</span></span>
-        </div></div>
         {variableTable(raidVariables)}
       </div>
     })

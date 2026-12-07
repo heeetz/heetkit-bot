@@ -44,9 +44,9 @@
 .command-editor-dialog .command-select-control .select-trigger { width: 100%; min-width: 0; height: 40px; }
 .command-editor-dialog .command-response-control { display: grid; gap: var(--space-1); }
 .command-editor-dialog .command-response-control textarea { width: 100%; min-width: 0; }
-.command-editor-dialog .raid-shoutout-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.command-editor-dialog .raid-shoutout-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .command-editor-dialog .raid-min-viewers { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); }
-.command-editor-dialog .raid-min-viewers input { width: 88px; height: 36px; }
+.command-editor-dialog .raid-min-viewers input { width: 72px; height: 36px; }
 .command-editor-dialog .custom-name-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2); min-width: 0; height: 40px; padding-inline: var(--space-2); border: 1px solid var(--input-border); border-radius: var(--radius-md); background: var(--page); }
 .command-editor-dialog .custom-name-input > span { padding: 0; color: var(--muted); }
 .command-editor-dialog .form-field .custom-name-input input { width: 100%; min-width: 0; height: 36px; padding: 0; border: 0; outline: none; background: transparent; }
