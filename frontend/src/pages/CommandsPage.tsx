@@ -816,8 +816,10 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         </div>
         <div className="form-field">
           <label className="command-field-label" htmlFor={`raid-message-${command.name}`}>{text.raidMessage}</label>
-          <span className="command-context-control"><input id={`raid-message-${command.name}`} aria-label={text.raidMessage} required disabled={busy} maxLength={450}
-            value={draft.raidMessage} onChange={(event) => updateDraft(command.name, { raidMessage: event.target.value })} /></span>
+          {/* One chat line; a textarea only so narrow screens can wrap it. */}
+          <span className="command-context-control"><textarea id={`raid-message-${command.name}`} className="raid-message" aria-label={text.raidMessage} required disabled={busy} maxLength={450} rows={1}
+            value={draft.raidMessage} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
+            onChange={(event) => updateDraft(command.name, { raidMessage: event.target.value.replace(/[\r\n]+/g, ' ') })} /></span>
         </div>
         {variableTable(raidVariables)}
       </div>
