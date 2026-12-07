@@ -84,10 +84,11 @@ class ApplicationManagement:
             self._configuration_transfer = ConfigurationTransfer(self._backend.application, self._app_settings)
         try:
             return getattr(self._configuration_transfer, action)(*arguments)
-        except OSError:
-            return {"ok": False, "error_code": "management.configuration_storage_failed_inspect_private_profile", "error_params": {}}
-        except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError):
-            return {"ok": False, "error_code": "management.configuration_rejected_check_zip_format_limits", "error_params": {}}
+        # A coded UserError keeps its own message; only unexpected errors get the generic one.
+        except OSError as error:
+            return error_result(error, fallback="management.configuration_storage_failed_inspect_private_profile")
+        except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError) as error:
+            return error_result(error, fallback="management.configuration_rejected_check_zip_format_limits")
 
     @operation(write=True,
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",

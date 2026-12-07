@@ -72,8 +72,8 @@ class RestrictionModel(SettingsModel):
 
     @model_validator(mode="after")
     def identity_and_scope(self):
+        # A channel rule without channel_id is unassigned: the first connected channel takes it over.
         if (self.twitch_user_id is None and not self.legacy_ai
-                or self.scope == "channel" and self.channel_id is None and not self.legacy_ai
                 or self.scope == "global_ai" and self.channel_id is not None):
             raise UserError("command_restrictions.restrictions_require_verified_numeric_user_channel")
         if "optout" in self.command_ids or len(set(self.command_ids)) != len(self.command_ids):
@@ -199,7 +199,7 @@ class CommandRestrictionStore:
     def migrated_ai_rules(self, users, channel_id, rules=None):
         with self._lock:
             channel_id = verified_user_id(channel_id)
-            rules = tuple(replace(rule, channel_id=channel_id) if rule.legacy_ai and rule.channel_id is None
+            rules = tuple(replace(rule, channel_id=channel_id) if rule.channel_id is None
                           and rule.scope == "channel" and channel_id else rule
                           for rule in (self._rules if rules is None else rules))
             for user in users:

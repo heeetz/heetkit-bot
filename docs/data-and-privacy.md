@@ -206,7 +206,9 @@ channel settings. The preview expires after ten minutes. Applied session edits t
 Keys, OAuth, management credentials, personal databases, opt-outs, private notes of user
 restrictions, machine paths and host preferences are excluded. An imported restriction
 replaces the loaded channel's restrictions and keeps the note of the same rule; restrictions
-on all channels with the same rule are replaced. Text in configuration can still be
+on all channels with the same rule are replaced. Without a connected channel, channel
+restrictions are kept unassigned and the first connected channel takes them over, like
+the other channel settings. Text in configuration can still be
 private; protect the ZIP. Legacy AI blocks merge into restrictions on import.
 Exact replaced files remain in `config/import-backups/configuration-<unique-id>/` with a
 manifest. Remove unneeded copies yourself. Interrupted multi-file replacement can need
