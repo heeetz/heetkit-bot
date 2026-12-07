@@ -49,6 +49,7 @@
 .command-editor-dialog .raid-field { width: 168px; }
 .command-editor-dialog .raid-field input { width: 100%; min-width: 0; height: 36px; padding: 0; border: 0; outline: none; background: transparent; }
 .command-editor-dialog .raid-field > span { color: var(--muted); }
+.command-editor-dialog .raid-field-range { grid-template-columns: auto minmax(0, 1fr) auto; }
 .command-editor-dialog .custom-name-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2); min-width: 0; height: 40px; padding-inline: var(--space-2); border: 1px solid var(--input-border); border-radius: var(--radius-md); background: var(--page); }
 .command-editor-dialog .custom-name-input > span { padding: 0; color: var(--muted); }
 .command-editor-dialog .form-field .custom-name-input input { width: 100%; min-width: 0; height: 36px; padding: 0; border: 0; outline: none; background: transparent; }

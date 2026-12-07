@@ -808,7 +808,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
           </Switch>
           <HelpTip label={text.raidShoutout}><p>{text.raidShoutoutHelp}</p></HelpTip>
           <span className="raid-fields">
-            <span className="command-number-control raid-field"><input aria-label={text.raidMinViewers} type="number" min={1} max={100000} step={1} required disabled={busy}
+            <span className="command-number-control raid-field raid-field-range"><span>{text.raidFrom}</span><input aria-label={text.raidMinViewers} type="number" min={1} max={100000} step={1} required disabled={busy}
               value={draft.raidMinViewers} onChange={(event) => updateDraft(command.name, { raidMinViewers: event.target.value })} /><span>{text.raidViewersUnit}</span></span>
             <span className="command-number-control raid-field"><input aria-label={text.raidRepeatCount} type="number" min={1} max={5} step={1} required disabled={busy}
               value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} /><span>{text.raidRepeat}</span></span>
