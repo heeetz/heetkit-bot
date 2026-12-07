@@ -737,6 +737,17 @@ async def test_native_export_cancel_and_errors_preserve_destination(profiles, mo
     assert webview.settings["ALLOW_DOWNLOADS"] is False
 
 
+async def test_bridge_import_shows_the_coded_reason(profiles):
+    transfer = profiles("desktop")
+    bridge = WebUIBridge(type("Host", (), {"application": transfer.app})(), app_settings=transfer.settings)
+    encoded = transfer.export()["archive_base64"]
+    preview = await bridge.preview_configuration_import(encoded)
+    # A changed profile is reported as such, not as a generic rejected ZIP.
+    transfer.app.apply_limits(parse_limits(7, {}))
+    result = await bridge.apply_configuration_import(encoded, preview["preview_token"], True)
+    assert result["error_code"] == "configuration_transfer.preview_expired_configuration_changed_preview_zip"
+
+
 async def test_import_uses_normalized_model_values_from_existing_validator(profiles):
     transfer = profiles("profile")
     payload, _, _ = unpack_configuration(transfer.export()["archive_base64"])
