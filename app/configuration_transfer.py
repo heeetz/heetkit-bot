@@ -742,9 +742,8 @@ class ConfigurationTransfer:
         """Replace the loaded channel's rules and the same rules for all channels."""
         if incoming is None:
             return rules
+        # Without a channel, channel rules stay unassigned until the first channel connects.
         channel = verified_user_id(self.channel_file.key)
-        if channel is None and any(rule.scope == "channel" for rule in incoming):
-            raise UserError("configuration_transfer.restrictions_need_channel")
         others = {rule.id for rule in rules if rule.scope == "channel" and rule.channel_id != channel}
         incoming = tuple(replace(rule, channel_id=channel, id=uuid4().hex if rule.id in others else rule.id)
                          if rule.scope == "channel" else rule for rule in incoming)

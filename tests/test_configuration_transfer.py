@@ -32,7 +32,7 @@ from config_helpers import read_section, write_section
 async def profiles(tmp_path, monkeypatch):
     applications = []
 
-    def create(name):
+    def create(name, channel_user_id="200"):
         root = tmp_path / name
         monkeypatch.setenv("HEETKIT_DATA_DIR", str(root))
         for field in Settings.model_fields:
@@ -43,7 +43,7 @@ async def profiles(tmp_path, monkeypatch):
             (config / "filters" / filename).write_text("", encoding="utf-8")
         settings = Settings(twitch_client_secret="secret-client-sentinel", gemini_api_key="secret-gemini-sentinel",
                             twitch_bot_username="syntheticbot", twitch_bot_user_id="100", twitch_channel="syntheticchannel",
-                            twitch_channel_user_id="200", twitch_client_id="syntheticclient",
+                            twitch_channel_user_id=channel_user_id, twitch_client_id="syntheticclient",
                             twitch_token_file=str(root / "auth" / "tokens.json"),
                             database_url="sqlite+aiosqlite:///" + str(root / "history.db"))
         application = build_application(settings)
@@ -843,6 +843,22 @@ async def test_restrictions_transfer_on_request_without_private_notes(profiles):
     payload["command_restrictions"] = [{"note": "INJECTED NOTE"}]
     with pytest.raises(ValueError):
         target.preview(pack_configuration(payload))
+
+
+async def test_restrictions_import_without_a_channel_and_join_the_first_channel(profiles):
+    source = profiles("server-source")
+    source.app.services.command_restrictions.save(
+        {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": "", "scope": "channel"},
+        channel_id="200", user_id="123", valid_command_ids={"ask"})
+    encoded = source.export()["archive_base64"]
+    target = profiles("fresh-desktop", channel_user_id="")
+    target.apply(encoded, target.preview(encoded)["preview_token"], True)
+    store = target.app.services.command_restrictions
+    assert [(rule.twitch_user_id, rule.channel_id) for rule in store.list()] == [("123", None)]
+    assert store.match("200", "123", "ask")
+    # Connecting a channel assigns the unassigned rules to it.
+    store.migrate_ai_blocks(target.app.services.ai_user_blocks, "555")
+    assert [rule.channel_id for rule in store.list()] == ["555"]
 
 
 async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(profiles):
