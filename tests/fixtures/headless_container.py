@@ -37,7 +37,7 @@ def seed():
         if asset.is_file():
             relative = asset.relative_to(frontend)
             assert relative.as_posix() in ("index.html", "icon.png") or (
-                relative.parent == Path("assets") and relative.suffix in (".js", ".css")
+                relative.parent == Path("assets") and relative.suffix in (".js", ".css", ".woff2")
             ), "Unexpected frontend output: " + str(relative)
             assert b"synthetic-excluded-build-context-sentinel" not in asset.read_bytes(), str(relative)
     for name in ("data", "resources/private.json", "resources/icon.png", "resources/icon.ico", "resources/icon.icns", "resources/tray.png"):
