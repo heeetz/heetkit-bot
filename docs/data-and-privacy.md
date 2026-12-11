@@ -77,6 +77,13 @@ exception prose. The live buffer is memory-only, capped at 500 entries / 1 MiB.
 **Clear view** clears only the display. Exported JSON and console/service/Docker logs
 need separate operator retention and deletion. HeetKit creates no application log files.
 
+Custom command [scripts](commands.md#scripts) send the addresses they build with `api()`,
+including viewer arguments placed in them, to those sites. HeetKit keeps no script
+output or API reply after the run.
+
+For `!del`, HeetKit keeps the IDs (not the text) of the bot's last 10 chat messages in
+memory for up to 6 hours; a restart clears them.
+
 UI drafts and Playground results stay in memory. Close the UI to clear drafts.
 Application state uses no cookies or IndexedDB. Browser storage holds only the interface
 language and, on Server, the panel session token (`sessionStorage`, or `localStorage`

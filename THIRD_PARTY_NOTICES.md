@@ -33,6 +33,15 @@ and [packaging catalogue](packaging/windows/redistribution.json).
 [Redistribution questions remain open](#windows-redistribution-evidence-and-open-questions).
 This refresh documents the published files, which retain the notices from their release build.
 
+## JavaScript engine for custom command scripts
+
+[mini-racer 0.14.1](https://pypi.org/project/mini-racer/0.14.1/) (ISC,
+[texts](third_party_licenses/python/mini-racer/)) ships one prebuilt V8 14.4 library
+with ICU data. V8 is BSD-3-Clause ([texts](third_party_licenses/native/v8-14.4/)) and
+ICU uses the Unicode License V3 ([text](third_party_licenses/native/icu/LICENSE)).
+Open: the other third-party components compiled into that V8 library have not been
+reviewed one by one, and no Windows bundle with it has been inspected yet.
+
 ## Weather country names
 
 Weather country qualifiers use English, Ukrainian and Russian territory names

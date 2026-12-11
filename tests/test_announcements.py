@@ -425,6 +425,37 @@ def test_atomic_persistence_ids_limits_corruption_and_future_recovery(tmp_path, 
         assert store._section.path.read_text() == bad
 
 
+async def test_streamer_account_counts_typed_messages_but_not_its_own_sends(rig):
+    import logging
+    from types import MethodType
+    from app.twitch.client import TwitchChatBot
+
+    r = rig
+    settings = SimpleNamespace(twitch_bot_user_id="200", command_prefix="!", heetkit_command_diagnostics=False)
+    services = SimpleNamespace(twitch=r.twitch, settings=settings,
+        users=SimpleNamespace(upsert_seen=AsyncMock(), is_storage_opted_out=AsyncMock(return_value=False)),
+        filter_manager=SimpleNamespace(filter_message=lambda text: True))
+    bot = SimpleNamespace(bot_id="200", _settings=settings, _services=services,
+        _dispatcher=SimpleNamespace(dispatch=AsyncMock()), _chat_messages=r.twitch.chat_messages,
+        _logger=logging.getLogger(__name__), _closing_requested=False, _diagnostic_id="synthetic",
+        _connection_event=Mock(), _retired=False, _ingress_tasks=set())
+    bot._handle_message = MethodType(TwitchChatBot._handle_message, bot)
+    r.twitch.bind(bot, "200", "200", channel_name="channel")  # Bot runs on the streamer's account.
+    r.twitch.set_chat_ready(bot, True)
+    bot.create_partialuser = r.client.create_partialuser
+    assert await r.twitch.chat_sender().reply("bot reply")  # Correlated as message "sent".
+
+    def message(identifier):
+        return SimpleNamespace(id=identifier, source_id=None, broadcaster=SimpleNamespace(id="200", name="channel"),
+            chatter=SimpleNamespace(id="200", name="channel", subscriber=False, vip=False, moderator=False,
+                                    broadcaster=True, badges=()), text="hello", respond=AsyncMock())
+    await TwitchChatBot.event_message(bot, message("sent"))
+    assert r.twitch.human_messages == 0
+    await TwitchChatBot.event_message(bot, message("typed"))
+    assert r.twitch.human_messages == 1
+    await r.twitch.unbind(bot)
+
+
 async def test_real_ingress_counts_only_current_eligible_unique_human_events(rig):
     import logging
     from app.services.ai_request_policy import PolicyDecision

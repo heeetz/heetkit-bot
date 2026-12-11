@@ -157,6 +157,17 @@ async def test_changing_sending_account_hides_its_existing_counts_and_stops_coun
     assert await board.monthly("100", user="777") == []
 
 
+async def test_bot_on_streamer_account_counts_the_streamers_typed_messages(setup):
+    board, _, _, connect, record = setup
+    connect("999")  # The bot account is the channel; its own sends never reach capture.
+    await record("999", "streamer")
+    await record("1", "viewer")
+    assert (await board.monthly("999", user="999"))[0]["messages"] == 1
+    connect("100")  # A separate channel still hides the sending account.
+    await record("999", "sender")
+    assert await board.monthly("100", user="999") == []
+
+
 async def test_explicit_exclusion_keeps_verified_id_when_sending_account_changes(setup):
     board, _, _, connect, record = setup
     connect("100")

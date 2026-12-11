@@ -1,4 +1,4 @@
-"""Validated, non-executable local custom commands."""
+"""Validated local custom commands; Script mode runs in the sandbox of ``app.command_scripts``."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ SCHEMA_VERSION = 2
 MAX_RESPONSE_LENGTH = CHAT_RESPONSE_BYTES
 MAX_POSITIONAL_ARGUMENTS = 9
 MAX_RESPONSES = 100
+MAX_SCRIPT_LENGTH = 5000
 VARIABLES = ("sender", "target", "args", *(f"arg{i}" for i in range(1, MAX_POSITIONAL_ARGUMENTS + 1)), "random_user",
              "channel", "time", "game", "title", "uptime", "count")
 # Variables that take a value after a colon: {random:1-100}, {pick:a|b|c}.
@@ -63,6 +64,8 @@ class CustomCommand:
 
     @property
     def uses_count(self) -> bool:
+        if self.response_mode == "script":
+            return False
         return any("count" in template_variables(response) for response in self.responses)
 
     def to_json(self, *, include_order: bool = True) -> dict[str, object]:
@@ -136,12 +139,13 @@ class CustomCommandModel(SettingsModel):
     id: UUID
     name: CommandName
     enabled: StrictBool
-    responses: Annotated[list[Annotated[StrictStr, Field(max_length=2000), AfterValidator(single_line)]], Field(strict=True, min_length=1, max_length=MAX_RESPONSES)]
+    # Templates are single lines up to 2000 characters; a Script is one multi-line source.
+    responses: Annotated[list[Annotated[StrictStr, Field(max_length=MAX_SCRIPT_LENGTH)]], Field(strict=True, min_length=1, max_length=MAX_RESPONSES)]
     permission: PermissionName
     per_user_seconds: CooldownSeconds
     global_seconds: CooldownSeconds
     aliases: Annotated[list[CommandName], Field(strict=True, max_length=10)]
-    response_mode: Literal["single", "random", "burst"] | None = None
+    response_mode: Literal["single", "random", "burst", "script"] | None = None
     burst_count: Annotated[StrictInt, Field(ge=1, le=10)] = 1
     burst_allow_override: StrictBool = False
     burst_interval_ms: BurstInterval = 0
@@ -155,9 +159,21 @@ class CustomCommandModel(SettingsModel):
     def command_rules(self):
         if self.response_mode is None:
             if "response_mode" in self.model_fields_set:
-                raise UserError("validation.choice", field="response_mode", options="single, random, burst")
+                raise UserError("validation.choice", field="response_mode", options="single, random, burst, script")
             self.response_mode = "random" if len(self.responses) > 1 else "single"
-        self.responses = [_response(value) for value in self.responses]
+        if self.response_mode == "script":
+            if not self.responses[0].strip():
+                raise UserError("custom_commands.script_is_empty")
+            self.responses = [self.responses[0].strip()]
+        else:
+            for value in self.responses:
+                if len(value) > 2000:
+                    raise UserError("validation.too_long", field="responses", max="2000")
+                try:
+                    single_line(value)
+                except ValueError:
+                    raise UserError("validation.text", field="responses")
+            self.responses = [_response(value) for value in self.responses]
         if self.response_mode != "random" and len(self.responses) != 1:
             raise UserError("custom_commands.single_burst_modes_require_exactly_one")
         if self.response_mode == "burst":
