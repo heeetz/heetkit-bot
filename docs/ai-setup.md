@@ -150,16 +150,25 @@ The first enabled match wins, in this order.
 
 1. **Replies to bot** responds to a direct Twitch reply to the bot.
 2. **Mentions** matches the bot login as a whole word, with or without `@`.
+   Mentions have no effect when the bot uses the streamer's account.
 3. **Keywords** matches a whole word or phrase from your list, ignoring case.
    Enter one per line.
 4. **Random** gives each remaining eligible message one chance to get a reply
    (1% by default).
 
+When the bot uses the streamer's account, messages the streamer types can
+provide context and trigger replies. **Replies to bot** only matches replies
+to the last 20 auto-replies in this session. HeetKit compares Twitch message
+IDs when available and otherwise checks for an exact text match.
+
 Commands, messages handled by chat reactions, the bot's own posts, bot badges
 and ignored logins are skipped. Under **Advanced**, adjust the shared limits.
 By default the bot waits 20 seconds after an attempt, allows two attempts per
-minute and waits 60 seconds per viewer. Failed attempts count. Messages that
-arrive during a request never queue another reply.
+minute and waits 60 seconds per viewer. Failed attempts count. While a request
+is running or a channel limit applies, HeetKit remembers the latest eligible
+mention or reply to the bot for up to 30 seconds. When the channel is free,
+it checks access again and uses the current chat context. Viewer cooldowns,
+keyword matches and random matches never queue a reply.
 **Advanced > Web search** is off by default for each channel. Turn it on to follow the primary and fallback search settings used by `!ask`.
 
 The AI provider and any fallback used receive each message with its author's

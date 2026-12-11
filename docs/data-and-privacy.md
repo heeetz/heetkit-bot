@@ -94,7 +94,11 @@ Context can include up to 20 earlier lines from the last five minutes, including
 sent auto-replies, plus the message a viewer replied to on Twitch. Each line
 includes its author's login. HeetKit keeps this context only in session RAM
 and excludes it from logs, conversation memory, backups and exports. Opting out
-removes your buffered lines. Channel rules and ignored logins persist until edited
+removes your buffered lines and any pending reply to you. Session memory can
+hold one pending mention or reply per channel for up to 30 seconds. When the
+bot uses the streamer's account, it also keeps the text and available Twitch
+message IDs of its last 20 auto-replies per channel to recognize its own posts.
+Channel rules and ignored logins persist until edited
 and can be exported.
 
 Explicit AI questions send the question, shared/profile/personality instructions and available

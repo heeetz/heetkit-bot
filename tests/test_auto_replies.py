@@ -22,20 +22,36 @@ from app.twitch.sending import ChatSendSession
 from app.utils.cooldown import CooldownManager
 
 
-def event(text, *, user="7", login="viewer", channel="20", parent=None, parent_text=None, badge=False,
-          message_id="trigger-id", sent=None):
+def event(text, *, user="7", login="viewer", channel="20", parent=None, parent_text=None, parent_id=None,
+          badge=False, message_id="trigger-id", sent=None, sent_id=None):
     return SimpleNamespace(
         id=message_id, text=text, respond=AsyncMock(),
         broadcaster=SimpleNamespace(id=channel, name="channel",
-                                    send_message=AsyncMock(return_value=SimpleNamespace(sent=sent))),
+                                    send_message=AsyncMock(return_value=SimpleNamespace(sent=sent, id=sent_id))),
         chatter=SimpleNamespace(id=user, name=login, display_name="Display", subscriber=False, vip=False, moderator=False,
                                 broadcaster=False, badges=[SimpleNamespace(set_id="bot")] if badge else []),
-        reply=SimpleNamespace(parent_user=parent, parent_message_body=parent_text, thread_user=SimpleNamespace(id="1")))
+        reply=SimpleNamespace(parent_user=parent, parent_message_body=parent_text, parent_message_id=parent_id,
+                              thread_user=SimpleNamespace(id="1")))
 
 
 @pytest.fixture
 def chat():
     now = [0]
+    timers = []
+
+    async def sleep(seconds):
+        wake = asyncio.get_running_loop().create_future()
+        timers.append((now[0] + seconds, wake, asyncio.current_task()))
+        await wake
+
+    async def advance(second):
+        await asyncio.sleep(0)
+        now[0] = second
+        for deadline, wake, task in timers.copy():
+            if deadline <= second and not wake.done():
+                wake.set_result(None)
+                await asyncio.wait_for(task, 2)
+
     registry = CommandRegistry()
     register_ai_commands(registry)
     state = RuntimeState()
@@ -46,7 +62,7 @@ def chat():
     limiter = Mock()
     dispatcher = CommandDispatcher(registry, cooldowns, logger, "!", runtime_state=state, output_limiter=limiter,
                                    message_triggers=SimpleNamespace(list=lambda: triggers))
-    controller = dispatcher.auto_replies = AutoReplies(cooldowns, clock=lambda: now[0])
+    controller = dispatcher.auto_replies = AutoReplies(cooldowns, clock=lambda: now[0], sleep=sleep)
     state.on_ai_disabled = controller.disable
     generate = AsyncMock(return_value=AIReply("Hello!", True))
     services = SimpleNamespace(
@@ -64,7 +80,7 @@ def chat():
         return message
 
     return SimpleNamespace(send=send, generate=generate, services=services, session=session, triggers=triggers,
-                           controller=controller, now=now, limiter=limiter, state=state)
+                           controller=controller, now=now, advance=advance, limiter=limiter, state=state)
 
 
 @pytest.mark.parametrize("text,parent,expected", [
@@ -131,6 +147,55 @@ async def test_only_confirmed_replies_enter_context(chat, sent):
     previous = chat.generate.await_args.kwargs["chat_context"]
     expected = (ChatLine("viewer", "cohost hi"),)
     assert previous == (expected + (ChatLine("cohost", "Hello!"),) if sent else expected)
+
+
+@pytest.mark.parametrize("sent_id", ["bot-post", None])
+async def test_streamer_manual_posts_and_auto_reply_echo(chat, sent_id):
+    chat.services.settings.twitch_bot_user_id = "20"
+    chat.controller.configure(AutoReplySettings(mentions=True, keywords_enabled=True, keywords=["hello"]))
+    await chat.send("@cohost")
+    await chat.send("my game", user="20", login="CoHost")
+    await chat.send("hello chat", user="20", login="CoHost", sent=True, sent_id=sent_id)
+    chat.generate.assert_awaited_once_with(prompt="hello chat", user_id="20", chat_login="cohost",
+                                          chat_context=(ChatLine("viewer", "@cohost"), ChatLine("cohost", "my game")),
+                                          web_search=False)
+    chat.now[0] = 60
+    await chat.send("Hello!", user="20", login="CoHost", message_id="bot-post")
+    await chat.send("hello again")
+    assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == ["hello chat", "hello again"]
+    assert chat.generate.await_args.kwargs["chat_context"][2:] == (
+        ChatLine("cohost", "hello chat"), ChatLine("cohost", "Hello!"))
+
+
+@pytest.mark.parametrize("sent_id,parent_id,body,expected", [
+    ("bot-post", "bot-post", None, True),
+    ("bot-post", "manual", "Hello!", False),
+    ("bot-post", None, "Hello!", True),
+    (None, "bot-post", "Hello!", True),
+    (None, None, "hello!", False),
+])
+async def test_streamer_replies_only_match_sent_parents(chat, sent_id, parent_id, body, expected):
+    chat.services.settings.twitch_bot_user_id = "20"
+    chat.controller.configure(AutoReplySettings(replies=True, keywords_enabled=True, keywords=["start"],
+                                                context_messages=0))
+    await chat.send("start", sent=True, sent_id=sent_id)
+    chat.now[0] = 60
+    await chat.send("really?", parent=SimpleNamespace(id="20", name="cohost"), parent_text=body, parent_id=parent_id)
+    assert chat.generate.await_count == 1 + int(expected)
+
+
+async def test_streamer_can_repeat_a_sent_text_and_old_session_parents_do_not_match(chat):
+    chat.services.settings.twitch_bot_user_id = "20"
+    chat.controller.configure(AutoReplySettings(replies=True, random_enabled=True, chance_percent=100))
+    await chat.send("start", sent=True, sent_id="bot-post")
+    chat.now[0] = 60
+    await chat.send("Hello!", user="20", login="cohost", message_id="manual")
+    assert chat.generate.await_args.kwargs["user_id"] == "20"
+    chat.controller.reset()
+    chat.controller.configure(AutoReplySettings(replies=True))
+    chat.now[0] = 120
+    await chat.send("still there?", parent=SimpleNamespace(id="20", name="cohost"), parent_id="bot-post")
+    assert chat.generate.await_count == 2
 
 
 async def test_direct_parent_is_marked_once_and_only_for_this_request(chat):
@@ -244,6 +309,103 @@ async def test_channel_and_viewer_cooldowns_and_minute_cap_are_independent(chat)
         await chat.send(f"cohost {second}", user=viewer)
     assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == ["cohost 0", "cohost 20", "cohost 60"]
     assert chat.generate.await_args.kwargs["chat_context"][-1] == ChatLine("viewer", "cohost 40")
+
+
+async def test_latest_pending_mention_uses_current_context_and_send_time_limits(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, viewer_cooldown_seconds=25))
+    await chat.send("cohost first", sent=True)
+    await chat.advance(2)
+    await chat.send("cohost middle", user="8")
+    await chat.advance(5)
+    last = await chat.send("cohost last", user="9", message_id="last")
+    await chat.send("cohost too soon", user="7")
+    await chat.send("after", user="10")
+    await chat.advance(19)
+    chat.generate.assert_awaited_once()
+    await chat.advance(20)
+    last.broadcaster.send_message.assert_awaited_once_with(sender="1", message="Hello!", reply_to_message_id="last")
+    assert chat.generate.await_args.kwargs["chat_context"] == (
+        ChatLine("viewer", "cohost first"), ChatLine("cohost", "Hello!"), ChatLine("viewer", "cohost middle"),
+        ChatLine("viewer", "cohost too soon"), ChatLine("viewer", "after"))
+    await chat.advance(40)
+    await chat.send("cohost capped", user="8")
+    await chat.send("cohost viewer cooldown", user="9")
+    await chat.advance(59)
+    assert chat.generate.await_count == 2
+    await chat.advance(60)
+    assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == [
+        "cohost first", "cohost last", "cohost capped"]
+
+
+async def test_pending_reply_during_generation_waits_for_completion(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, replies=True))
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def generate(**kwargs):
+        started.set()
+        await release.wait()
+        return AIReply("done", True)
+
+    chat.generate.side_effect = generate
+    first = asyncio.create_task(chat.send("cohost"))
+    await asyncio.wait_for(started.wait(), 2)
+    await chat.send("reply", user="8", parent=SimpleNamespace(id="1", name="cohost"))
+    await chat.advance(10)
+    release.set()
+    await first
+    await chat.advance(29)
+    chat.generate.assert_awaited_once()
+    await chat.advance(30)
+    assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == ["cohost", "reply"]
+
+
+async def test_pending_survives_another_attempt_during_privacy_check(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, keywords_enabled=True, keywords=["news"],
+                                                channel_cooldown_seconds=5, max_per_minute=3))
+    await chat.send("cohost")
+    await chat.send("cohost again", user="8")
+
+    async def check(uid):
+        if uid == "8":
+            chat.services.users.is_storage_opted_out.side_effect = None
+            await chat.send("news", user="9")
+        return False
+
+    chat.services.users.is_storage_opted_out.side_effect = check
+    await chat.advance(5)
+    await chat.advance(10)
+    assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == ["cohost", "news", "cohost again"]
+
+
+@pytest.mark.parametrize("reason", ["expired", "disable", "reset", "session", "blocked", "ignored", "opt_out",
+                                    "permission", "filtered", "viewer", "keyword", "random"])
+async def test_ineligible_or_stale_pending_never_replies(chat, reason):
+    settings = AutoReplySettings(mentions=True, keywords_enabled=True, keywords=["news"], viewer_cooldown_seconds=5,
+                                 random_enabled=True, chance_percent=100)
+    chat.controller.configure(settings)
+    await chat.send("cohost")
+    text = {"keyword": "news", "random": "anything"}.get(reason, "cohost again")
+    await chat.send(text, user="7" if reason == "viewer" else "8")
+    await asyncio.sleep(0)
+    if reason == "disable":
+        chat.controller.configure(AutoReplySettings())
+        chat.controller.configure(settings)
+    elif reason == "reset":
+        chat.controller.reset()
+    elif reason == "session":
+        chat.session.invalidate()
+    elif reason == "blocked":
+        chat.services.ai_user_blocks = SimpleNamespace(is_blocked=lambda uid, login: uid == "8")
+    elif reason == "ignored":
+        chat.controller.configure(settings.model_copy(update={"ignored_logins": ["viewer"]}))
+    elif reason == "opt_out":
+        chat.services.users.is_storage_opted_out.return_value = True
+    elif reason == "permission":
+        chat.state.apply_command_settings("ask", permission=Permission.MODERATOR)
+    elif reason == "filtered":
+        chat.services.filter_manager.add_blocked_word("again")
+    await chat.advance(31 if reason == "expired" else 20)
+    chat.generate.assert_awaited_once()
 
 
 @pytest.mark.parametrize("size", [0, 2])

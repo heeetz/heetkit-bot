@@ -217,6 +217,7 @@ def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=No
         observed_at=getattr(message, "timestamp", None),
         parent_user_id=str(getattr(parent, "id", None) or "") or None,
         parent_user_login=getattr(parent, "name", None),
+        parent_message_id=getattr(reply, "parent_message_id", None),
         parent_message_body=getattr(reply, "parent_message_body", None),
     )
 

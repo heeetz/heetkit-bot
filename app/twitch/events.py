@@ -39,3 +39,4 @@ class IncomingChatMessage:
     parent_user_login: str | None = None
     parent_message_body: str | None = None
     privacy_allowed: bool = False
+    parent_message_id: str | None = None

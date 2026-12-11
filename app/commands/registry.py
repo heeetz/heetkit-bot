@@ -109,8 +109,11 @@ class CommandContext:
         return await self.send_reply(self.reply_content(content, legacy_mention=legacy_mention, separator=separator))
 
     async def send_reply(self, content: str) -> bool:
+        return await self.reply_sender().reply(content)
+
+    def reply_sender(self) -> ChatSender:
         responder = self.message.respond_in_thread if self.send_as == "reply" and self.message.message_id else None
-        return await self._sender(responder).reply(content)
+        return self._sender(responder)
 
     def _sender(self, responder=None) -> ChatSender:
         return ChatSender(responder or self.message.respond, self.logger, self.output_limiter, self.message.send_session)

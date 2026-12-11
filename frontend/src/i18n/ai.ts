@@ -38,7 +38,7 @@ export const aiText = defineCatalog({
         viewer_cooldown_seconds: 'Viewer cooldown (s)', ignored_logins: 'Ignored bots',
       },
       help: {
-        mentions: 'Reply when a viewer uses the bot login as a separate word, with or without @.',
+        mentions: 'Reply when a viewer uses the bot login as a separate word, with or without @. Mentions have no effect when the bot uses the streamer’s account.',
         replies: 'Respond when a viewer uses Twitch’s Reply action on the bot’s message.',
         keywords_enabled: 'Reply when a message contains any listed word or phrase.',
         random_enabled: 'Give each remaining eligible message one chance to get a reply.',
@@ -439,7 +439,7 @@ export const aiText = defineCatalog({
         viewer_cooldown_seconds: 'Кулдаун на глядача (с)', ignored_logins: 'Ігноровані боти',
       },
       help: {
-        mentions: 'Бот відповідає, коли його логін пишуть окремим словом, з @ або без нього.',
+        mentions: 'Бот відповідає, коли його логін пишуть окремим словом, з @ або без нього. Якщо бот працює з акаунта стрімера, він ігнорує згадки.',
         replies: 'Бот реагує, коли глядач натискає «Відповісти» під його повідомленням у Twitch.',
         keywords_enabled: 'Бот відповідає, якщо в повідомленні є слово або фраза зі списку.',
         random_enabled: 'Кожне інше дозволене повідомлення має один шанс на відповідь.',
@@ -840,7 +840,7 @@ export const aiText = defineCatalog({
         viewer_cooldown_seconds: 'Кулдаун на зрителя (с)', ignored_logins: 'Игнорируемые боты',
       },
       help: {
-        mentions: 'Бот отвечает, когда его логин пишут отдельным словом, с @ или без него.',
+        mentions: 'Бот отвечает, когда его логин пишут отдельным словом, с @ или без него. Если бот работает с аккаунта стримера, он игнорирует упоминания.',
         replies: 'Бот реагирует, когда зритель нажимает «Ответить» под его сообщением в Twitch.',
         keywords_enabled: 'Бот отвечает, если в сообщении есть слово или фраза из списка.',
         random_enabled: 'У каждого другого разрешенного сообщения есть один шанс получить ответ.',

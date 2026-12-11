@@ -1,5 +1,6 @@
 """Channel rules and session-only chat context for automatic AI replies."""
 
+import asyncio
 import random
 import re
 from collections import defaultdict, deque
@@ -22,8 +23,16 @@ if TYPE_CHECKING:
     from app.commands.registry import CommandContext
 
 
+_PENDING_SECONDS = 30
+_BufferedLine = tuple[float, str, ChatLine]
+
+
 def _fold(text: str) -> str:
     return " ".join(text.casefold().split())
+
+
+def _sent_by_bot(sent, message_id: str | None, text: str | None) -> bool:
+    return any(message_id == sent_id if message_id and sent_id else text == body for sent_id, body in sent)
 
 
 class AutoReplySettings(SettingsModel):
@@ -58,15 +67,16 @@ class AutoReplySettings(SettingsModel):
     def payload(self) -> dict:
         return {"version": 1, **self.model_dump()}
 
-    def match(self, message: IncomingChatMessage, bot_id: str, login: str) -> str | None:
+    def match(self, message: IncomingChatMessage, bot_id: str, login: str, sent=()) -> str | None:
+        streamer = bot_id == message.channel_id
         if self.replies:
-            if message.parent_user_id:
-                if message.parent_user_id == bot_id:
-                    return "replies"
-            elif (message.parent_user_login or "").casefold() == login:
+            parent_is_bot = (message.parent_user_id == bot_id if message.parent_user_id
+                             else (message.parent_user_login or "").casefold() == login)
+            if parent_is_bot and (not streamer or _sent_by_bot(
+                    sent, message.parent_message_id, message.parent_message_body)):
                 return "replies"
         text = _fold(message.content)
-        if self.mentions and re.search(rf"(?<![\w@])@?{re.escape(login)}(?![\w@])", text):
+        if self.mentions and not streamer and re.search(rf"(?<![\w@])@?{re.escape(login)}(?![\w@])", text):
             return "mentions"
         if self.keywords_enabled and any(re.search(rf"(?<!\w){re.escape(_fold(word))}(?!\w)", text)
                                          for word in self.keywords):
@@ -77,20 +87,27 @@ class AutoReplySettings(SettingsModel):
 
 
 class AutoReplies:
-    def __init__(self, cooldowns: CooldownManager, *, clock=monotonic):
+    def __init__(self, cooldowns: CooldownManager, *, clock=monotonic, sleep=asyncio.sleep):
         self.settings = AutoReplySettings()
         self._clock = clock
+        self._sleep = sleep
         self._cooldowns = cooldowns
-        self._lines: dict[str, deque[tuple[float, str, ChatLine]]] = {}
+        self._lines: dict[str, deque[_BufferedLine]] = {}
+        self._sent: dict[str, deque[tuple[str | None, str]]] = {}
         self._completed: dict[str, deque[float]] = defaultdict(deque)
-        self._busy: set[str] = set()
+        self._busy: dict[str, asyncio.Event] = {}
+        self._pending: dict[str, tuple[str, asyncio.Task]] = {}
         self._disabled = 0
 
     def reset(self) -> None:
+        self._disabled += 1
         self._lines = {}
+        self._sent.clear()
+        for _, task in self._pending.values():
+            task.cancel()
+        self._pending.clear()
 
     def disable(self) -> None:
-        self._disabled += 1
         self.reset()
 
     def configure(self, settings: AutoReplySettings) -> None:
@@ -101,6 +118,11 @@ class AutoReplies:
         self.settings = settings
 
     def purge(self, user_id: str) -> None:
+        self._sent.pop(user_id, None)
+        for channel, (author, task) in tuple(self._pending.items()):
+            if author == user_id:
+                task.cancel()
+                del self._pending[channel]
         for channel, lines in self._lines.items():
             self._lines[channel] = deque((line for line in lines if line[1] != user_id), maxlen=lines.maxlen)
 
@@ -139,7 +161,56 @@ class AutoReplies:
             lines.append(parent)
         return tuple(lines)
 
+    def _channel_delay(self, channel: str) -> float:
+        now = self._clock()
+        completed = self._completed[channel]
+        while completed and completed[0] <= now - 60:
+            completed.popleft()
+        cap = self.settings.max_per_minute
+        delay = self._cooldowns.remaining(f"auto_reply:{channel}", None, self.settings.channel_cooldown_seconds)
+        if len(completed) >= cap:
+            delay = max(delay, completed[-cap] + 60 - now)
+        return delay
+
+    def _defer(self, context: "CommandContext", line: _BufferedLine, trigger: str) -> None:
+        channel, session = context.message.channel_id, context.message.send_session
+        task = asyncio.create_task(self._answer_pending(context, line, trigger))
+        self._pending[channel] = (line[1], task)
+        session.tasks.add(task)
+
+        def finished(done):
+            session.tasks.discard(done)
+            if self._pending.get(channel) == (line[1], done):
+                del self._pending[channel]
+
+        task.add_done_callback(finished)
+
+    async def _answer_pending(self, context: "CommandContext", line: _BufferedLine, trigger: str) -> None:
+        channel = context.message.channel_id
+        expires = line[0] + _PENDING_SECONDS
+        try:
+            if channel in self._busy:
+                try:
+                    async with asyncio.timeout(expires - self._clock()):
+                        await self._busy[channel].wait()
+                except TimeoutError:
+                    return
+            now = self._clock()
+            delay = self._channel_delay(channel)
+            if now + delay > expires:
+                return
+            if delay:
+                await self._sleep(delay)
+            if self._clock() > expires or await context.services.users.is_storage_opted_out(line[1]):
+                return
+            await self._dispatch(context, line, trigger)
+        except Exception as error:
+            context.logger.error("Pending auto-reply failed: %s", type(error).__name__)
+
     async def dispatch(self, context: "CommandContext") -> bool:
+        return await self._dispatch(context)
+
+    async def _dispatch(self, context: "CommandContext", pending: _BufferedLine | None = None, trigger=None) -> bool:
         message, services = context.message, context.services
         settings, session = self.settings, message.send_session
         if not settings.enabled or not message.privacy_allowed or session is None or not session.active:
@@ -153,8 +224,13 @@ class AutoReplies:
         prompt = message.content.strip()
         limit = effective_ai_setup(services.settings).max_question_length
         if (not channel.strip() or not user_id.strip() or not login or not bot_id or not bot_login or not prompt
-                or author.is_bot or user_id == bot_id or login == bot_login
                 or not services.ai.is_available or len(prompt) > limit):
+            return False
+        sent = self._sent.get(channel, ())
+        if user_id == bot_id == channel:
+            if _sent_by_bot(sent, message.message_id, message.content):
+                return False
+        elif author.is_bot or user_id == bot_id or login == bot_login:
             return False
 
         ask = state.get_command_settings("ask")
@@ -168,23 +244,40 @@ class AutoReplies:
         lines = self._lines.setdefault(channel, deque(maxlen=settings.context_messages))
         while lines and lines[0][0] < now - 300:
             lines.popleft()
-        previous = tuple(lines)
-        lines.append((now, user_id, ChatLine(login, prompt)))
-        if not settings.match(message, bot_id, bot_login) or channel in self._busy:
-            return False
-        completed = self._completed[channel]
-        while completed and completed[0] <= now - 60:
-            completed.popleft()
-        if len(completed) >= settings.max_per_minute:
-            return False
+        if pending is None:
+            previous = tuple(lines)
+            line = (now, user_id, ChatLine(login, prompt))
+            lines.append(line)
+            trigger = settings.match(message, bot_id, bot_login, sent)
+            if not trigger:
+                return False
+        else:
+            if now - pending[0] > _PENDING_SECONDS or not getattr(settings, trigger):
+                return False
+            if self._pending.get(channel) != (user_id, asyncio.current_task()):
+                return False
+            del self._pending[channel]
+            line = pending
+            previous = tuple(item for item in lines if item is not pending)
+
         key = f"auto_reply:{channel}"
         policy = CooldownPolicy(settings.viewer_cooldown_seconds, settings.channel_cooldown_seconds)
-        if not self._cooldowns.check_and_record(key, user_id, policy, defer_global=True).allowed:
+        if self._cooldowns.remaining(key, user_id, policy.per_user_seconds):
             return False
+        direct = trigger in ("mentions", "replies")
+        if direct and channel in self._pending:
+            self._pending.pop(channel)[1].cancel()
+        # Another attempt may have started while the pending author's privacy was checked.
+        if channel in self._busy or self._channel_delay(channel):
+            if direct:
+                self._defer(context, line, trigger)
+            return False
+        if pending is None:
+            self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
 
         from app.commands.ai import valid_envelope
 
-        self._busy.add(channel)
+        self._busy[channel] = asyncio.Event()
         disabled = self._disabled
         try:
             with privacy_log_scope(True):
@@ -196,10 +289,18 @@ class AutoReplies:
                                                          chat_login=login, web_search=settings.web_search)
                 if (session.active and disabled == self._disabled and state.ai_enabled
                         and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
-                    if await context.send_reply(reply.text) and disabled == self._disabled and channel in self._lines:
+                    if pending is not None:
+                        if self._excluded(context, user_id, login):
+                            return True
+                        self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
+                    sender = context.reply_sender()
+                    if await sender.reply(reply.text) and disabled == self._disabled and channel in self._lines:
                         self._lines[channel].append((self._clock(), bot_id, ChatLine(bot_login, reply.text)))
+                        if bot_id == channel:
+                            sent = self._sent.setdefault(channel, deque(maxlen=20))
+                            sent.append((sender.last_message_id, reply.text.strip()))
         finally:
             self._cooldowns.record_global(key, policy)
-            completed.append(self._clock())
-            self._busy.remove(channel)
+            self._completed[channel].append(self._clock())
+            self._busy.pop(channel).set()
         return True
