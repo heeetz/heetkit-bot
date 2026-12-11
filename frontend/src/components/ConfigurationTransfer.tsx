@@ -16,8 +16,8 @@ import EditorDialog from './EditorDialog'
 import { Select } from './Select'
 import Switch from './Switch'
 
-const CHANNEL_SECTIONS: readonly TransferSection[] = TRANSFER_SECTIONS.slice(0, 6)
-const SHARED_SECTIONS: readonly TransferSection[] = TRANSFER_SECTIONS.slice(6)
+const CHANNEL_SECTIONS: readonly TransferSection[] = TRANSFER_SECTIONS.slice(0, 7)
+const SHARED_SECTIONS: readonly TransferSection[] = TRANSFER_SECTIONS.slice(7)
 
 const MAX_ARCHIVE_BYTES = 1024 * 1024
 const FALLBACK_EXPORT_FILENAME = 'heetkit-configuration.zip'

@@ -35,3 +35,6 @@ class IncomingChatMessage:
     channel_id: str = ""
     respond_in_thread: ChatResponder | None = None
     observed_at: datetime | None = None
+    parent_user_id: str | None = None
+    parent_user_login: str | None = None
+    privacy_allowed: bool = False

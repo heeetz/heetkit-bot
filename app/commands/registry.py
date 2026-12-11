@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 
+from app.auto_replies import AutoReplies
 from app.command_settings import CommandSettings, COMMAND_TEMPLATES, RaidShoutout
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
@@ -274,6 +275,7 @@ class CommandDispatcher:
         self._runtime_state = runtime_state
         self._custom_commands = custom_commands
         self._message_triggers = message_triggers
+        self.auto_replies = AutoReplies(cooldowns)
         self._weather_in_flight: set[str] = set()
 
     def event_scope(self, message: IncomingChatMessage):
@@ -486,7 +488,10 @@ class CommandDispatcher:
             if parsed_command is None:
                 if message.content.strip().startswith(self._command_prefix):
                     return False
-                return await self._dispatch_trigger(message, services)
+                if await self._dispatch_trigger(message, services):
+                    return True
+                return await self.auto_replies.dispatch(
+                    CommandContext(message, services, self._logger, self._output_limiter, send_as="reply"))
 
             command_name, arguments = parsed_command
             operator_event(self._logger, "command.input", "received", text=message.content)

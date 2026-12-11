@@ -436,6 +436,23 @@ async def test_ai_setup_save_reload_validation_and_guide_use_authenticated_share
     assert (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]["shared_instructions"] == "🙂" * 20000
 
 
+async def test_auto_reply_settings_follow_the_loaded_channel(api):
+    server, call = api
+    app = server.runtime.application
+    get = "/v1/ops/get_auto_replies"
+    save = "/v1/ops/save_auto_replies"
+    initial = (await call("POST", get))[1]
+    assert not initial["settings"]["mentions"]
+    status, result, _ = await call("POST", save, json={"settings": {"mentions": True, "ignored_logins": ["@Bot"]}})
+    assert status == 200 and result["settings"]["ignored_logins"] == ["bot"]
+    for invalid in ({"context_messages": 21}, {"mentions": 1}, {"keywords": ["One", "one"]}, {"unknown": True}):
+        assert (await call("POST", save, json={"settings": invalid}))[0] == 400
+    app.load_command_set("777")
+    assert (await call("POST", get))[1]["settings"] == initial["settings"]
+    app.load_command_set(initial["command_set"])
+    assert (await call("POST", get))[1] == result
+
+
 async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     server, call = api
     limiter = server.runtime.application.services.twitch.output_limiter

@@ -13,6 +13,7 @@ import FeedbackToast from '../components/FeedbackToast'
 import Switch from '../components/Switch'
 import AIPlayground from '../components/AIPlayground'
 import AISetupPanel from '../components/AISetupPanel'
+import AutoReplies from '../components/AutoReplies'
 import AIBehaviorSection from '../components/AIBehaviorSection'
 import Confirmation, { useConfirmation } from '../components/Confirmation'
 import EditorDialog, { EditorSections } from '../components/EditorDialog'
@@ -25,12 +26,13 @@ import { common as commonText } from '../i18n/common'
 import { catalogFor, useCatalog, useI18n } from '../i18n/core'
 
 interface AIPageProps {
+  commandSet?: string
   active: boolean
   onOpenPlayground: () => void
   onAIEnabledChanged?: (enabled: boolean) => void
 }
 
-type AIBehaviorSectionId = 'profile' | 'personalities' | 'shared' | 'languages'
+type AIBehaviorSectionId = 'profile' | 'personalities' | 'shared' | 'languages' | 'auto-replies'
 
 const DEFAULT_LIMITED_LANGUAGES = ['en', 'uk', 'ru']
 
@@ -65,7 +67,7 @@ function languageName(code: string, label: string | undefined, language: string,
   return label ?? code
 }
 
-export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }: AIPageProps) {
+export default function AIPage({ commandSet, active, onOpenPlayground, onAIEnabledChanged }: AIPageProps) {
   const [status, setStatus] = useState<AIStatus | null>(null)
   const [data, setData] = useState<PersonalitiesResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -833,6 +835,7 @@ export default function AIPage({ active, onOpenPlayground, onAIEnabledChanged }:
     { id: 'profile', label: text.sections.profile, edit: text.sections.editProfile, body: profileEditor },
     { id: 'shared', label: text.sections.shared, edit: text.sections.editShared, body: <div ref={setInstructionsTarget} className="ai-editor-slot" /> },
     { id: 'languages', label: text.sections.languages, edit: text.sections.editLanguages, body: languageEditor },
+    { id: 'auto-replies', label: text.autoReplies.title, edit: text.autoReplies.edit, body: <AutoReplies key={commandSet} /> },
   ] satisfies { id: AIBehaviorSectionId; label: string; edit: string; body: ReactNode }[]
 
   const unavailable = loading ? common.loading : common.unavailable

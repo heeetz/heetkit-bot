@@ -23,7 +23,7 @@ from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
 from app.channel_sets import (
     ChannelConfigFile, ChannelLimits, CHANNELS_DIR, channel_key, prepare_channel_set, read_limits, save_selection,
-    selected_set,
+    read_auto_replies, selected_set,
 )
 from app.config.commands import YIELDING_BUILTINS
 from app.legacy_tg import migrate_tg
@@ -109,7 +109,7 @@ class Application:
         config.connected = connected
         self.load_command_set(connected)
 
-    def load_command_set(self, key: str) -> None:
+    def load_command_set(self, key: str, *, for_export: bool = False) -> None:
         """Load another channel's set, kept until the connected channel changes."""
         config = self.channel_config
         prepare_channel_set(config.root.parent, key)
@@ -118,6 +118,9 @@ class Application:
             return
         with config.lock:
             config.key = key
+            if not for_export:
+                self.dispatcher.auto_replies.reset()
+                self.dispatcher.auto_replies.configure(read_auto_replies(config))
         self.services.command_restrictions.set_channel = verified_user_id(key)
         state = self.services.runtime_state
         load_channel_commands(self.custom_commands, config, state, self.registry)
@@ -250,6 +253,15 @@ def build_application(settings: Settings) -> Application:
         channel_config=channel_config,
         message_triggers=message_triggers,
     )
+    dispatcher.auto_replies.configure(read_auto_replies(channel_config))
+    user_repository.on_suppress = dispatcher.auto_replies.purge
+    runtime_state.on_ai_disabled = dispatcher.auto_replies.disable
+
+    def reset_chat() -> None:
+        dispatcher.auto_replies.reset()
+        application.announcement_scheduler.reset()
+
+    twitch_api.on_chat_session_changed = reset_chat
     application.profile_limits = ChannelLimits(settings.reply_interval_seconds, settings.cooldown_priority)
     application.apply_limits(read_limits(channel_config, application.profile_limits))
     return application

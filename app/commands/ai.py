@@ -8,6 +8,14 @@ from app.config.commands import ASK_COOLDOWN_SECONDS
 from app.utils.logging import operator_event
 
 
+def valid_envelope(outgoing: str) -> bool:
+    try:
+        outgoing.encode("utf-8")
+    except UnicodeError:
+        return False
+    return bool(outgoing.strip()) and len(outgoing) <= 500
+
+
 def register_ai_commands(registry: CommandRegistry) -> None:
     def ask_pre_check(context, arguments: str) -> bool:
         clean_args = arguments.strip()
@@ -86,12 +94,7 @@ def register_ai_commands(registry: CommandRegistry) -> None:
         if reply.is_available and reply.text:
             # Validate the actual outgoing envelope without splitting or chopping citations.
             outgoing = context.reply_content(reply.text, legacy_mention=True)
-            try:
-                outgoing.encode("utf-8")
-                valid_encoding = True
-            except UnicodeError:
-                valid_encoding = False
-            if len(outgoing) > 500 or not valid_encoding:
+            if not valid_envelope(outgoing):
                 context.fail("outgoing_envelope")
                 operator_event(context.logger, "ai.result", "provider_failure", reason="outgoing_envelope")
                 return

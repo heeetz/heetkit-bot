@@ -41,6 +41,8 @@ class AIService(Protocol):
         user_id: str,
         memory_context: str | None = None,
         stream_category: str | None = None,
+        chat_context: tuple[str, ...] | None = None,
+        web_search: bool = False,
     ) -> AIReply: ...
 
 

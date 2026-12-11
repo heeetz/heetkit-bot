@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import type {
-  AIPlaygroundResult, AnnouncementInfo, AnnouncementInput, AppStatus, ChatReaction,
+  AIPlaygroundResult, AutoReplySettings, AnnouncementInfo, AnnouncementInput, AppStatus, ChatReaction,
   CommandInfo, CommandRestriction, CustomCommandInfo, FilterInput, LogEntry, OptOutUser,
   PersonalitiesResponse,
 } from '../src/bridge'
@@ -19,6 +19,7 @@ type OperationOverrides = Partial<{
   paused: boolean
 }>
 type StatusOverrides = Partial<{
+  command_set: string
   twitch_recovery: AppStatus['twitch_recovery']
   leaderboard_channel_id: AppStatus['leaderboard_channel_id']
   running: boolean
@@ -77,6 +78,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     fallback: null, cross_provider_acknowledged: false, max_question_length: 300, max_answer_length: 220,
     shared_instructions: null, provider_drafts: {} }
   let setupGuide = { dismissed: false, ai_skipped: false }
+  const autoReplies = new Map<string, AutoReplySettings>()
   let replyInterval = 5
   const commandSets = () => ({ ok: true, active: status.command_set, connected: '200', sets: [
     { key: '200', name: 'synthetic_channel', saved: true }, { key: '300', name: 'Friend', saved: false }] })
@@ -124,6 +126,14 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     }
     if (path === '/v1/ops/select_command_set') status.command_set = body!.key as string
     if (['/v1/ops/get_command_sets', '/v1/ops/select_command_set', '/v1/ops/copy_command_set'].includes(path)) result = commandSets()
+    if (path === '/v1/ops/get_auto_replies' || path === '/v1/ops/save_auto_replies') {
+      const key = status.command_set
+      if (body?.settings) autoReplies.set(key, body.settings as AutoReplySettings)
+      result = { ok: true, command_set: key, name: commandSets().sets.find((set) => set.key === key)?.name,
+        settings: autoReplies.get(key) ?? { mentions: false, replies: false, keywords_enabled: false, random_enabled: false, web_search: false,
+          keywords: [], chance_percent: 1, context_messages: 10, channel_cooldown_seconds: 20, max_per_minute: 2,
+          viewer_cooldown_seconds: 60, ignored_logins: ['nightbot'] } }
+    }
     if (path === '/v1/ops/get_reply_interval' || path === '/v1/ops/set_reply_interval') {
       if (path.endsWith('/set_reply_interval')) replyInterval = body!.seconds as number
       result = { ok: true, seconds: replyInterval }
@@ -336,13 +346,14 @@ export async function selectOption(control: Locator, value: string) {
   await page.getByRole('option').and(page.locator('[data-value=' + JSON.stringify(value) + ']')).click()
 }
 
-type AIBehaviorSection = 'Profile instructions' | 'Personalities' | 'Shared instructions' | 'Response languages'
+type AIBehaviorSection = 'Profile instructions' | 'Personalities' | 'Shared instructions' | 'Response languages' | 'Auto-replies'
 
 const sectionIds = {
   'Profile instructions': 'ai-profile-instructions',
   Personalities: 'ai-personalities',
   'Shared instructions': 'ai-shared-instructions',
   'Response languages': 'ai-language',
+  'Auto-replies': 'ai-auto-replies',
 }
 
 function aiBehaviorDialog(page: Page) {

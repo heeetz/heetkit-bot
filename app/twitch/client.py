@@ -9,6 +9,7 @@ import secrets
 import tempfile
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from dataclasses import replace
 from collections.abc import Callable
 import hashlib
 from pathlib import Path
@@ -194,13 +195,14 @@ class DesktopOAuthAdapter(AiohttpAdapter):
 def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=None, respond_in_thread=None) -> IncomingChatMessage:
     """Map a TwitchIO chat event to the transport-neutral command DTO."""
 
+    parent = getattr(getattr(message, "reply", None), "parent_user", None)
     return IncomingChatMessage(
         channel=message.broadcaster.name,
-        channel_id=str(getattr(message.broadcaster, "id", "")),
+        channel_id=str(getattr(message.broadcaster, "id", None) or ""),
         content=message.text,
         author=ChatAuthor(
-            twitch_user_id=str(message.chatter.id),
-            username=message.chatter.name,
+            twitch_user_id=str(message.chatter.id or ""),
+            username=message.chatter.name or "",
             is_subscriber=bool(message.chatter.subscriber),
             is_vip=bool(message.chatter.vip),
             is_moderator=bool(message.chatter.moderator),
@@ -212,6 +214,8 @@ def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=No
         send_session=send_session,
         respond_in_thread=respond_in_thread,
         observed_at=getattr(message, "timestamp", None),
+        parent_user_id=str(getattr(parent, "id", None) or "") or None,
+        parent_user_login=getattr(parent, "name", None),
     )
 
 
@@ -291,6 +295,9 @@ async def process_twitch_message(
                 # Keep commands working, but fail closed for personal diagnostics.
                 opted_out = True
                 logger.error("Could not check storage opt-out: %s", type(error).__name__)
+        if privacy_check is not None and not opted_out:
+            incoming = replace(incoming, privacy_allowed=True)
+
         def suppress_logs():
             return opted_out or getattr(services.users, "logs_suppressed", lambda _: False)(incoming.author.twitch_user_id)
         with (privacy_log_scope(suppress_logs), analytics_scope_for(services, incoming),

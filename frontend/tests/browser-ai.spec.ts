@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoOverflow, closeAIBehavior, login, navigate, openAIBehaviorSection, selectOption, server, sessionToken, signIn } from './browser-fixture'
+import { expectNoOverflow, closeAIBehavior, login, navigate, openAIBehaviorSection, openSection, selectOption, server, sessionToken, signIn } from './browser-fixture'
 
 test('AI adds providers with their own keys, saves provider settings and runs Playground with the saved setup', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
@@ -241,6 +241,66 @@ test('response language rejects an excluded fallback and saves a corrected polic
   await openAIBehaviorSection(page, 'Response languages')
   await expect(mode).toHaveAttribute('data-value', 'limited')
   await expect(language.getByLabel('Ukrainian', { exact: true })).not.toBeChecked()
+})
+
+test.describe('Auto-replies', () => {
+  test.use({ hasTouch: true })
+
+  test('saves per channel and keeps the editor usable on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 760 })
+    const api = await server(page)
+    await signIn(page)
+    await navigate(page, 'AI')
+    const panel = await openAIBehaviorSection(page, 'Auto-replies')
+    const mentions = panel.getByRole('checkbox', { name: 'Mentions' })
+    await expect(mentions).not.toBeChecked()
+    api.fail('/v1/ops/save_auto_replies')
+    await mentions.press('Space')
+    await expect(panel.getByRole('alert')).toBeVisible()
+    await expect(mentions).not.toBeChecked()
+    api.fail('')
+    await mentions.press('Space')
+    await expect(mentions).toBeChecked()
+    const advanced = panel.getByRole('button', { name: 'Advanced', exact: true })
+    await openSection(advanced)
+    const search = panel.getByRole('checkbox', { name: 'Web search' })
+    await expect(search).not.toBeChecked()
+    await search.press('Space')
+    await expect(search).toBeChecked()
+    const context = panel.getByRole('spinbutton', { name: 'Context lines' })
+    await context.fill('4')
+    const saved = page.waitForResponse('**/v1/ops/save_auto_replies')
+    await context.press('Enter')
+    await saved
+    await closeAIBehavior(page)
+    await openAIBehaviorSection(page, 'Auto-replies')
+    await expect(mentions).toBeChecked()
+    await openSection(advanced)
+    await expect(search).toBeChecked()
+    await expect(context).toHaveValue('4')
+    api.setStatus({ command_set: '300' })
+    await expect(panel.getByText('Friend', { exact: true })).toBeVisible({ timeout: 8000 })
+    await expect(mentions).not.toBeChecked()
+    await openSection(advanced)
+    await expect(search).not.toBeChecked()
+    await closeAIBehavior(page)
+    await page.getByRole('combobox', { name: 'Interface language' }).click()
+    await page.getByRole('option', { name: 'Русский' }).click()
+    await page.getByRole('button', { name: 'Автоответы', exact: true }).tap()
+    const dialog = page.getByRole('dialog', { name: 'Изменить поведение AI' })
+    await openSection(dialog.getByRole('button', { name: 'Дополнительно', exact: true }))
+    for (const width of [1180, 1440, 1000, 900, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      const cooldown = dialog.getByRole('spinbutton', { name: 'Кулдаун на зрителя (с)' })
+      await cooldown.evaluate((input) => input.scrollIntoView({ block: 'center' }))
+      await expect(cooldown).toBeInViewport({ ratio: 1 })
+      const ignored = dialog.getByRole('textbox', { name: 'Игнорируемые боты' })
+      await ignored.evaluate((input) => input.scrollIntoView({ block: 'center' }))
+      await expect(ignored).toBeInViewport({ ratio: 1 })
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    }
+    await expectNoOverflow(page)
+  })
 })
 
 test('conversation memory saves independently and retains the saved value after a failed write', async ({ page }) => {

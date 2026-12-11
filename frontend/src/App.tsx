@@ -827,7 +827,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
           )}
           {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage key={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage key={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
-          {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage commandSet={status?.command_set} active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
           {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}
           {visited.has('Settings') && <div hidden={section !== 'Settings'}><PageLoading><SettingsPage active={section === 'Settings'} status={status} /></PageLoading></div>}

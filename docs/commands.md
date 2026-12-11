@@ -19,9 +19,9 @@ view. Use the question-mark buttons for field help.
 
 ## Settings per channel
 
-Commands, chat reactions, announcements, filters, limits and user restrictions are
-saved for each channel.
-AI personalities and AI settings are shared by all channels.
+Commands, chat reactions, [AI auto-replies](ai-setup.md#auto-replies-in-chat),
+announcements, filters, limits and user restrictions are saved for each channel.
+AI personalities and providers are shared by all channels.
 
 **In HeetKit:** **Commands**, next to **Limits**, on Desktop or Server.
 

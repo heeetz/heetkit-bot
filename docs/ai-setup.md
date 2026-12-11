@@ -140,6 +140,34 @@ the `!ask` permissions, availability and cooldowns under **Commands**. Check
 if only some prompts or users fail. **Logs** can distinguish generation from
 delivery. Missing usage in a log or result means the usage is unknown.
 
+## Auto-replies in chat
+
+Open **AI > AI behavior > Edit auto-replies** on Desktop or Server. Check the
+channel name before editing. All four rules start off and save immediately.
+The AI command must be enabled. Its permissions and stream rules also apply here.
+
+The first enabled match wins, in this order.
+
+1. **Replies to bot** responds to a direct Twitch reply to the bot.
+2. **Mentions** matches the bot login as a whole word, with or without `@`.
+3. **Keywords** matches a whole word or phrase from your list, ignoring case.
+   Enter one per line.
+4. **Random** gives each remaining eligible message one chance to get a reply
+   (1% by default).
+
+Commands, messages handled by chat reactions, the bot's own posts, bot badges
+and ignored logins are skipped. Under **Advanced**, adjust the shared limits.
+By default the bot waits 20 seconds after an attempt, allows two attempts per
+minute and waits 60 seconds per viewer. Failed attempts count. Messages that
+arrive during a request never queue another reply.
+**Advanced > Web search** is off by default for each channel. Turn it on to follow the primary and fallback search settings used by `!ask`.
+
+The AI provider and any fallback used receive the current message and up to
+10 earlier eligible lines by default. Requests may cost money. Set **Context
+lines** to 0 to send only the current message, or choose up to 20 lines from
+the last five minutes. This temporary context stays out of conversation memory.
+Storage opt-outs, blocked viewers and filtered messages are excluded.
+
 ## Conversation memory
 
 Let HeetKit use earlier answers for a viewer in the same channel. You need AI

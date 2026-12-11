@@ -332,9 +332,9 @@ async def test_desktop_export_server_preview_import_round_trip_and_restart(profi
     preview = target.preview(encoded)
     assert file_state(target) == before
     assert not (target.config / "import-backups").exists()
-    assert len(preview["sections"]) == 8 and preview["preserved"] and preview["effects"]
+    assert len(preview["sections"]) == 9 and preview["preserved"] and preview["effects"]
     assert {section["name"] for section in preview["sections"]} == {
-        "commands", "triggers", "announcements", "filters", "restrictions", "limits", "personalities", "ai"}
+        "commands", "triggers", "announcements", "filters", "restrictions", "limits", "auto_replies", "personalities", "ai"}
     server = ApplicationManagement(target.app, target.settings)
     server._configuration_transfer = target
     result = await server.apply_configuration_import(encoded, preview["preview_token"], True)
@@ -539,6 +539,7 @@ async def test_failure_restores_disk_and_unsaved_runtime_exactly(profiles, failu
     source = profiles("source")
     seed(source)
     target = profiles("target")
+    assert ApplicationManagement(source.app, source.settings).save_auto_replies({"mentions": True})["ok"]
     target.state.apply_profile_instructions("Keep unsaved destination")
     before = file_state(target)
     active = target.snapshot()
@@ -859,6 +860,61 @@ async def test_restrictions_import_without_a_channel_and_join_the_first_channel(
     # Connecting a channel assigns the unassigned rules to it.
     store.migrate_ai_blocks(target.app.services.ai_user_blocks, "555")
     assert [rule.channel_id for rule in store.list()] == ["555"]
+
+
+async def test_channel_without_valid_auto_replies_stays_off_and_preserves_recovery(profiles):
+    transfer = profiles("auto-migration")
+    panel = ApplicationManagement(transfer.app, transfer.settings)
+    config = transfer.channel_file
+    assert not transfer.app.dispatcher.auto_replies.settings.enabled
+    raw = {**config.read(), "auto_replies": {"version": 1, "mentions": True}}
+    config.path.write_text(json.dumps(raw), encoding="utf-8")
+    panel.select_command_set("300")
+    panel.select_command_set("200")
+    settings = panel.get_auto_replies()["settings"]
+    assert settings["mentions"] and settings["web_search"] is False
+    assert config.read() == raw
+    for version in (1, 2):
+        raw = {**config.read(), "auto_replies": {"version": version, "mentions": True, "max_per_minute": 7}}
+        config.path.write_text(json.dumps(raw), encoding="utf-8")
+        before = config.path.read_bytes()
+        panel.select_command_set("300")
+        panel.select_command_set("200")
+        assert not transfer.app.dispatcher.auto_replies.settings.enabled and config.path.read_bytes() == before
+        assert panel.save_auto_replies({"mentions": True})["ok"] == (version == 1)
+        if version == 1:
+            assert any(path.read_bytes() == before for path in config.path.parent.glob("*.recovery"))
+        else:
+            assert config.path.read_bytes() == before
+
+
+async def test_auto_replies_optional_channel_transfer_and_adoption(profiles):
+    source, target = profiles("auto-source"), profiles("auto-target", channel_user_id="")
+    panel = ApplicationManagement(source.app, source.settings)
+    assert "auto_replies" not in source.channel_file.read()
+    assert panel.save_auto_replies({"mentions": True, "keywords": ["wow"], "web_search": True})["ok"]
+    assert panel.select_command_set("300")["ok"]
+    assert panel.save_auto_replies({"replies": True})["ok"]
+    encoded = source.export("200", ["auto_replies"])["archive_base64"]
+    assert panel.get_auto_replies()["settings"]["replies"]
+    preview = target.preview(encoded)
+    section, = preview["sections"]
+    assert section["channel"] and section["incoming_count"] == 1 and section["current_count"] == 0
+    target.apply(encoded, preview["preview_token"], True)
+    target.app.use_channel("400")
+    settings = target.app.dispatcher.auto_replies.settings
+    assert settings.mentions and not settings.replies and settings.keywords == ["wow"] and settings.web_search
+    for groups in (["limits"], None):
+        archive = source.export(groups=None if groups else ["limits"])["archive_base64"]
+        target.apply(archive, target.preview(archive)["preview_token"], True, groups)
+        assert target.channel_file.load("auto_replies") == settings.payload()
+    with pytest.raises(ValueError):
+        target.preview(pack_configuration({"auto_replies": {"ignored_logins": ["@Foo", "foo"]}}))
+    with pytest.raises(ValueError):
+        target.preview(pack_configuration({"auto_replies": {"web_search": 1}}))
+    assert panel.copy_command_set("200", True)["ok"]
+    panel.select_command_set("200")
+    assert panel.get_auto_replies()["settings"]["replies"]
 
 
 async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(profiles):

@@ -67,6 +67,7 @@ def operation(name: str | None = None, *, write: bool, hosts: Iterable[str] = BO
 @cache
 def _payload_types() -> dict[tuple[str, str], Any]:
     from app.announcements import AnnouncementModel
+    from app.auto_replies import AutoReplySettings
     from app.custom_commands import CustomCommandModel
     from app.message_triggers import MessageTriggerInput
     from app.filter_settings import FilterSettingsModel
@@ -95,6 +96,7 @@ def _payload_types() -> dict[tuple[str, str], Any]:
         ("save_message_triggers", "triggers"): Annotated[list[MessageTriggerInput], Field(strict=True, max_length=100)],
         ("save_announcements", "announcements"): Annotated[list[announcement_input], Field(strict=True, max_length=50)],
         ("save_ai_setup", "settings"): AISetupModel,
+        ("save_auto_replies", "settings"): AutoReplySettings,
         ("apply_filters", "payload"): FilterSettingsModel,
         ("save_filters", "payload"): FilterSettingsModel,
         ("save_command_restriction", "data"): restriction_input,

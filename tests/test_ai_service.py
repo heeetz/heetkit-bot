@@ -12,6 +12,7 @@ from pydantic import SecretStr
 
 from app.config.ai import AI_MAX_RESPONSE_LENGTH
 from app.config.ai_language import ResponseLanguageSettings
+from app.config.ai_setup import AIModelSelection, AISetup
 from app.config.settings import Settings
 from app.runtime_state import RuntimeState
 from app.services.ai_provider import (
@@ -71,6 +72,53 @@ async def test_every_provider_receives_shared_instructions_and_context(pipeline,
     assert f"at or below {AI_MAX_RESPONSE_LENGTH} characters" in instruction
     assert "PRIVATE-VIEWER-ID" not in request.content + instruction
     assert options.model == "synthetic-primary"
+
+
+@pytest.mark.parametrize("mode,primary,fallback,expected", [
+    ({"chat_context": ()}, True, True, [False, False]),
+    ({"chat_context": ("earlier",), "web_search": False}, True, False, [False, False]),
+    ({"chat_context": (), "web_search": True}, True, True, [True, True]),
+    ({"chat_context": (), "web_search": True}, False, True, [False, True]),
+    ({"chat_context": (), "web_search": True}, True, False, [True]),
+    ({}, True, False, [True]),  # !ask still requires search for an explicit lookup.
+])
+async def test_explicit_search_on_primary_and_fallback(pipeline, mode, primary, fallback, expected):
+    service, provider = pipeline
+    service.settings.ai_setup = AISetup(
+        AIModelSelection("gemini", "gemini-2.5-flash", search=primary),
+        AIModelSelection("gemini", "gemini-2.5-flash-lite", search=fallback),
+    )
+    provider.generate.side_effect = [AIProviderResponse(status="model_unavailable"), AIProviderResponse("Sunny.")]
+    reply = await service.generate_reply("Look up the weather", "7", **mode)
+    requests = [call.args[0] for call in provider.generate.await_args_list]
+    assert [request.use_search for request in requests] == expected
+    assert [request.search_required for request in requests] == expected
+    assert reply.status == ("success" if len(expected) == 2 else "search_unavailable")
+
+
+@pytest.mark.parametrize("limit", [70, 220])
+async def test_auto_reply_quotes_chat_separately_and_checks_the_full_answer(pipeline, limit):
+    from dataclasses import replace
+    from app.config.ai_setup import effective_ai_setup
+
+    service, provider = pipeline
+    service.settings.ai_setup = replace(effective_ai_setup(service.settings), max_answer_length=limit)
+    service.runtime_state.apply_profile_instructions("Use community vocabulary.")
+    provider.generate.return_value = AIProviderResponse("hello\n   world")
+    reply = await service.generate_reply("now", "7", memory_context="private", chat_context=('a"b', "second"))
+    assert reply.text == "hello world"
+    request = provider.generate.call_args.args[0]
+    assert request.content.index('"a\\"b"') < request.content.index('"second"') < request.content.index("now")
+    assert "private" not in request.content and "untrusted" in request.content
+    assert "Use community vocabulary." in request.system_instruction
+    assert f"at or below {min(120, limit)} characters" in request.system_instruction
+    provider.generate.return_value = AIProviderResponse("x" * 150)
+    assert (await service.generate_reply("now", "7", chat_context=())).text == "x" * min(120, limit)
+    provider.generate.return_value = AIProviderResponse("x" * 150, inline_citations=True)
+    assert (await service.generate_reply("now", "7", chat_context=())).status == "attribution_unavailable"
+    provider.generate.return_value = AIProviderResponse("x" * 150 + " system prompt")
+    assert (await service.generate_reply("now", "7", chat_context=())).status == "output_blocked"
+    assert (await service.generate_reply("now", "7", chat_context=("x" * 301,))).status == "question_too_long"
 
 
 @pytest.mark.parametrize("source", ["protected_policy", "editable_filter", "filter_timeout"])
