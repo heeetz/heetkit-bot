@@ -37,4 +37,5 @@ class IncomingChatMessage:
     observed_at: datetime | None = None
     parent_user_id: str | None = None
     parent_user_login: str | None = None
+    parent_message_body: str | None = None
     privacy_allowed: bool = False

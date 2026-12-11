@@ -89,8 +89,10 @@ message-correlation caches are bounded, transient state rather than a chat archi
 ## AI processing and memory
 
 With [auto-replies](ai-setup.md#auto-replies-in-chat) enabled, the AI provider and
-any fallback used receive the triggering chat message and up to 20 earlier eligible
-lines from the last five minutes. HeetKit keeps this context only in session RAM
+any fallback used receive the triggering message and its author's Twitch login.
+Context can include up to 20 earlier lines from the last five minutes, including
+sent auto-replies, plus the message a viewer replied to on Twitch. Each line
+includes its author's login. HeetKit keeps this context only in session RAM
 and excludes it from logs, conversation memory, backups and exports. Opting out
 removes your buffered lines. Channel rules and ignored logins persist until edited
 and can be exported.
@@ -109,9 +111,10 @@ for others. The list and keys are not exported and are deleted with **Remove**.
 
 OpenAI requests from chat carry `safety_identifier`: a hash of the viewer's Twitch
 user ID keyed with the profile's `auth/ai_safety_salt`, so OpenAI can attribute
-abuse to that viewer instead of your account. It is stable per profile and cannot
-be reversed without the salt; the ID and login are never sent. Other providers get
-no viewer identity field, but text may identify people. The provider receives its key and normal network connection information.
+abuse to that viewer instead of your account. The hash is stable per profile.
+HeetKit keeps the raw ID local. Other providers get no viewer identity field.
+Auto-reply prompts include Twitch logins, and message text can identify people.
+The provider receives its key and normal network connection information.
 OpenAI requests use `store: false` without server conversation history. Provider
 retention and deletion terms remain independent of local controls.
 See [AI setup](ai-setup.md#thinking-search-and-fallback-boundaries).

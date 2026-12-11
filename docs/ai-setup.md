@@ -162,10 +162,12 @@ minute and waits 60 seconds per viewer. Failed attempts count. Messages that
 arrive during a request never queue another reply.
 **Advanced > Web search** is off by default for each channel. Turn it on to follow the primary and fallback search settings used by `!ask`.
 
-The AI provider and any fallback used receive the current message and up to
-10 earlier eligible lines by default. Requests may cost money. Set **Context
-lines** to 0 to send only the current message, or choose up to 20 lines from
-the last five minutes. This temporary context stays out of conversation memory.
+The AI provider and any fallback used receive each message with its author's
+Twitch login. Requests may cost money. By default, the current message comes
+with up to 10 earlier lines from the last five minutes, including the bot's
+sent auto-replies. For a Twitch reply, the message being answered can appear
+as one extra line. Set **Context lines** to 0 to send only the current message
+or choose up to 20 earlier lines. This context stays out of conversation memory.
 Storage opt-outs, blocked viewers and filtered messages are excluded.
 
 ## Conversation memory

@@ -195,7 +195,8 @@ class DesktopOAuthAdapter(AiohttpAdapter):
 def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=None, respond_in_thread=None) -> IncomingChatMessage:
     """Map a TwitchIO chat event to the transport-neutral command DTO."""
 
-    parent = getattr(getattr(message, "reply", None), "parent_user", None)
+    reply = getattr(message, "reply", None)
+    parent = getattr(reply, "parent_user", None)
     return IncomingChatMessage(
         channel=message.broadcaster.name,
         channel_id=str(getattr(message.broadcaster, "id", None) or ""),
@@ -216,6 +217,7 @@ def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=No
         observed_at=getattr(message, "timestamp", None),
         parent_user_id=str(getattr(parent, "id", None) or "") or None,
         parent_user_login=getattr(parent, "name", None),
+        parent_message_body=getattr(reply, "parent_message_body", None),
     )
 
 
