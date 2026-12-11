@@ -111,6 +111,7 @@ MESSAGES: dict[str, str] = {
     "custom_commands.random_variable_needs_range": "Add a range to {variable}, for example {example}.",
     "custom_commands.pick_variable_needs_two_options": "Add at least two options to {variable}, for example {example}.",
     "custom_commands.single_burst_modes_require_exactly_one": "Single and Burst modes require exactly one response template.",
+    "custom_commands.script_is_empty": "Write the script.",
     "custom_commands.unknown_custom_command_id": "Unknown custom command ID.",
     "desktop_relaunch.close_every_heetkit_window_using_installation": "Close every HeetKit window using this installation and retry after any update finishes.",
     "desktop_relaunch.desktop_process_did_not_report_readiness": "The Desktop process did not report readiness.",

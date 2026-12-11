@@ -872,10 +872,13 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               <span>{customDraft.enabled ? copy.enabled : copy.disabled}</span>
             </Switch>
           </div>
-          <div className="form-field custom-response-field">
+          {customDraft.responseMode === 'script' ? <div className="form-field custom-response-field">
+            <span className="command-field-label command-field-label-help"><label htmlFor="custom-script">{text.script}</label><HelpTip label={text.scriptHelp}><ul>{text.scriptTips.map((tip) => <li key={tip}>{tip}</li>)}</ul></HelpTip></span>
+            <div className="command-response-control"><textarea aria-label={text.script} id="custom-script" className="custom-response-textarea custom-script-textarea" rows={10} spellCheck={false} value={customDraft.message} onChange={(event) => updateCustomDraft({ message: event.target.value })} placeholder={'const r = await api(`https://example.com/stats?user=${args[0]}`)\nreturn r.error ? r.message : `${args[0]}: ${r.points}`'} /></div>
+          </div> : <div className="form-field custom-response-field">
             <label className="command-field-label" htmlFor="custom-response">{customDraft.responseMode === 'random' ? text.responses : text.message}</label>
             <div className="command-response-control"><textarea aria-label={customDraft.responseMode === 'random' ? text.responses : text.message} ref={customResponse} id="custom-response" className="custom-response-textarea" rows={customDraft.responseMode === 'random' ? 7 : 4} value={customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message} onChange={(event) => updateCustomDraft(customDraft.responseMode === 'random' ? { responses: event.target.value } : { message: event.target.value })} placeholder={text.writeResponse} /></div>
-          </div>
+          </div>}
           {customDraft.responseMode === 'random' && <div className="custom-random-actions">
             <span className="muted">{plural(text.responseCount, customResponseCount)}</span>
             <button type="button" className="secondary" disabled={busyCustom || customResponseCount >= MAX_CUSTOM_RESPONSES} onClick={() => {
@@ -893,7 +896,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               customResponse.current?.focus()
             }}>{text.removeLastResponse}</button>
           </div>}
-          {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
+          {customDraft.responseMode !== 'script' && (customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
             <span className="command-field-label command-field-label-help"><label htmlFor="custom-counter">{text.counter}</label><HelpTip label={text.counterHelp}><ul>{text.counterTips.map((tip) => <li key={tip}>{tip}</li>)}</ul></HelpTip></span>
             <span className="command-number-control"><input id="custom-counter" aria-label={text.counter} aria-describedby="custom-counter-hint" type="number" min="0" step="1" aria-invalid={parsedCounter(customDraft.count) === null} value={customDraft.count} onChange={(event) => updateCustomDraft({ count: event.target.value })} /></span>
             <span id="custom-counter-hint" className="custom-field-hint">{text.counterHint}</span>
@@ -918,12 +921,13 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
                   { value: 'single', label: text.modeSingle },
                   { value: 'random', label: text.modeRandom },
                   { value: 'burst', label: text.modeBurst },
+                  { value: 'script', label: text.modeScript },
                 ]}
               /></span>
             </div>
             {customDraft.responseMode !== 'burst' && <SendAsField id="custom-send-as" value={customDraft.sendAs} onChange={(sendAs) => updateCustomDraft({ sendAs })} />}
           </div>
-          {variableTable(variableRows(customData.variables))}
+          {customDraft.responseMode !== 'script' && variableTable(variableRows(customData.variables))}
         </div>
       },
       {

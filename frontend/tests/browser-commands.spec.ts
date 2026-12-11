@@ -303,6 +303,24 @@ test('Burst enforces its permission floor and keeps delivery settings when toggl
   await expect(review.getByLabel('Allow argument count override')).toBeChecked()
 })
 
+test('Script mode saves multi-line JavaScript as one response and hides template variables', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  await selectOption(page.getByRole('combobox', { name: 'Create', exact: true }), 'custom')
+  const editor = page.getByRole('dialog', { name: 'New command' })
+  await editor.getByLabel('Command name', { exact: true }).fill('points')
+  await selectOption(editor.getByLabel('Response type', { exact: true }), 'script')
+  await expect(editor.getByText('Available variables', { exact: true })).toHaveCount(0)
+  const code = 'const r = await api(`https://example.com/p?u=${user}`)\nreturn r.error ? r.message : r.points'
+  await editor.getByRole('textbox', { name: 'Script', exact: true }).fill(code)
+  await editor.getByRole('button', { name: 'Save command', exact: true }).click()
+  await expect(editor).toBeHidden()
+  expect(api.calls.find(({ path }) => path === '/v1/ops/save_custom_command')?.body).toMatchObject({
+    command: { name: 'points', responses: [code], response_mode: 'script' },
+  })
+})
+
 test('changing a restriction keeps its verified identity and saves the all-channels scope', async ({ page }) => {
   const api = await server(page)
   await signIn(page)
