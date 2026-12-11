@@ -119,7 +119,9 @@ class TwitchAPIService:
         """
         if (self.chat_connected and message.send_session is self._send_session
                 and message.channel.casefold() == (self._channel_name or "").casefold()
-                and message.author.twitch_user_id != self._token_user_id
+                # On the streamer's own account, typed messages count; our sends were dropped as echoes.
+                and (message.author.twitch_user_id != self._token_user_id
+                     or self._token_user_id == self._channel_user_id)
                 and not message.is_outgoing and not message.author.is_bot):
             self.human_messages += 1
             event_metadata("activity.observed")
@@ -378,3 +380,38 @@ class TwitchAPIService:
             return "failed"
         logger.info("Twitch shoutout sent", extra=event_metadata("twitch.shoutout", outcome="sent"))
         return "sent"
+
+    async def delete_recent_messages(self, count: int) -> tuple[int, str]:
+        """Delete the bot's last ``count`` chat messages; returns (deleted, outcome code).
+
+        Twitch deletes messages younger than 6 hours, never the broadcaster's own, and needs
+        the bot as moderator with ``moderator:manage:chat_messages``.
+        """
+        client, channel, account = self._client, self._channel_user_id, self._token_user_id
+        if client is None or channel is None or account is None:
+            return 0, "not_connected"
+        if account == channel:
+            return 0, "broadcaster_account"
+        deleted = 0
+        for message_id in self.chat_messages.recent_sent(account, channel)[:count]:
+            # Never call without an ID: Twitch would clear the whole chat.
+            if not message_id:
+                continue
+            try:
+                await client.create_partialuser(channel).delete_chat_messages(
+                    moderator=account, message_id=message_id, token_for=account)
+            except HTTPException as error:
+                if error.status != 404:  # 404: already deleted or too old.
+                    outcome = {401: "authorization_required", 403: "permission_denied"}.get(error.status, "failed")
+                    logger.info("Twitch chat message not deleted outcome=%s", outcome,
+                                extra=event_metadata("twitch.delete_message", outcome=outcome))
+                    return deleted, outcome
+            except Exception as error:
+                logger.warning("Twitch chat message delete failed: %s", type(error).__name__)
+                return deleted, "failed"
+            else:
+                deleted += 1
+            self.chat_messages.forget_sent(account, channel, message_id)
+        logger.info("Twitch chat messages deleted count=%d", deleted,
+                    extra=event_metadata("twitch.delete_message", outcome="deleted", count=deleted))
+        return deleted, "deleted" if deleted else "nothing_to_delete"

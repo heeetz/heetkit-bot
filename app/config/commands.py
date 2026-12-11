@@ -5,7 +5,7 @@ Effective cooldowns and fun responses are overlaid by their profile stores.
 
 # Built-ins added after 1.7.1. A custom command that already owns one of these names
 # keeps it; the built-in starts removed and can be restored under another name.
-YIELDING_BUILTINS = frozenset({"title", "game", "so"})
+YIELDING_BUILTINS = frozenset({"title", "game", "so", "del"})
 
 
 BURST_HARD_MAX_COUNT = 20

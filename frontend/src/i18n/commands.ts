@@ -32,6 +32,7 @@ export const commandsText = defineCatalog({
     },
     /** Operator-facing descriptions. Twitch replies and public command help use their own copy. */
     builtInDescriptions: {
+      del: 'Delete the bot’s last messages from chat (up to 10).',
       ask: 'Answer a question with AI.',
       erase: 'Delete a viewer’s saved AI conversation for this channel.',
       followage: 'Show how long a viewer has followed the channel.',
@@ -513,6 +514,7 @@ export const commandsText = defineCatalog({
       saving: 'Збереження…',
     },
     builtInDescriptions: {
+      del: 'Видалити останні повідомлення бота з чату (до 10).',
       ask: 'Відповісти на питання за допомогою AI.',
       erase: 'Видалити збережений AI-діалог глядача в цьому каналі.',
       followage: 'Показати, як довго глядач стежить за каналом.',
@@ -994,6 +996,7 @@ export const commandsText = defineCatalog({
       saving: 'Сохранение…',
     },
     builtInDescriptions: {
+      del: 'Удалить последние сообщения бота из чата (до 10).',
       ask: 'Ответить на вопрос с помощью AI.',
       erase: 'Удалить сохраненный AI-диалог зрителя в этом канале.',
       followage: 'Показать, как долго зритель отслеживает канал.',

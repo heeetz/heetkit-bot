@@ -400,6 +400,7 @@ to change the settings.
 | Command | Purpose | Default permission |
 | --- | --- | --- |
 | `!ask <question>` | Get an AI reply. See [AI setup](ai-setup.md). | User |
+| `!del [1-10]` | Delete the bot's last 1–10 messages from chat. See [Delete the bot's messages](#delete-the-bots-messages). | Moderator |
 | `!erase <username>` | Delete a known user's AI memory in this channel. Hidden from help. | Broadcaster (minimum Moderator) |
 | `!followage` | Show how long you have followed the channel. | User |
 | `!help [page]` | List public command help. | User |
@@ -453,6 +454,19 @@ with `moderator:manage:shoutouts` consent. After updating, authorize Twitch agai
 custom command already used the name `so`, it keeps the name and the built-in
 appears under **Disabled**.
 
+### Delete the bot's messages
+
+`!del` deletes the bot's last message from chat; `!del 3` deletes the last three
+(up to 10). It removes only messages the bot sent since HeetKit connected and keeps no
+copy: the message IDs live in memory and are gone after a restart. Highlighted
+announcements cannot be deleted this way. It never bans or times out the bot.
+
+Twitch deletes only messages younger than 6 hours, and only when the bot account is a
+moderator with `moderator:manage:chat_messages` consent. After updating, authorize
+Twitch again (see [Twitch setup](twitch-setup.md)). Twitch never deletes the
+broadcaster's own messages, so `!del` does not work when the bot runs on the
+streamer's account. If Twitch refuses, the bot says why in chat.
+
 `!erase` removes AI memory for the named viewer in this channel only.
 For a storage opt-out, see [Manage a storage opt-out in HeetKit](data-and-privacy.md#manage-a-storage-opt-out-in-heetkit).
 For other presence deletion requests, see [manual privacy requests](data-and-privacy.md#manual-privacy-requests).
@@ -468,7 +482,8 @@ order stable when a tie reaches the entry limit.
 HeetKit counts ordinary messages that pass its content filters, including Shared Chat
 copies delivered to the connected channel. Command invocations, the sending account,
 matched outgoing echoes, duplicate events, opted-out accounts and configured exclusions
-are excluded. Monthly collection includes offline chat while
+are excluded. When the bot runs on the streamer's own account, the streamer's typed
+messages count; the bot's own replies still do not. Monthly collection includes offline chat while
 HeetKit is connected. It continues even when the leaderboard commands are disabled.
 
 Edit either command in **Commands** to set its own trigger, aliases, access, cooldowns,

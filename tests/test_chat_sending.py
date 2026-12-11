@@ -381,3 +381,52 @@ async def test_bot_reconnect_and_close_invalidate_captured_sender():
         assert service._client is None
     finally:
         await bot.close(save_tokens=False)
+
+
+@pytest.mark.parametrize(("content", "account", "error", "deleted", "reply"), [
+    ("!del 2", "bot", None, ["sent-3", "sent-2"], None),
+    ("!del", "bot", None, ["sent-3"], None),
+    ("!del 11", "bot", None, [], "Usage: !del [1-10]"),
+    ("!del 2", "bot", 403, [], "The bot must be a moderator to delete its messages."),
+    ("!del 2", "bot", 404, ["sent-3", "sent-2"], None),
+    ("!del", "channel", None, [],
+     "Twitch does not let the bot delete messages when it runs on the streamer's account."),
+])
+async def test_del_deletes_the_bots_newest_messages_by_id(content, account, error, deleted, reply):
+    from app.commands.moderation import register_moderation_commands
+
+    ids = iter(["sent-1", "sent-2", "sent-3", "error-reply"])
+    send = AsyncMock(side_effect=lambda **_: SimpleNamespace(id=next(ids), sent=True))
+    calls = []
+
+    async def delete_chat_messages(*, moderator, message_id, token_for):
+        assert message_id and moderator == token_for == account  # Never a whole-chat clear.
+        if error is not None:
+            raise HTTPException("synthetic", status=error, extra={})
+        calls.append(message_id)
+
+    client = SimpleNamespace(create_partialuser=lambda channel: SimpleNamespace(
+        send_message=send, delete_chat_messages=delete_chat_messages))
+    service = TwitchAPIService(output_limiter=OutputLimiter(interval=0))
+    service.bind(client, "channel", account, channel_name="channelname")
+    service.set_chat_ready(client, True)
+    for text in ("one", "two", "three"):
+        assert await service.chat_sender().reply(text)
+
+    registry = CommandRegistry()
+    register_moderation_commands(registry)
+    replies = []
+
+    async def respond(text):
+        replies.append(text)
+        return SimpleNamespace(id="reply", sent=True)
+
+    message = IncomingChatMessage("channelname", content, ChatAuthor("mod", "mod", is_moderator=True), respond,
+                                  channel_id="channel", send_session=service.chat_session(client))
+    dispatcher = CommandDispatcher(registry, CooldownManager(), logging.getLogger(__name__), "!")
+    assert await dispatcher.dispatch(message, SimpleNamespace(twitch=service, filter_manager=None))
+    assert (calls if error != 404 else ["sent-3", "sent-2"]) == deleted
+    assert replies == ([] if reply is None else [reply])
+    # Deleted (or already gone) messages are forgotten: the next !del goes further back.
+    left = [item for item in ("sent-3", "sent-2", "sent-1") if item not in deleted]
+    assert service.chat_messages.recent_sent(account, "channel")[:len(left)] == left
