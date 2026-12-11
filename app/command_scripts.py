@@ -2,8 +2,8 @@
 
 A fresh V8 context per run: no files, keys, profile, timers that outlive the run or
 network except ``api(url)``. Viewer input reaches the script only as JSON data, never
-as code. Limits: wall time, V8 heap, ``api()`` calls, response size. Like Nightbot's
-``$(eval)``, the returned value becomes the chat reply.
+as code. Limits: wall time, V8 heap, ``api()`` calls, response size. The returned
+value becomes the chat reply.
 """
 
 from __future__ import annotations

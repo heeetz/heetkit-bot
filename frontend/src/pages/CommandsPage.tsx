@@ -715,12 +715,13 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     }
   }
 
-  const variableTable = (rows: [string, VariableHelpKey][]) => <details className="disclosure custom-variable-help">
-    <summary>{text.variablesTitle}</summary>
-    <p>{text.variablesHint}</p>
+  const variableTable = (rows: [string, VariableHelpKey][]) => referenceTable(rows.map(([name, help]) => [name, text[help]]), text.variablesTitle, text.variablesHint, [text.variableColumn, text.meaningColumn])
+  const referenceTable = (rows: [string, string][], title: string, hint: string, columns: [string, string]) => <details className="disclosure custom-variable-help">
+    <summary>{title}</summary>
+    <p>{hint}</p>
     <table className="custom-variable-table">
-      <thead><tr><th scope="col">{text.variableColumn}</th><th scope="col">{text.meaningColumn}</th></tr></thead>
-      <tbody>{rows.map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{text[help]}</td></tr>)}</tbody>
+      <thead><tr><th scope="col">{columns[0]}</th><th scope="col">{columns[1]}</th></tr></thead>
+      <tbody>{rows.map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{help}</td></tr>)}</tbody>
     </table>
   </details>
 
@@ -873,7 +874,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </Switch>
           </div>
           {customDraft.responseMode === 'script' ? <div className="form-field custom-response-field">
-            <span className="command-field-label command-field-label-help"><label htmlFor="custom-script">{text.script}</label><HelpTip label={text.scriptHelp}><ul>{text.scriptTips.map((tip) => <li key={tip}>{tip}</li>)}</ul></HelpTip></span>
+            <label className="command-field-label" htmlFor="custom-script">{text.script}</label>
             <div className="command-response-control"><textarea aria-label={text.script} id="custom-script" className="custom-response-textarea custom-script-textarea" rows={10} spellCheck={false} value={customDraft.message} onChange={(event) => updateCustomDraft({ message: event.target.value })} placeholder={'const r = await api(`https://example.com/stats?user=${args[0]}`)\nreturn r.error ? r.message : `${args[0]}: ${r.points}`'} /></div>
           </div> : <div className="form-field custom-response-field">
             <label className="command-field-label" htmlFor="custom-response">{customDraft.responseMode === 'random' ? text.responses : text.message}</label>
@@ -927,7 +928,9 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </div>
             {customDraft.responseMode !== 'burst' && <SendAsField id="custom-send-as" value={customDraft.sendAs} onChange={(sendAs) => updateCustomDraft({ sendAs })} />}
           </div>
-          {customDraft.responseMode !== 'script' && variableTable(variableRows(customData.variables))}
+          {customDraft.responseMode === 'script'
+            ? referenceTable(text.scriptReference, text.scriptTitle, text.scriptHint, text.scriptColumns)
+            : variableTable(variableRows(customData.variables))}
         </div>
       },
       {

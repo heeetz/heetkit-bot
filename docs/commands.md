@@ -100,9 +100,9 @@ a reply that matches one, for example through viewer arguments, is not sent.
 
 ### Scripts
 
-**Script** runs a short JavaScript program instead of a template, like Nightbot's
-`$(eval)`. What the script returns is the chat reply; a script that returns nothing
+**Script** runs a short JavaScript program instead of a template. What the script returns is the chat reply; a script that returns nothing
 sends nothing. Select **Script** in **Response type** and write the code in **Script**.
+**Available in scripts** under the editor lists what a script can use.
 
 ```js
 const r = await api(`https://example.com/stats?user=${encodeURIComponent(args[0] ?? user)}`)
@@ -114,7 +114,7 @@ return r.error ? r.message : `${args[0] ?? user} has ${r.points} points`
   after the command, `args` its words and `channel` the channel name.
 - `await api(url)` reads a public `https://` address with GET and returns its JSON,
   or its text when the reply is not JSON. On failure it returns
-  `{ error: true, status, message }`. Like Fossabot's `$(customapi)`, but inside code.
+  `{ error: true, status, message }`.
 - Limits: 5 seconds per run, 32 MB of memory, 3 `api()` calls, 64 KB per API reply,
   4 seconds per API request, no redirects. A reply is cut to 450 UTF-8 bytes.
 - The script cannot read files, keys or the profile, and `api()` refuses local,
