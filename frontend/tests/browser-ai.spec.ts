@@ -281,6 +281,12 @@ test.describe('Auto-replies', () => {
     const savedReplies = page.waitForResponse('**/v1/ops/save_auto_replies')
     await replies.press('Enter')
     await savedReplies
+    const bots = panel.getByRole('textbox', { name: 'Ignored bots' })
+    await expect(bots).toHaveValue('nightbot')
+    await bots.fill('nightbot, moobot')
+    const savedBots = page.waitForResponse('**/v1/ops/save_auto_replies')
+    await bots.press('Enter')
+    await savedBots
     await closeAIBehavior(page)
     await openAIBehaviorSection(page, 'Auto-replies')
     await expect(mentions).toBeChecked()
@@ -288,6 +294,7 @@ test.describe('Auto-replies', () => {
     await expect(search).toBeChecked()
     await expect(context).toHaveValue('4')
     await expect(replies).toHaveValue('10')
+    await expect(bots).toHaveValue('nightbot, moobot')
     api.setStatus({ command_set: '300' })
     await expect(panel.getByText('Friend', { exact: true })).toBeVisible({ timeout: 8000 })
     await expect(mentions).not.toBeChecked()
