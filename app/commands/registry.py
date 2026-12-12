@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 
+from app.auto_replies import AutoReplies
 from app.command_settings import CommandSettings, COMMAND_TEMPLATES, RaidShoutout
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
@@ -82,6 +83,7 @@ class CommandContext:
     burst_interval_ms: int = 0
     burst_max_count: int = BURST_DEFAULT_MAX_COUNT
     send_as: str | None = None
+    auto_replies: AutoReplies | None = None
 
     def complete(self) -> None:
         """Explicit completion for an operation that intentionally has no reply."""
@@ -109,8 +111,11 @@ class CommandContext:
         return await self.send_reply(self.reply_content(content, legacy_mention=legacy_mention, separator=separator))
 
     async def send_reply(self, content: str) -> bool:
+        return await self.reply_sender().reply(content)
+
+    def reply_sender(self) -> ChatSender:
         responder = self.message.respond_in_thread if self.send_as == "reply" and self.message.message_id else None
-        return await self._sender(responder).reply(content)
+        return self._sender(responder)
 
     def _sender(self, responder=None) -> ChatSender:
         return ChatSender(responder or self.message.respond, self.logger, self.output_limiter, self.message.send_session)
@@ -275,6 +280,7 @@ class CommandDispatcher:
         self._runtime_state = runtime_state
         self._custom_commands = custom_commands
         self._message_triggers = message_triggers
+        self.auto_replies = AutoReplies(cooldowns)
         self._weather_in_flight: set[str] = set()
 
     def event_scope(self, message: IncomingChatMessage):
@@ -509,7 +515,10 @@ class CommandDispatcher:
             if parsed_command is None:
                 if message.content.strip().startswith(self._command_prefix):
                     return False
-                return await self._dispatch_trigger(message, services)
+                if await self._dispatch_trigger(message, services):
+                    return True
+                return await self.auto_replies.dispatch(
+                    CommandContext(message, services, self._logger, self._output_limiter, send_as="reply"))
 
             command_name, arguments = parsed_command
             operator_event(self._logger, "command.input", "received", text=message.content)
@@ -619,7 +628,7 @@ class CommandDispatcher:
             context = CommandContext(
                 message=message, services=services, logger=self._logger, output_limiter=command_output_limiter,
                 burst_interval_ms=settings.burst_interval_ms, burst_max_count=settings.burst_max_count,
-                send_as=settings.send_as,
+                send_as=settings.send_as, auto_replies=self.auto_replies,
             )
             prepared = None
             if definition.prepare_reply is not None:

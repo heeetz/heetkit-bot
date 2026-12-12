@@ -132,6 +132,28 @@ export interface CommandSettingsMetadata {
   reactivate_removed?: boolean
 }
 
+export interface AutoReplySettings {
+  mentions: boolean
+  replies: boolean
+  keywords_enabled: boolean
+  random_enabled: boolean
+  web_search: boolean
+  keywords: string[]
+  chance_percent: number
+  context_messages: number
+  channel_cooldown_seconds: number
+  max_replies: number
+  period_seconds: number
+  viewer_cooldown_seconds: number
+  ignored_logins: string[]
+}
+
+export interface AutoReplyResponse extends ActionResult {
+  settings: AutoReplySettings
+  command_set: string
+  name: string
+}
+
 export type PriorityRoleName = 'moderator' | 'vip' | 'subscriber'
 export interface CommandSet {
   key: string
@@ -387,8 +409,8 @@ export interface ConfigurationExportResponse extends ActionResult {
   cancelled?: boolean
 }
 
-/** What a configuration file can carry; the first six belong to a channel. */
-export const TRANSFER_SECTIONS = ['commands', 'triggers', 'announcements', 'filters', 'restrictions', 'limits', 'personalities', 'ai'] as const
+/** What a configuration file can carry; the first seven belong to a channel. */
+export const TRANSFER_SECTIONS = ['commands', 'triggers', 'announcements', 'filters', 'restrictions', 'limits', 'auto_replies', 'personalities', 'ai'] as const
 export type TransferSection = typeof TRANSFER_SECTIONS[number]
 
 export interface ConfigurationImportSection {
@@ -770,6 +792,8 @@ export interface PythonApi {
   get_ai_provider_settings(): Promise<AIProviderSettingsResponse>
   get_ai_setup(): Promise<AISetupResponse>
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
+  get_auto_replies(): Promise<AutoReplyResponse>
+  save_auto_replies(settings: AutoReplySettings): Promise<AutoReplyResponse>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>
   set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
   get_command_sets(): Promise<CommandSetsResponse>

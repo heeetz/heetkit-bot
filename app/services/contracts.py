@@ -31,6 +31,13 @@ class AIReply:
     generation: AIGenerationDetails | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class ChatLine:
+    login: str
+    text: str
+    is_parent: bool = False
+
+
 class AIService(Protocol):
     @property
     def is_available(self) -> bool: ...
@@ -41,6 +48,9 @@ class AIService(Protocol):
         user_id: str,
         memory_context: str | None = None,
         stream_category: str | None = None,
+        chat_context: tuple[ChatLine, ...] | None = None,
+        web_search: bool = False,
+        chat_login: str = "",
     ) -> AIReply: ...
 
 

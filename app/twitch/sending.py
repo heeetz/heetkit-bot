@@ -65,6 +65,7 @@ class ChatSender:
         self._session = session
         self._context = context
         self.last_outcome: str | None = None
+        self.last_message_id: str | None = None
 
     async def _run(self, operation: Callable[[], Awaitable]):
         with operator_event_scope(**self._context) if self._context is not None else nullcontext():
@@ -79,6 +80,7 @@ class ChatSender:
 
     async def reply(self, content: str) -> bool:
         self.last_outcome = None
+        self.last_message_id = None
         plan_sends(1)
         async def send() -> bool:
             if self._output_limiter is not None and not self._output_limiter.try_acquire():
@@ -104,10 +106,11 @@ class ChatSender:
                                error_type=type(error).__name__, stage="transport_send")
                 raise
             message_id = getattr(result, "id", None)
+            self.last_message_id = message_id if isinstance(message_id, str) else None
             self.last_outcome = send_outcome(result)
             send_finished(send_outcome(result))
             operator_event(self._logger, "chat.outgoing", send_outcome(result),
-                           message_id=message_id if isinstance(message_id, str) else None, text=content)
+                           message_id=self.last_message_id, text=content)
             return result
 
     async def reply_burst(self, content: str, count: int, interval_ms: int, maximum: int) -> list[object]:

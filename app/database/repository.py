@@ -1,5 +1,6 @@
 """Channel-scoped personal storage; suppression always spans the whole profile."""
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -36,6 +37,7 @@ class UserRepository:
     def __init__(self, session_factory: async_sessionmaker) -> None:
         self._session_factory = session_factory
         self._suppressed_ids: set[str] = set()
+        self.on_suppress: Callable[[str], None] | None = None
         self._opt_out_state: dict[str, Literal["requested", "pending_recovery", "completed"]] = {}
         self._chat_opt_outs: set[str] = set()
         self._chat_retry_after: dict[str, float] = {}
@@ -99,6 +101,8 @@ class UserRepository:
             epochs = self.policy.privacy_epochs
             epochs[twitch_user_id] = epochs.get(twitch_user_id, 0) + 1
             self._opt_out_state[twitch_user_id] = "requested"
+            if self.on_suppress is not None:
+                self.on_suppress(twitch_user_id)
         self._suppressed_ids.add(twitch_user_id)
 
     async def _complete_opt_out(self, twitch_user_id: str, username: str | None) -> bool:

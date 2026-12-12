@@ -164,6 +164,7 @@ MESSAGES: dict[str, str] = {
     "management.could_not_save_custom_command": "Could not save custom command.",
     "management.could_not_save_private_restriction_check": "Could not save the private restriction. Check the profile storage and identity lookup, then retry.",
     "management.could_not_save_setup_guidance_check": "Could not save setup guidance. Check that the profile can be written.",
+    "management.could_not_save_auto_replies": "Could not save auto-replies. Check that the profile can be written.",
     "management.could_not_save_reply_interval": "Could not save the reply interval. Check that the profile can be written.",
     "management.could_not_save_cooldown_priority": "Could not save the role cooldowns. Check that the profile can be written.",
     "management.unknown_command_set": "Choose one of the listed channels.",

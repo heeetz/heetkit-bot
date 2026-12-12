@@ -82,6 +82,8 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   reset_profile_instructions: () => call('reset_profile_instructions'),
   get_ai_provider_settings: () => call('get_ai_provider_settings'),
   get_ai_setup: () => call('get_ai_setup'),
+  get_auto_replies: () => call('get_auto_replies'),
+  save_auto_replies: (settings) => call('save_auto_replies', { settings }),
   get_reply_interval: () => call('get_reply_interval'),
   set_reply_interval: (seconds) => call('set_reply_interval', { seconds }),
   get_command_sets: () => call('get_command_sets'),

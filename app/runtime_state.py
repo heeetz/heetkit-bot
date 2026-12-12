@@ -58,6 +58,7 @@ class RuntimeState:
         # stored Server preferences but never enforces them or polls Twitch.
         self.server_runtime = False
         self.server_stream_status: Callable[[], str] | None = None
+        self.on_ai_disabled: Callable[[], None] | None = None
         self._command_settings: dict[str, CommandSettings] = {}
         self._persisted_command_overrides: dict[str, CommandSettingsOverride] = {}
         # Built-in command settings belong to the active channel set when there is one.
@@ -310,8 +311,13 @@ class RuntimeState:
                 raid=current.raid if raid is None else validate_raid(raid),
             )
             updated = self._validated_command_settings(command_name, updated)
-            self._command_settings[command_name] = updated
+            self._publish_command_settings(command_name, updated)
             return updated
+
+    def _publish_command_settings(self, name: str, settings: CommandSettings) -> None:
+        self._command_settings[name] = settings
+        if name == "ask" and not self.ai_enabled and self.on_ai_disabled is not None:
+            self.on_ai_disabled()
 
     def save_command_override(self, command_name: str) -> None:
         with self._lock:
@@ -357,7 +363,7 @@ class RuntimeState:
             )
             updated = self._validated_command_settings(command_name, updated)
             self._save_command_settings(command_name, updated)
-            self._command_settings[command_name] = updated
+            self._publish_command_settings(command_name, updated)
             return updated
 
     def _save_command_settings(
@@ -403,14 +409,14 @@ class RuntimeState:
                     recovered_overrides=self._persisted_command_overrides,
                 )
             self._persisted_command_overrides = overrides
-            self._command_settings[command_name] = updated
+            self._publish_command_settings(command_name, updated)
             return updated
 
     def remove_builtin_command(self, command_name: str) -> None:
         with self._lock:
             updated = replace(self.get_command_settings(command_name), enabled=False, removed=True)
             self._save_command_settings(command_name, updated)
-            self._command_settings[command_name] = updated
+            self._publish_command_settings(command_name, updated)
 
     def save_builtin_enabled(self, command_name: str, enabled: bool) -> None:
         with self._lock:
@@ -422,7 +428,7 @@ class RuntimeState:
             self._validated_command_settings(command_name, updated)
             self._validated_command_settings(command_name, updated_saved)
             self._save_command_settings(command_name, updated_saved)
-            self._command_settings[command_name] = updated
+            self._publish_command_settings(command_name, updated)
 
     def reset_all_command_settings(self, *, preserve_enabled: bool = False) -> None:
         with self._lock:
@@ -479,7 +485,7 @@ class RuntimeState:
                 "ask", CommandSettingsOverride(),
             ).apply(defaults)
             self._save_command_settings("ask", replace(saved, enabled=enabled))
-            self._command_settings["ask"] = replace(current, enabled=enabled)
+            self._publish_command_settings("ask", replace(current, enabled=enabled))
 
     @property
     def ai_memory_enabled(self) -> bool:

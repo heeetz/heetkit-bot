@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from app.errors import UserError, UserRuntimeError, error_result
 from app.ai_user_blocks import normalize_ai_username, verified_user_id
 from app.app_settings import AppSettingsStore
+from app.auto_replies import AutoReplySettings
+from app.settings_models import parse
 from app.command_settings import CommandNameConflict, CommandSettings
 from app.commands.registry import command_unavailable_reason
 from app.config.ai_language import RESPONSE_LANGUAGES, build_response_language_instruction
@@ -17,7 +19,7 @@ from app.config.ai_models import (GEMINI_MODEL_PRESETS, AI_PROVIDERS, DEFAULT_DE
     DEFAULT_DEEPSEEK_FALLBACK_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_FALLBACK_MODEL, MAX_AI_CONNECTIONS,
     validate_ai_provider, provider_type, custom_base_url_origin)
 from app.config.personalities import AI_PERSONALITY_PROMPTS, build_protected_shared_instructions
-from app.channel_sets import ChannelLimits, channel_key, channel_set_keys, copy_channel_set, parse_limits, save_limits
+from app.channel_sets import ChannelLimits, channel_key, channel_set_keys, copy_channel_set, parse_limits, save_auto_replies, save_limits
 from app.container import Application
 from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
@@ -1325,6 +1327,29 @@ class ApplicationManagement:
         except ValueError as error:
             return error_result(error)
         return self.get_command_sets()
+
+    @operation(write=False, passthrough_errors=True)
+    def get_auto_replies(self) -> dict[str, object]:
+        app = self._backend.application
+        with app.channel_config.lock:
+            key = app.channel_config.key
+            settings = app.dispatcher.auto_replies.settings.model_dump()
+        return {"ok": True, "command_set": key, "name": self._command_set_names().get(key, ""), "settings": settings}
+
+    @operation(write=True, passthrough_errors=True)
+    def save_auto_replies(self, settings: object) -> dict[str, object]:
+        app = self._backend.application
+        controller = app.dispatcher.auto_replies
+        try:
+            with app.channel_config.lock:
+                parsed = parse(AutoReplySettings, settings)
+                save_auto_replies(app.channel_config, parsed, controller.settings)
+                controller.configure(parsed)
+        except OSError:
+            return error_result("management.could_not_save_auto_replies")
+        except ValueError as error:
+            return error_result(error)
+        return self.get_auto_replies()
 
     @operation(write=False, passthrough_errors=True)
     def get_reply_interval(self) -> dict[str, object]:

@@ -26,7 +26,8 @@ actual request date (unknown for historical entries) until withdrawal or profile
 retirement. It prevents recollection after an account rename. It also suppresses
 later request logs; previously captured logs require operator handling.
 
-Opt-out does not stop chat commands or new AI requests. Ask the operator to add an
+Opt-out excludes you from automatic AI replies and their context. You can still
+use chat commands and send explicit AI requests. Ask the operator to add an
 AI command restriction if you also want `!ask` ignored. Local requests cannot erase
 Twitch or provider copies. Deletion is logical removal, not forensic disk erasure.
 
@@ -56,6 +57,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 | Location | Stored data | Retention |
 | --- | --- | --- |
 | `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
+| `config/channels/<set>/config.json` | AI auto-reply rules, web search setting, limits and ignored logins | Until edited or deleted. Included in channel transfers |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
@@ -93,7 +95,20 @@ message-correlation caches are bounded, transient state rather than a chat archi
 
 ## AI processing and memory
 
-AI requests send the question, shared/profile/personality instructions and available
+With [auto-replies](ai-setup.md#auto-replies-in-chat) enabled, the AI provider and
+any fallback used receive the triggering message and its author's Twitch login.
+Context can include up to 20 earlier lines from the last five minutes, including
+sent auto-replies, plus the message a viewer replied to on Twitch. Each line
+includes its author's login. HeetKit keeps this context only in session RAM
+and excludes it from logs, conversation memory, backups and exports. Opting out
+removes your buffered lines and any pending reply to you. Session memory can
+hold one pending mention or reply per channel for up to 30 seconds. When the
+bot uses the streamer's account, it also keeps the text and available Twitch
+message IDs of its last 20 auto-replies per channel to recognize its own posts.
+Channel rules and ignored logins persist until edited
+and can be exported.
+
+Explicit AI questions send the question, shared/profile/personality instructions and available
 stream category to the selected Gemini, DeepSeek or OpenAI provider. With memory on,
 up to M recent successful exchanges for that viewer/channel are included. A configured
 cross-provider fallback can receive the same permitted context after explicit consent.
@@ -107,14 +122,15 @@ for others. The list and keys are not exported and are deleted with **Remove**.
 
 OpenAI requests from chat carry `safety_identifier`: a hash of the viewer's Twitch
 user ID keyed with the profile's `auth/ai_safety_salt`, so OpenAI can attribute
-abuse to that viewer instead of your account. It is stable per profile and cannot
-be reversed without the salt; the ID and login are never sent. Other providers get
-no viewer identity field, but text may identify people. The provider receives its key and normal network connection information.
+abuse to that viewer instead of your account. The hash is stable per profile.
+HeetKit keeps the raw ID local. Other providers get no viewer identity field.
+Auto-reply prompts include Twitch logins, and message text can identify people.
+The provider receives its key and normal network connection information.
 OpenAI requests use `store: false` without server conversation history. Provider
 retention and deletion terms remain independent of local controls.
 See [AI setup](ai-setup.md#thinking-search-and-fallback-boundaries).
 
-Only successfully delivered AI exchanges enter memory. Thinking/tool continuations
+Only successfully delivered answers to explicit AI questions enter memory. Thinking/tool continuations
 are not saved. Stored exchanges expire 60 days after creation or sooner under the
 count cap. Defaults per viewer/channel are N = 100 stored and M = 5 context exchanges.
 N supports 1–500; M supports 1–50 and cannot exceed N. Save limits under
@@ -204,7 +220,7 @@ also deletes opt-outs and allows recollection. Confirm the local scope privately
 Use **Settings > Configuration transfer** to export a ZIP, preview it on the destination
 and confirm import. **Export configuration** opens a window: keep **Everything** on, or
 pick a channel and the sections to include. Channel sections are commands with their
-counters, chat reactions, announcements, filters, user restrictions and limits (role
+counters, chat reactions, AI auto-replies, announcements, filters, user restrictions and limits (role
 cooldowns and the reply interval); shared sections are AI personalities with instructions
 and AI settings. The import window lists the sections the ZIP carries; turn off the ones to
 keep. Selected sections replace the destination's; channel sections go into the loaded
