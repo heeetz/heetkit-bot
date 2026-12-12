@@ -127,6 +127,23 @@ async def test_auto_reply_quotes_chat_separately_and_checks_the_full_answer(pipe
     assert (await service.generate_reply(**current, chat_context=oversized)).status == "question_too_long"
 
 
+@pytest.mark.parametrize("title,category", [("The final", "Chess"), (None, "Chess"), (None, None)])
+async def test_streamer_questions_use_third_person_and_untrusted_stream_data(pipeline, title, category):
+    service, provider = pipeline
+    provider.generate.return_value = AIProviderResponse("A close game!")
+    await service.generate_reply("Are you winning?", "7", chat_login="viewer", chat_context=(),
+                                 addressed_to_streamer=True, stream_title=title, stream_category=category)
+    request = provider.generate.call_args.args[0]
+    assert "meant for the streamer" in request.system_instruction
+    assert "third person" in request.system_instruction and "not the streamer" in request.system_instruction
+    assert "do not know" in request.system_instruction
+    assert ("unavailable" in request.system_instruction) == (not title and not category)
+    for value in (title, category):
+        if value:
+            assert value in request.content and "untrusted metadata" in request.content
+            assert value not in request.system_instruction
+
+
 @pytest.mark.parametrize("source", ["protected_policy", "editable_filter", "filter_timeout"])
 async def test_full_output_is_checked_before_length_limit_for_every_provider(pipeline, monkeypatch, source):
     service, provider = pipeline

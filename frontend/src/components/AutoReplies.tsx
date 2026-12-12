@@ -6,9 +6,16 @@ import Accordion from './Accordion'
 import AIBehaviorSection from './AIBehaviorSection'
 import { useCommandSetLabel } from './CommandSetControls'
 import HelpTip from './HelpTip'
+import { Select } from './Select'
 import Switch from './Switch'
 
 const switches = ['mentions', 'replies', 'keywords_enabled', 'random_enabled'] as const
+const presets = {
+  rare: { channel_cooldown_seconds: 60, max_replies: 2, period_seconds: 300, viewer_cooldown_seconds: 180 },
+  normal: { channel_cooldown_seconds: 20, max_replies: 3, period_seconds: 120, viewer_cooldown_seconds: 60 },
+  often: { channel_cooldown_seconds: 10, max_replies: 6, period_seconds: 120, viewer_cooldown_seconds: 30 },
+}
+const frequencyFields = Object.keys(presets.normal) as (keyof typeof presets.normal)[]
 const limits = {
   chance_percent: [0, 100],
   context_messages: [0, 20],
@@ -23,6 +30,7 @@ export default function AutoReplies() {
   const setLabel = useCommandSetLabel()
   const { fmt } = useI18n()
   const [data, setData] = useState<AutoReplyResponse>()
+  const [frequency, setFrequency] = useState('custom')
   const [error, setError] = useState('')
   const saved = useRef<AutoReplySettings | undefined>(undefined)
   const queue = useRef(Promise.resolve())
@@ -35,6 +43,8 @@ export default function AutoReplies() {
         if (!result.ok) throw new Error(result.error ?? text.loadFailed)
         if (active) {
           saved.current = result.settings
+          setFrequency(Object.entries(presets).find(([, preset]) =>
+            frequencyFields.every((key) => result.settings[key] === preset[key]))?.[0] ?? 'custom')
           setData(result)
         }
       } catch (reason) {
@@ -45,13 +55,14 @@ export default function AutoReplies() {
   }, [text.loadFailed])
 
   // A field can blur just before a switch changes. Merge each edit into the last successful save.
-  const save = (patch: Partial<AutoReplySettings>) => {
+  const save = (patch: Partial<AutoReplySettings>, preset?: string) => {
     queue.current = queue.current.then(async () => {
       try {
         const result = await (await waitForBridge()).save_auto_replies({ ...saved.current!, ...patch })
         if (!result.ok) throw new Error(result.error ?? text.saveFailed)
         saved.current = result.settings
         setData(result)
+        if (preset) setFrequency(preset)
         setError('')
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : text.saveFailed)
@@ -60,15 +71,21 @@ export default function AutoReplies() {
   }
 
   const settings = data?.settings
+  const chooseFrequency = (value: string) => {
+    if (value === 'custom') {
+      setFrequency(value)
+      document.getElementById('auto-reply-advanced')?.dispatchEvent(new CustomEvent('accordion:open'))
+    } else save(presets[value as keyof typeof presets], value)
+  }
   const toggle = (key: typeof switches[number] | 'web_search') => settings && <div className="ai-field-label" key={key}>
     <Switch checked={settings[key]} onCheckedChange={(checked) => save({ [key]: checked })}>{text.labels[key]}</Switch>
     <HelpTip label={text.labels[key]}>{text.help[key]}</HelpTip>
   </div>
-  const label = (key: keyof AutoReplySettings) => <span className="ai-field-label">
+  const label = (key: keyof AutoReplySettings | 'frequency') => <span className="ai-field-label">
     <label htmlFor={"auto-reply-" + key}>{text.labels[key]}</label>
     <HelpTip label={text.labels[key]}>{text.help[key]}</HelpTip>
   </span>
-  const number = (key: keyof typeof limits) => <div className="form-field">
+  const number = (key: keyof typeof limits) => <div className="form-field" key={key}>
     {label(key)}
     <input type="number" id={"auto-reply-" + key} min={limits[key][0]} max={limits[key][1]} required
       defaultValue={settings?.[key]} onKeyDown={(event) => {
@@ -103,17 +120,29 @@ export default function AutoReplies() {
       <p className="setting-effect">{text.cost}</p>
       <div className="auto-reply-fields">
         {switches.map(toggle)}
-        {list('keywords')}
-        {number('chance_percent')}
+      </div>
+      {settings.keywords_enabled && list('keywords')}
+      <div className="auto-reply-fields">
+        {settings.random_enabled && <>
+          {number('chance_percent')}
+          <div className="form-field">
+            {label('random_mode')}
+            <Select id="auto-reply-random_mode" value={settings.random_mode}
+              onChange={(value) => save({ random_mode: value as AutoReplySettings['random_mode'] })}
+              options={Object.entries(text.randomMode).map(([value, label]) => ({ value, label }))} />
+          </div>
+        </>}
+        <div className="form-field">
+          {label('frequency')}
+          <Select id="auto-reply-frequency" value={frequency} onChange={chooseFrequency}
+            options={Object.entries(text.frequency).map(([value, label]) => ({ value, label }))} />
+        </div>
       </div>
       <Accordion id="auto-reply-advanced" title={text.advanced}>
+        {frequency === 'custom' && <div className="auto-reply-fields">{frequencyFields.map(number)}</div>}
         {toggle('web_search')}
-        <div className="auto-reply-fields numbers">
-          {number('max_replies')}
-          {number('period_seconds')}
+        <div className="auto-reply-fields">
           {number('context_messages')}
-          {number('channel_cooldown_seconds')}
-          {number('viewer_cooldown_seconds')}
           {list('ignored_logins')}
         </div>
       </Accordion>

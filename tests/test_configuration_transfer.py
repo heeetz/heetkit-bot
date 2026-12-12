@@ -874,18 +874,41 @@ async def test_channel_without_valid_auto_replies_stays_off_and_preserves_recove
     settings = panel.get_auto_replies()["settings"]
     assert settings["mentions"] and settings["web_search"] is False
     assert config.read() == raw
-    for version in (1, 2):
+    for version in (1, 2, 3):
         raw = {**config.read(), "auto_replies": {"version": version, "mentions": True, "max_replies": 31}}
         config.path.write_text(json.dumps(raw), encoding="utf-8")
         before = config.path.read_bytes()
         panel.select_command_set("300")
         panel.select_command_set("200")
         assert not transfer.app.dispatcher.auto_replies.settings.enabled and config.path.read_bytes() == before
-        assert panel.save_auto_replies({"mentions": True})["ok"] == (version == 1)
-        if version == 1:
+        assert panel.save_auto_replies({"mentions": True})["ok"] == (version < 3)
+        if version < 3:
             assert any(path.read_bytes() == before for path in config.path.parent.glob("*.recovery"))
         else:
             assert config.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("limits", [(60, 2, 300, 180), (20, 3, 120, 60), (10, 6, 120, 30), (21, 3, 120, 60)])
+async def test_v1_auto_replies_keep_preset_and_custom_limits_on_save_and_import(profiles, limits):
+    transfer = profiles("auto-v1")
+    panel = ApplicationManagement(transfer.app, transfer.settings)
+    config = transfer.channel_file
+    fields = ("channel_cooldown_seconds", "max_replies", "period_seconds", "viewer_cooldown_seconds")
+    old = dict(zip(fields, limits), random_enabled=True, chance_percent=12, keywords=["hello"])
+    raw = {**config.read(), "auto_replies": {"version": 1, **old}}
+    config.path.write_text(json.dumps(raw), encoding="utf-8")
+    panel.select_command_set("300")
+    panel.select_command_set("200")
+    settings = panel.get_auto_replies()["settings"]
+    assert settings.items() >= old.items() and settings["random_mode"] == "skip"
+    assert config.read() == raw
+    before = config.path.read_bytes()
+    assert panel.save_auto_replies({**settings, "random_mode": "answer"})["ok"]
+    assert config.load("auto_replies") == {"version": 2, **settings, "random_mode": "answer"}
+    assert any(path.read_bytes() == before for path in config.path.parent.glob("*.recovery"))
+    archive = pack_configuration({"auto_replies": old})
+    transfer.apply(archive, transfer.preview(archive)["preview_token"], True)
+    assert config.load("auto_replies") == {"version": 2, **settings}
 
 
 async def test_auto_replies_optional_channel_transfer_and_adoption(profiles):
@@ -912,6 +935,8 @@ async def test_auto_replies_optional_channel_transfer_and_adoption(profiles):
         target.preview(pack_configuration({"auto_replies": {"ignored_logins": ["@Foo", "foo"]}}))
     with pytest.raises(ValueError):
         target.preview(pack_configuration({"auto_replies": {"web_search": 1}}))
+    with pytest.raises(ValueError):
+        target.preview(pack_configuration({"auto_replies": {"random_mode": "unknown"}}))
     assert panel.copy_command_set("200", True)["ok"]
     panel.select_command_set("200")
     assert panel.get_auto_replies()["settings"]["replies"]

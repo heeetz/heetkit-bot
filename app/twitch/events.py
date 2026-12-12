@@ -40,3 +40,4 @@ class IncomingChatMessage:
     parent_message_body: str | None = None
     privacy_allowed: bool = False
     parent_message_id: str | None = None
+    channel_display_name: str | None = None

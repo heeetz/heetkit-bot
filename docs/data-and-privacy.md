@@ -57,7 +57,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 | Location | Stored data | Retention |
 | --- | --- | --- |
 | `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
-| `config/channels/<set>/config.json` | AI auto-reply rules, web search setting, limits and ignored logins | Until edited or deleted. Included in channel transfers |
+| `config/channels/<set>/config.json` | AI auto-reply rules, streamer question mode, web search setting, limits and ignored logins | Until edited or deleted. Included in channel transfers |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
@@ -97,6 +97,8 @@ message-correlation caches are bounded, transient state rather than a chat archi
 
 With [auto-replies](ai-setup.md#auto-replies-in-chat) enabled, the AI provider and
 any fallback used receive the triggering message and its author's Twitch login.
+For random messages in **Answer about the streamer** mode, they also receive
+the available Twitch stream title and category.
 Context can include up to 20 earlier lines from the last five minutes, including
 sent auto-replies, plus the message a viewer replied to on Twitch. Each line
 includes its author's login. HeetKit keeps this context only in session RAM
