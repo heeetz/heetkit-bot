@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 from twitchio import Client
+from twitchio.exceptions import HTTPException
 from app.config.settings import Settings
 from app.ai_user_blocks import verified_user_id
 from app.twitch.message_correlation import ChatMessageCorrelation
@@ -49,6 +50,17 @@ async def stream_values(services) -> dict[str, str]:
             "uptime": "offline" if uptime is None else format_duration(uptime)}
 
 
+@dataclass(frozen=True, slots=True)
+class ShoutoutTarget:
+    user_id: str
+    login: str
+    display_name: str
+    game: str = ""
+
+    def values(self) -> dict[str, str]:
+        return {"game": self.game, "link": f"https://twitch.tv/{self.login}"}
+
+
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -86,6 +98,8 @@ class TwitchAPIService:
         self._chat_stopping = False
         self.human_messages = 0
         self.on_chat_session_changed: Callable[[], None] | None = None
+        # Raider ID -> monotonic time; EventSub may deliver one raid more than once.
+        self.recent_raids: dict[str, float] = {}
         self.analytics = None
         self.leaderboards = None
 
@@ -105,7 +119,9 @@ class TwitchAPIService:
         """
         if (self.chat_connected and message.send_session is self._send_session
                 and message.channel.casefold() == (self._channel_name or "").casefold()
-                and message.author.twitch_user_id != self._token_user_id
+                # On the streamer's own account, typed messages count; our sends were dropped as echoes.
+                and (message.author.twitch_user_id != self._token_user_id
+                     or self._token_user_id == self._channel_user_id)
                 and not message.is_outgoing and not message.author.is_bot):
             self.human_messages += 1
             event_metadata("activity.observed")
@@ -318,3 +334,84 @@ class TwitchAPIService:
         except Exception as error:
             logger.warning("Could not resolve Twitch login for AI block error_type=%s", type(error).__name__)
             return None
+
+    async def get_shoutout_target(self, login: str) -> ShoutoutTarget | None:
+        """The channel of ``login`` with its last category; None when it does not exist."""
+        if self._client is None:
+            return None
+        users = await self._client.fetch_users(logins=[login], token_for=self._token_user_id)
+        user = next((user for user in users if getattr(user, "name", "").lower() == login), None)
+        if user is None or verified_user_id(getattr(user, "id", None)) is None:
+            return None
+        return ShoutoutTarget(str(user.id), user.name, getattr(user, "display_name", None) or user.name,
+                              await self.get_channel_game(str(user.id)))
+
+    async def get_channel_game(self, user_id: str) -> str:
+        """Category of any channel, live or last streamed; blank when unknown."""
+        if self._client is None:
+            return ""
+        try:
+            channels = await self._client.fetch_channels(broadcaster_ids=[user_id], token_for=self._token_user_id)
+        except Exception as error:
+            logger.warning("Could not read the shoutout channel category: %s", type(error).__name__)
+            return ""
+        return (_text(getattr(channels[0], "game_name", None)) or "") if channels else ""
+
+    async def send_shoutout(self, user_id: str) -> str:
+        """Twitch's own shoutout card; best effort, returns an outcome code.
+
+        Twitch accepts it only while live, once per 2 minutes and once per hour for one
+        channel, from the broadcaster or a moderator with ``moderator:manage:shoutouts``.
+        """
+        client, channel, account = self._client, self._channel_user_id, self._token_user_id
+        if client is None or channel is None or user_id == channel:
+            return "skipped"
+        try:
+            await client.create_partialuser(channel).send_shoutout(
+                to_broadcaster=user_id, moderator=account, token_for=account)
+        except HTTPException as error:
+            outcome = {400: "not_live", 401: "authorization_required", 403: "permission_denied",
+                       429: "cooldown"}.get(error.status, "failed")
+            logger.info("Twitch shoutout not sent outcome=%s", outcome,
+                        extra=event_metadata("twitch.shoutout", outcome=outcome))
+            return outcome
+        except Exception as error:
+            logger.warning("Twitch shoutout failed: %s", type(error).__name__)
+            return "failed"
+        logger.info("Twitch shoutout sent", extra=event_metadata("twitch.shoutout", outcome="sent"))
+        return "sent"
+
+    async def delete_recent_messages(self, count: int) -> tuple[int, str]:
+        """Delete the bot's last ``count`` chat messages; returns (deleted, outcome code).
+
+        Twitch deletes messages younger than 6 hours, never the broadcaster's own, and needs
+        the bot as moderator with ``moderator:manage:chat_messages``.
+        """
+        client, channel, account = self._client, self._channel_user_id, self._token_user_id
+        if client is None or channel is None or account is None:
+            return 0, "not_connected"
+        if account == channel:
+            return 0, "broadcaster_account"
+        deleted = 0
+        for message_id in self.chat_messages.recent_sent(account, channel)[:count]:
+            # Never call without an ID: Twitch would clear the whole chat.
+            if not message_id:
+                continue
+            try:
+                await client.create_partialuser(channel).delete_chat_messages(
+                    moderator=account, message_id=message_id, token_for=account)
+            except HTTPException as error:
+                if error.status != 404:  # 404: already deleted or too old.
+                    outcome = {401: "authorization_required", 403: "permission_denied"}.get(error.status, "failed")
+                    logger.info("Twitch chat message not deleted outcome=%s", outcome,
+                                extra=event_metadata("twitch.delete_message", outcome=outcome))
+                    return deleted, outcome
+            except Exception as error:
+                logger.warning("Twitch chat message delete failed: %s", type(error).__name__)
+                return deleted, "failed"
+            else:
+                deleted += 1
+            self.chat_messages.forget_sent(account, channel, message_id)
+        logger.info("Twitch chat messages deleted count=%d", deleted,
+                    extra=event_metadata("twitch.delete_message", outcome="deleted", count=deleted))
+        return deleted, "deleted" if deleted else "nothing_to_delete"

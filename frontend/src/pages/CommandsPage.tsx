@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRestartDraft } from '../desktopRestart'
 
 import {
   type CommandInfo,
+  type RaidShoutout,
   type ChatReaction,
   type ChatReactionsResponse,
   type CommandsResponse,
@@ -34,6 +35,10 @@ import OptOutManagement from '../components/OptOutManagement'
 interface CommandDraft {
   entryLimit: string
   chatTemplate: string
+  raidEnabled: boolean
+  raidMinViewers: string
+  raidMessage: string
+  raidRepeat: string
   primaryName: string
   enabled: boolean
   permission: string
@@ -99,6 +104,10 @@ function draftFromCommand(command: CommandInfo): CommandDraft {
   return {
     entryLimit: String(command.entry_limit ?? ''),
     chatTemplate: command.chat_template ?? '',
+    raidEnabled: command.raid?.enabled ?? false,
+    raidMinViewers: String(command.raid?.min_viewers ?? ''),
+    raidMessage: command.raid?.message ?? '',
+    raidRepeat: String(command.raid?.repeat ?? ''),
     primaryName: command.primary_name ?? command.name,
     enabled: command.enabled,
     permission: command.permission,
@@ -110,6 +119,13 @@ function draftFromCommand(command: CommandInfo): CommandDraft {
     sendAs: builtinSendAs(command),
   }
 }
+
+function raidFromDraft(draft: CommandDraft): RaidShoutout {
+  return { enabled: draft.raidEnabled, min_viewers: Number(draft.raidMinViewers), message: draft.raidMessage, repeat: Number(draft.raidRepeat) }
+}
+
+const shoutoutVariables: [string, VariableHelpKey][] = [['{user}', 'variableShoutoutUser'], ['{link}', 'variableLink'], ['{game}', 'variableLastGame'], ['{sender}', 'variableSender']]
+const raidVariables: [string, VariableHelpKey][] = [['{raider}', 'variableRaider'], ['{viewers}', 'variableViewers'], ['{link}', 'variableLink'], ['{game}', 'variableLastGame']]
 
 function parsedCooldown(value: string): number | null {
   if (value.trim() === '') {
@@ -129,6 +145,7 @@ function settingsDraftIsDirty(command: CommandInfo, draft: CommandDraft): boolea
     || draft.displayName !== (command.display_name ?? '')
     || (command.entry_limit !== undefined && draft.entryLimit !== String(command.entry_limit))
     || (command.chat_template !== undefined && draft.chatTemplate !== command.chat_template)
+    || (command.raid !== undefined && JSON.stringify(raidFromDraft(draft)) !== JSON.stringify(command.raid))
     || draft.streamAvailability !== streamAvailability(command.stream_availability)
     || draft.sendAs !== builtinSendAs(command)
 }
@@ -180,7 +197,7 @@ function customDraftFromCommand(command: CustomCommandInfo): CustomDraft {
 
 type VariableHelpKey = 'variableSender' | 'variableTarget' | 'variableArgs' | 'variableArgN' | 'variableRandomUser'
   | 'variableChannel' | 'variableTime' | 'variableGame' | 'variableTitle' | 'variableUptime' | 'variableRandom' | 'variablePick'
-  | 'variableCount'
+  | 'variableCount' | 'variableShoutoutUser' | 'variableLink' | 'variableLastGame' | 'variableRaider' | 'variableViewers'
 
 const variableHelp: Record<string, VariableHelpKey> = {
   sender: 'variableSender', target: 'variableTarget', args: 'variableArgs', random_user: 'variableRandomUser',
@@ -405,6 +422,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
       ...(canEditIdentity(command) ? { aliases: parseAliases(draft.aliases), display_name: draft.displayName } : {}),
       ...(command.entry_limit !== undefined ? { entry_limit: Number(draft.entryLimit) } : {}),
       ...(command.chat_template !== undefined ? { chat_template: draft.chatTemplate } : {}),
+      ...(command.raid !== undefined ? { raid: raidFromDraft(draft) } : {}),
       ...(isBrowserMode() ? { stream_availability: draft.streamAvailability } : {}),
       ...(command.removed && draft.enabled ? { reactivate_removed: true } : {}),
     }
@@ -697,6 +715,18 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     }
   }
 
+  const variableTable = (rows: [string, VariableHelpKey][], extra?: ReactNode) => referenceTable(rows.map(([name, help]) => [name, text[help]]), text.variablesTitle, text.variablesHint, [text.variableColumn, text.meaningColumn], extra)
+  const tableBody = (rows: [string, string][], columns: [string, string]) => <table className="custom-variable-table">
+    <thead><tr><th scope="col">{columns[0]}</th><th scope="col">{columns[1]}</th></tr></thead>
+    <tbody>{rows.map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{help}</td></tr>)}</tbody>
+  </table>
+  const referenceTable = (rows: [string, string][], title: string, hint: string, columns: [string, string], extra?: ReactNode) => <details className="disclosure custom-variable-help">
+    <summary>{title}</summary>
+    <p>{hint}</p>
+    {tableBody(rows, columns)}
+    {extra}
+  </details>
+
   const renderBuiltin = (command: CommandInfo) => {
     if (!data) return null
     const primaryName = command.primary_name ?? command.name
@@ -755,6 +785,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
             </div>
           </div>
           {supportsSendAs && <SendAsField id={`send-as-${command.name}`} value={draft.sendAs} disabled={busy} onChange={(sendAs) => updateDraft(command.name, { sendAs })} />}
+          {command.raid !== undefined && variableTable(shoutoutVariables)}
         </div>
       },
       {
@@ -771,6 +802,31 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         </div>
       },
     ]
+    if (command.raid !== undefined) sections.push({
+      id: 'raids', body: <div className="command-editor-stack">
+        <div className="raid-shoutout-row">
+          <Switch checked={draft.raidEnabled} disabled={busy} ariaLabel={text.raidShoutout}
+            onCheckedChange={(raidEnabled) => updateDraft(command.name, { raidEnabled })}>
+            <span>{text.raidShoutout}</span>
+          </Switch>
+          <HelpTip label={text.raidShoutout}><p>{text.raidShoutoutHelp}</p></HelpTip>
+          <span className="raid-fields">
+            <span className="command-number-control raid-field raid-field-range"><span>{text.raidFrom}</span><input aria-label={text.raidMinViewers} type="number" min={1} max={100000} step={1} required disabled={busy}
+              value={draft.raidMinViewers} onChange={(event) => updateDraft(command.name, { raidMinViewers: event.target.value })} /><span>{text.raidViewersUnit}</span></span>
+            <span className="command-number-control raid-field"><input aria-label={text.raidRepeatCount} type="number" min={1} max={5} step={1} required disabled={busy}
+              value={draft.raidRepeat} onChange={(event) => updateDraft(command.name, { raidRepeat: event.target.value })} /><span>{text.raidRepeat}</span></span>
+          </span>
+        </div>
+        <div className="form-field">
+          <label className="command-field-label" htmlFor={`raid-message-${command.name}`}>{text.raidMessage}</label>
+          {/* One chat line; a textarea only so narrow screens can wrap it. */}
+          <span className="command-context-control"><textarea id={`raid-message-${command.name}`} className="raid-message" aria-label={text.raidMessage} required disabled={busy} maxLength={450} rows={1}
+            value={draft.raidMessage} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
+            onChange={(event) => updateDraft(command.name, { raidMessage: event.target.value.replace(/[\r\n]+/g, ' ') })} /></span>
+        </div>
+        {variableTable(raidVariables)}
+      </div>
+    })
     if (isBrowserMode()) sections.push({
       id: 'conditions', body: <div className="command-editor-stack">
         <div className="command-fields">
@@ -819,10 +875,13 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               <span>{customDraft.enabled ? copy.enabled : copy.disabled}</span>
             </Switch>
           </div>
-          <div className="form-field custom-response-field">
+          {customDraft.responseMode === 'script' ? <div className="form-field custom-response-field">
+            <label className="command-field-label" htmlFor="custom-script">{text.script}</label>
+            <div className="command-response-control"><textarea aria-label={text.script} id="custom-script" className="custom-response-textarea custom-script-textarea" rows={10} spellCheck={false} value={customDraft.message} onChange={(event) => updateCustomDraft({ message: event.target.value })} placeholder={'const r = await api(`https://example.com/stats?user=${args[0]}`)\nreturn r.error ? r.message : `${args[0]}: ${r.points}`'} /></div>
+          </div> : <div className="form-field custom-response-field">
             <label className="command-field-label" htmlFor="custom-response">{customDraft.responseMode === 'random' ? text.responses : text.message}</label>
             <div className="command-response-control"><textarea aria-label={customDraft.responseMode === 'random' ? text.responses : text.message} ref={customResponse} id="custom-response" className="custom-response-textarea" rows={customDraft.responseMode === 'random' ? 7 : 4} value={customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message} onChange={(event) => updateCustomDraft(customDraft.responseMode === 'random' ? { responses: event.target.value } : { message: event.target.value })} placeholder={text.writeResponse} /></div>
-          </div>
+          </div>}
           {customDraft.responseMode === 'random' && <div className="custom-random-actions">
             <span className="muted">{plural(text.responseCount, customResponseCount)}</span>
             <button type="button" className="secondary" disabled={busyCustom || customResponseCount >= MAX_CUSTOM_RESPONSES} onClick={() => {
@@ -840,7 +899,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
               customResponse.current?.focus()
             }}>{text.removeLastResponse}</button>
           </div>}
-          {(customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
+          {customDraft.responseMode !== 'script' && (customDraft.responseMode === 'random' ? customDraft.responses : customDraft.message).includes('{count}') && <div className="custom-command-fields"><div className="form-field">
             <span className="command-field-label command-field-label-help"><label htmlFor="custom-counter">{text.counter}</label><HelpTip label={text.counterHelp}><ul>{text.counterTips.map((tip) => <li key={tip}>{tip}</li>)}</ul></HelpTip></span>
             <span className="command-number-control"><input id="custom-counter" aria-label={text.counter} aria-describedby="custom-counter-hint" type="number" min="0" step="1" aria-invalid={parsedCounter(customDraft.count) === null} value={customDraft.count} onChange={(event) => updateCustomDraft({ count: event.target.value })} /></span>
             <span id="custom-counter-hint" className="custom-field-hint">{text.counterHint}</span>
@@ -865,19 +924,19 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
                   { value: 'single', label: text.modeSingle },
                   { value: 'random', label: text.modeRandom },
                   { value: 'burst', label: text.modeBurst },
+                  { value: 'script', label: text.modeScript },
                 ]}
               /></span>
             </div>
             {customDraft.responseMode !== 'burst' && <SendAsField id="custom-send-as" value={customDraft.sendAs} onChange={(sendAs) => updateCustomDraft({ sendAs })} />}
           </div>
-          <details className="disclosure custom-variable-help">
-            <summary>{text.variablesTitle}</summary>
-            <p>{text.variablesHint}</p>
-            <table className="custom-variable-table">
-              <thead><tr><th scope="col">{text.variableColumn}</th><th scope="col">{text.meaningColumn}</th></tr></thead>
-              <tbody>{variableRows(customData.variables).map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{text[help]}</td></tr>)}</tbody>
-            </table>
-          </details>
+          {customDraft.responseMode === 'script'
+            ? referenceTable(text.scriptReference, text.scriptTitle, text.scriptHint, text.scriptColumns)
+            : variableTable(variableRows(customData.variables), <>
+              <p>{text.scriptFromTemplates}</p>
+              {tableBody(text.scriptReference, text.scriptColumns)}
+              <p>{text.scriptHint}</p>
+            </>)}
         </div>
       },
       {

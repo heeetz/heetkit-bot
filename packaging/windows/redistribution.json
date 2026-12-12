@@ -134,6 +134,10 @@
     "yarl-1.24.5": {
       "url": "https://files.pythonhosted.org/packages/cf/52/6daa2ee9d95e5c98b8128f8df91eb692eb423ab274b8cf08db52152fad26/yarl-1.24.5-cp314-cp314-win_amd64.whl",
       "sha256": "5ba4f78df2bcc19f764a4b26a8a4f5049c110090ad5825993aacb052bf8003ad"
+    },
+    "mini-racer": {
+      "url": "https://files.pythonhosted.org/packages/78/60/e0708ea8533e928f10f985be35af4c02dd2b61f4a7501dc88e8c927d85e5/mini_racer-0.14.1-py3-none-win_amd64.whl",
+      "sha256": "4abd58c62c9955988dbc0cbf5a798914334fe570d2b192f8890bec20135ab6d1"
     }
   },
   "native_files": {
@@ -3000,6 +3004,16 @@
         {
           "distribution": "yarl",
           "member": "yarl/_quoting_c.cp314-win_amd64.pyd"
+        }
+      ]
+    },
+    "_internal/py_mini_racer/mini_racer.dll": {
+      "sha256": "9a63534671beffc351e025b8a53b4cfd95c172841b1b8b1cc99b40c9dc706b37",
+      "version": "Exact wheel version identified by distribution source",
+      "sources": [
+        {
+          "distribution": "mini-racer",
+          "member": "mini_racer-0.14.1.data/purelib/py_mini_racer/mini_racer.dll"
         }
       ]
     }
@@ -6874,6 +6888,18 @@
     },
     "_internal/NOTICE": {
       "sha256": "d45e0d7c4b83cec3555898d6f239039327c8c3a9ce0c784d0df37f549fe448e3"
+    },
+    "_internal/third_party_licenses/native/v8-14.4/LICENSE": {
+      "sha256": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509"
+    },
+    "_internal/third_party_licenses/native/v8-14.4/LICENSE.v8": {
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    "_internal/third_party_licenses/native/icu/LICENSE": {
+      "sha256": "e09827667e0bb3c808b2a463548ba814a5e6249b67353234d70c8dfc2bcc417d"
+    },
+    "_internal/licenses/installed/mini-racer/licenses/LICENSE": {
+      "sha256": "554401102688806b6a517f6aa80c8eca6b52ec409f555c8f4e9e4e3789b5d235"
     }
   },
   "notice_sources": [
@@ -6943,6 +6969,21 @@
       "resolved_url": "https://download.microsoft.com/download/0/F/F/0FF2B061-47DD-4F55-89B6-FD1D8C44F14D/sdk_license.rtf",
       "sha256": "dd07eb178e00c6bba4148457fc00ff77cd4887eb521d504186fe59c9ec8bbe62",
       "association": "Exact Microsoft.Windows.SDK.CPP 10.0.26100.1742 nuspec licenseUrl"
+    },
+    {
+      "path": "third_party_licenses/native/v8-14.4/LICENSE",
+      "sha256": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+      "source": "https://raw.githubusercontent.com/v8/v8/14.4-lkgr/LICENSE"
+    },
+    {
+      "path": "third_party_licenses/native/v8-14.4/LICENSE.v8",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca",
+      "source": "https://raw.githubusercontent.com/v8/v8/14.4-lkgr/LICENSE.v8"
+    },
+    {
+      "path": "third_party_licenses/native/icu/LICENSE",
+      "sha256": "e09827667e0bb3c808b2a463548ba814a5e6249b67353234d70c8dfc2bcc417d",
+      "source": "https://raw.githubusercontent.com/unicode-org/icu/main/LICENSE"
     }
   ],
   "embedded_components": {
@@ -9740,6 +9781,7 @@
     "Microsoft .NET Library section 3.a.ii end-user/distributor protective terms and indemnification require owner/legal review; bundling the exact terms does not demonstrate compliance.",
     "Windows SDK UCRT license section 3.a.ii has protective end-user/distributor terms and indemnification obligations; exact package licenseUrl material is retained, but satisfaction and REDIST list association require owner/legal review.",
     "Historical sqlite3.dll has no exact distribution hash match; CPython selectors name SQLite 3.50.4.0, but version metadata alone does not establish the published binary source. VCRUNTIME140/140_1 match official CPython distributions but their separate Microsoft grant/terms still need confirmation.",
-    "Rust release/std attribution is supplied, but the exact compiler_builtins in-tree source and retained pydantic/toolchain dependency set lack upstream reproducible build/symbol evidence; candidate notice inclusion is conservative."
+    "Rust release/std attribution is supplied, but the exact compiler_builtins in-tree source and retained pydantic/toolchain dependency set lack upstream reproducible build/symbol evidence; candidate notice inclusion is conservative.",
+    "mini-racer 0.14.1 ships one V8 14.4 DLL (with ICU data) built upstream; V8 and ICU license texts are shipped, but the full set of V8 third-party components compiled into that DLL (from V8 DEPS) has not been reviewed, and the Windows bundle with it has not been built or inspected yet."
   ]
 }

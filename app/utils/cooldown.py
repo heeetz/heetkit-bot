@@ -45,6 +45,10 @@ class CooldownManager:
         # (command, role) -> last use; bounded by commands x priority roles.
         self._role_uses: dict[tuple[str, str], float] = {}
 
+    def remaining(self, command_name: str, user_id: str | None, seconds: float) -> float:
+        """Check one window without consuming either cooldown."""
+        return self._remaining(self._clock(), self._uses.get((command_name, user_id)), seconds)
+
     def check_and_record(
         self,
         command_name: str,

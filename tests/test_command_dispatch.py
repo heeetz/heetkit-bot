@@ -16,6 +16,8 @@ from app.commands.fun import register_fun_commands
 from app.fate_command import DEFAULT_FATES
 from app.commands.info import command_help_page, register_info_commands, register_weather_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
+from app.commands.shoutout import raid_shoutout, register_shoutout_commands
+from app.command_settings import RaidShoutout
 from app.custom_commands import CustomCommandStore
 from app.config.settings import Settings
 from app.config.cooldown_priority import CooldownPriority, PriorityRole
@@ -25,7 +27,7 @@ from app.services.ai_request_policy import AIRequestPolicy
 from app.services.facade import ApplicationServices
 from app.services.filter_manager import FilterManager
 from app.services.weather import WeatherLocationError, WeatherServiceError
-from app.services.twitch import StreamInfo
+from app.services.twitch import ShoutoutTarget, StreamInfo
 from app.runtime_state import RuntimeState
 from app.twitch.client import process_twitch_message
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -35,6 +37,7 @@ from app.utils.cooldown import CooldownManager, CooldownPolicy
 from app.utils.logging import OperatorActivityHandler, RecentLogBuffer
 from app.utils.output_limiter import OutputLimiter
 from app.config_file import ConfigFile
+from app.errors import UserError
 from config_helpers import write_section
 
 
@@ -1031,6 +1034,51 @@ async def test_trigger_announcement_has_stable_source_identity(caplog):
     assert [record.event_kind for record in events].count("command.input") == 1
 
 
+@pytest.mark.parametrize(("script", "content", "reply"), [
+    ("const n = Number(args[1]) * 2\nreturn `${user} gives ${target} ${n} points in ${channel}`",
+     "!calc @Alice 21", "viewer gives Alice 42 points in testchannel"),
+    ("return query", "!calc \"; throw new Error(1); //", "\"; throw new Error(1); //"),  # Viewer text is data.
+    ("return {points: 3}", "!calc", '{"points":3}'),
+    ("const x = 1", "!calc", None),
+    ("return nope.x", "!calc", None),
+    ("while (true) {}", "!calc", None),
+    ("const r = await api('http://example.com'); return r.message", "!calc",
+     "api() accepts public https:// addresses only."),
+    ("const r = await api('https://127.0.0.1/'); return r.message", "!calc",
+     "api() accepts public https:// addresses only."),
+    ("return 'blocked word'", "!calc", None),
+])
+async def test_script_command_runs_sandboxed_and_passes_output_filter(tmp_path, monkeypatch, script, content, reply):
+    monkeypatch.setattr("app.command_scripts.SCRIPT_TIMEOUT_SECONDS", 0.5)
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom_commands.json"), set())
+    store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": "script",
+                "responses": [script], "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    filters = FilterManager()
+    filters.evaluate_message = lambda text: SimpleNamespace(allowed="blocked" not in text, timed_out=False)
+    transport = FakeChatTransport(content)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   custom_commands=store)
+    assert await dispatcher.dispatch(transport.message, SimpleNamespace(filter_manager=filters))
+    assert transport.replies == ([] if reply is None else [reply])
+
+
+@pytest.mark.parametrize(("mode", "responses", "error"), [
+    ("script", ["  "], "custom_commands.script_is_empty"),
+    ("single", ["line one\nline two"], "validation.text"),
+    ("single", ["x" * 2001], "validation.too_long"),
+])
+def test_script_mode_allows_multiline_source_but_templates_stay_single_line(tmp_path, mode, responses, error):
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom_commands.json"), set())
+    with pytest.raises(UserError) as raised:
+        store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": mode,
+                    "responses": responses, "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert raised.value.code == error
+    store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": "script",
+                "responses": ["const a = '{count}'\nreturn a"], "per_user_seconds": 0, "global_seconds": 0,
+                "aliases": []})
+    assert store.list()[0].responses == ("const a = '{count}'\nreturn a",) and not store.list()[0].uses_count
+
+
 @pytest.mark.parametrize("mode", ["single", "random", "burst"])
 @pytest.mark.parametrize("send_as", ["chat", "mention", "reply"])
 async def test_custom_delivery_keeps_templates_and_burst_path(tmp_path, mode, send_as):
@@ -1093,3 +1141,76 @@ async def test_builtin_delivery_persists_for_ask_and_weather(tmp_path, send_as):
         else:
             thread.assert_not_awaited()
             assert transport.replies == [f"@viewer{separator}{expected}" if send_as == "mention" else expected]
+
+
+def shoutout_setup(**raid):
+    registry = CommandRegistry()
+    register_shoutout_commands(registry)
+    state = RuntimeState()
+    state.configure_commands(registry.definitions())
+    if raid:
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), **raid})
+    sent = []
+
+    class Sender:
+        async def reply_sequence(self, contents, interval_ms):
+            sent.extend(contents)
+            return [True] * len(contents)
+
+    twitch = SimpleNamespace(
+        get_shoutout_target=AsyncMock(side_effect=lambda login: ShoutoutTarget("42", login, "Raider", "Celeste")
+                                      if login == "raider" else None),
+        get_channel_game=AsyncMock(return_value="Celeste"), send_shoutout=AsyncMock(return_value="sent"),
+        chat_sender=lambda: Sender(), recent_raids={})
+    return registry, state, cast(ApplicationServices, SimpleNamespace(twitch=twitch, runtime_state=state)), sent
+
+
+@pytest.mark.parametrize(("content", "moderator", "reply", "shoutout"), [
+    ("!so @Raider", True, "Go check out Raider at https://twitch.tv/raider", True),
+    ("!so raider", False, None, False),
+    ("!so", True, "Usage: !so <channel>", False),
+    ("!so nobody", True, None, False),
+])
+async def test_so_sends_twitch_shoutout_and_message(content, moderator, reply, shoutout) -> None:
+    registry, state, services, _ = shoutout_setup()
+    transport = FakeChatTransport(content, is_moderator=moderator)
+
+    assert await build_dispatcher(registry, runtime_state=state).dispatch(transport.message, services)
+    assert transport.replies == ([] if reply is None else [reply])
+    assert services.twitch.send_shoutout.await_count == int(shoutout)
+
+
+@pytest.mark.parametrize(("raid", "viewers", "outcome", "messages"), [
+    ({}, 50, "disabled", []),
+    ({"enabled": True, "min_viewers": 10}, 9, "below_minimum", []),
+    ({"enabled": True, "min_viewers": 10, "message": "{raider} x{viewers} {game} {link}", "repeat": 3}, 10, "sent",
+     ["Raider x10 Celeste https://twitch.tv/raider"] * 3),
+])
+async def test_raid_shoutout_follows_so_raid_settings(raid, viewers, outcome, messages) -> None:
+    _, _, services, sent = shoutout_setup(**raid)
+    logger = logging.getLogger("tests.raids")
+
+    assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger) == outcome
+    assert sent == messages
+    assert services.twitch.send_shoutout.await_count == int(bool(messages))
+    if messages:  # A repeated delivery of the same raid is not shouted out again.
+        assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger) == "repeat"
+        assert len(sent) == len(messages)
+
+
+def test_raid_settings_persist_and_are_validated(tmp_path) -> None:
+    registry, _, _, _ = shoutout_setup()
+    path = tmp_path / "config.json"
+    state = RuntimeState(ConfigFile(path))
+    state.configure_commands(registry.definitions())
+    defaults = state.get_command_default_settings("so")
+    raid = RaidShoutout(True, 25, "Thanks {raider}!", 2)
+    state.save_command_settings("so", enabled=True, cooldown=defaults.cooldown, permission=defaults.permission,
+                                raid=raid.to_json())
+    loaded = RuntimeState(ConfigFile(path))
+    loaded.configure_commands(registry.definitions())
+    assert loaded.get_command_settings("so").raid == raid
+    with pytest.raises(ValueError):
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "message": "Hi {sender}"})
+    with pytest.raises(ValueError):
+        state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "repeat": 6})

@@ -34,11 +34,13 @@ from app.ai_user_blocks import BlockedAIUser, normalize_ai_username, verified_us
 from app.app_settings import APP_SETTINGS_VERSION, LEGACY_AI_MODEL_FIELDS, AIModelPair
 from app.announcements import parse_announcements
 from app.config_file import encode as encode_config
-from app.command_settings import CommandSettings, CommandSettingsOverride, merge_commands_into_help
+from app.command_settings import CommandSettings, CommandSettingsOverride, merge_commands_into_help, validate_raid
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
-from app.channel_sets import LIMITS, channel_key, channel_set_keys, parse_limits
+from app.auto_replies import AutoReplySettings
+from app.channel_sets import AUTO_REPLIES, LIMITS, channel_key, channel_set_keys, parse_limits, read_auto_replies
+from app.settings_models import parse
 from app.command_restrictions import MAX_RULES, parse_restriction, utcnow
 from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
@@ -66,7 +68,7 @@ SECTIONS = ("commands", "custom_commands", "personalities", "ai", "filters", "bl
 # Archives up to 1.7.1 also carry built-in !fate settings and answers (and the older !tg message).
 LEGACY_SECTIONS = ("responses",)
 # Added later; an archive without one keeps the destination's value.
-OPTIONAL_SECTIONS = ("cooldown_priority", "reply_interval", "restrictions")
+OPTIONAL_SECTIONS = ("cooldown_priority", "reply_interval", "restrictions", AUTO_REPLIES)
 # What the panel offers to export or import, and the archive sections each one covers.
 # An archive holds any of them; a missing or unselected one keeps the destination's.
 GROUPS = {
@@ -76,10 +78,11 @@ GROUPS = {
     "filters": ("filters",),
     "restrictions": ("restrictions", "blocked_users"),
     "limits": ("cooldown_priority", "reply_interval"),
+    AUTO_REPLIES: (AUTO_REPLIES,),
     "personalities": ("personalities",),
     "ai": ("ai",),
 }
-CHANNEL_GROUPS = ("commands", "triggers", "announcements", "filters", "restrictions", "limits")
+CHANNEL_GROUPS = ("commands", "triggers", "announcements", "filters", "restrictions", "limits", AUTO_REPLIES)
 # Stable codes; the panel owns the text in each language (frontend i18n/settings.ts, transfer).
 EFFECTS = ["apply_now", "in_flight"]
 PRESERVED = ["twitch", "credentials", "history", "local_settings"]
@@ -250,7 +253,7 @@ class ConfigurationTransfer:
         return {
             "commands": {name: {**{key: item for key, item in asdict(value).items()
                                    if key not in {"burst_interval_ms", "burst_max_count"}
-                                   and (key not in {"send_as", "entry_limit", "chat_template"} or item is not None)},
+                                   and (key not in {"send_as", "entry_limit", "chat_template", "raid"} or item is not None)},
                                    "permission": value.permission.name, "aliases": list(value.aliases)}
                          for name in state.runtime_toggleable_commands
                          for value in (state.get_command_settings(name),)},
@@ -272,6 +275,7 @@ class ConfigurationTransfer:
             "announcements": [item.to_json() for item in self.announcements.list()],
             "cooldown_priority": asdict(self.app.limits.cooldown_priority),
             "reply_interval": self.app.limits.reply_interval_seconds,
+            AUTO_REPLIES: self.app.dispatcher.auto_replies.settings.model_dump(),
             # Private notes never leave the profile.
             "restrictions": [{**asdict(rule), "channel_id": None, "command_ids": list(rule.command_ids), "note": ""}
                              for rule in self.channel_restrictions()],
@@ -307,7 +311,7 @@ class ConfigurationTransfer:
         commands = {}
         for name, value in payload["commands"].items():
             optional_fields = {"stream_availability", "primary_name", "send_as", "entry_limit", "chat_template",
-                               "burst_interval_ms", "burst_max_count"}
+                               "raid", "burst_interval_ms", "burst_max_count"}
             fields = set(CommandSettings.__dataclass_fields__) - optional_fields
             if isinstance(value, dict):
                 fields |= optional_fields & value.keys()
@@ -323,7 +327,8 @@ class ConfigurationTransfer:
             commands[name] = CommandSettings(**{"primary_name": name,
                                                  "stream_availability": current.stream_availability,
                                                  "entry_limit": current.entry_limit, "chat_template": current.chat_template,
-                                                 **value, "cooldown": policy, "permission": permission,
+                                                 **value, "raid": validate_raid(value["raid"]) if "raid" in value else current.raid,
+                                                 "cooldown": policy, "permission": permission,
                                                  "aliases": tuple(_list(value["aliases"], 10))})
         incoming_custom_names = {name for raw in payload["custom_commands"] if isinstance(raw, dict)
                                  for name in (raw.get("name"), *(raw.get("aliases") or ()))} \
@@ -460,6 +465,7 @@ class ConfigurationTransfer:
                                users=tuple(users), triggers=tuple(triggers),
                                announcements=parse_announcements(payload["announcements"]),
                                limits=limits,
+                               auto_replies=parse(AutoReplySettings, payload[AUTO_REPLIES]) if AUTO_REPLIES in payload else None,
                                restrictions=tuple(rules) if "restrictions" in payload else None)
 
     def paths(self):
@@ -505,17 +511,19 @@ class ConfigurationTransfer:
         other = channel not in (None, loaded)
         if other:
             # Load the other set for the snapshot only; nothing runs between the two loads.
-            self.app.load_command_set(channel)
+            self.app.load_command_set(channel, for_export=True)
         try:
-            return self._export(groups)
+            return self._export(groups, other)
         finally:
             if other:
-                self.app.load_command_set(loaded)
+                self.app.load_command_set(loaded, for_export=True)
 
-    def _export(self, groups):
+    def _export(self, groups, other):
         with self.locked():
             payload = {key: value for key, value in self.snapshot().items()
                        if any(key in GROUPS[name] for name in groups)}
+            if other and AUTO_REPLIES in groups:
+                payload[AUTO_REPLIES] = read_auto_replies(self.channel_file).model_dump()
             if "commands" in groups and self.state.server_runtime:
                 for raw, item in zip(payload["custom_commands"], self.custom.list()):
                     raw["stream_availability"] = item.stream_availability
@@ -531,7 +539,7 @@ class ConfigurationTransfer:
         payload, manifest, digest = unpack_configuration(encoded)
         with self.locked():
             parsed = self.validate(payload)
-            if "commands" not in parsed.commands:
+            if "commands" in payload and "commands" not in parsed.commands:
                 payload["commands"].pop("commands", None)
             fingerprint = self.fingerprint(self.originals())
             current = self.snapshot()
@@ -560,12 +568,17 @@ class ConfigurationTransfer:
             return sum(map(len, value.values()))
         if name == "cooldown_priority":
             return sum(1 for role in value.values() if isinstance(role, dict) and role.get("enabled"))
+        if name == AUTO_REPLIES:
+            return len(ConfigurationTransfer.details(name, value))
         if name == "reply_interval":
             return 1
         return len(value)
 
     @staticmethod
     def details(name, value):
+        if name == AUTO_REPLIES:
+            return [_fact("auto_" + key) for key in ("replies", "mentions", "keywords_enabled", "random_enabled")
+                    if value.get(key)]
         if name == "commands":
             return ["!" + key for key in value]
         if name == "custom_commands":
@@ -642,8 +655,10 @@ class ConfigurationTransfer:
         original = originals[self.config_file.path]
         document = self.config_file.checked(original, {"personalities": None, "app": APP_SETTINGS_VERSION})
         channel_original = originals[self.channel_file.path]
-        channel_document = self.channel_file.checked(channel_original, {"commands": None, "custom_commands": 2,
-                                                                        "triggers": 1, "announcements": 1, LIMITS: 1})
+        versions = {"commands": None, "custom_commands": 2, "triggers": 1, "announcements": 1, LIMITS: 1}
+        if parsed.auto_replies is not None:
+            versions[AUTO_REPLIES] = 1
+        channel_document = self.channel_file.checked(channel_original, versions)
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
@@ -659,6 +674,8 @@ class ConfigurationTransfer:
             "announcements": {"version": 1, "announcements": [item.to_json() for item in parsed.announcements]},
             LIMITS: limits.payload(),
         }
+        if parsed.auto_replies is not None:
+            channel_sections[AUTO_REPLIES] = parsed.auto_replies.payload()
         if original is not None:
             self.config_file.preserve(original)
         if channel_original is not None:
@@ -690,7 +707,7 @@ class ConfigurationTransfer:
         # Publication is last. Capture just owned configuration attributes so an
         # unexpected publication failure can also restore active unsaved settings.
         owners = (state, self.custom, self.settings, self.blocks, self.restrictions, self.triggers, self.announcements,
-                  self.app.services.filter_manager)
+                  self.app.services.filter_manager, self.app.dispatcher.auto_replies)
         snapshots = [(owner, dict(vars(owner))) for owner in owners]
         old_effective = (self.app.settings.gemini_model, self.app.settings.gemini_fallback_model,
                          self.app.settings.ai_response_language, self.app.settings.ai_provider,
@@ -708,6 +725,10 @@ class ConfigurationTransfer:
             self.app.apply_limits(limits)
             self.blocks._users = ()
             self.restrictions._rules = migrated_rules
+            if parsed.auto_replies is not None:
+                self.app.dispatcher.auto_replies.configure(parsed.auto_replies)
+            if not state.ai_enabled:
+                self.app.dispatcher.auto_replies.disable()
         except BaseException:
             rollback_failed = False
             for path in reversed(replaced):

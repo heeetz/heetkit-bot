@@ -1,5 +1,5 @@
 """Per-channel command sets: built-in command settings, custom commands, reactions,
-announcements and filters live in ``config/channels/<channel user ID>/``.
+announcements, auto-replies and filters live in ``config/channels/<channel user ID>/``.
 
 The profile-wide ``config.json`` keeps the app settings and AI personalities.
 """
@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.app_settings import ChatSettingsModel
+from app.auto_replies import AutoReplySettings
 from app.config.cooldown_priority import CooldownPriority, parse_cooldown_priority
 from app.config_file import CONFIG_NAME, CONFIG_VERSION, ConfigFile, _lock_for, encode, new_backup_dir, write_atomic
 from app.settings_models import parse
@@ -25,6 +26,7 @@ UNASSIGNED = "unassigned"
 CHANNEL_SECTIONS = ("commands", "custom_commands", "triggers", "announcements", "fun")
 # Role cooldowns and the reply interval; a set without them uses the profile values.
 LIMITS = "limits"
+AUTO_REPLIES = "auto_replies"
 BACKUP_NAME = "backup-channels"
 # Which set is loaded for which connected channel: {"connected": key, "set": key}.
 SELECTION_NAME = "selection.json"
@@ -70,6 +72,23 @@ def read_limits(config: ConfigFile, default: ChannelLimits) -> ChannelLimits:
 
 def save_limits(config: ConfigFile, limits: ChannelLimits, loaded: ChannelLimits) -> None:
     config.section(LIMITS).save(limits.payload(), recovered=loaded.payload(), version=1)
+
+
+def read_auto_replies(config: ConfigFile) -> AutoReplySettings:
+    try:
+        payload = config.load(AUTO_REPLIES)
+        if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload.pop("version") != 1:
+            raise ValueError
+        return parse(AutoReplySettings, payload)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        logger.warning("Could not read auto-reply settings; auto-replies disabled")
+    return AutoReplySettings()
+
+
+def save_auto_replies(config: ConfigFile, settings: AutoReplySettings, loaded: AutoReplySettings) -> None:
+    config.section(AUTO_REPLIES).save(settings.payload(), recovered=loaded.payload(), version=1)
 
 
 class ChannelConfigFile(ConfigFile):

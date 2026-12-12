@@ -110,10 +110,13 @@ from the bot account. The example assumes the default command name and prefix.
   [Twitch authorization diagnostics](management-api.md#twitch-authorization-diagnostics)
   and [connection recovery](development.md#twitch-connection-ownership).
 
-For highlighted announcements, the bot account also needs
-`moderator:manage:announcements` consent. On Desktop, while connected, select
+For highlighted announcements, Twitch shoutouts from `!so` and raids, and `!del`,
+the bot account also needs `moderator:manage:announcements`,
+`moderator:manage:shoutouts` and `moderator:manage:chat_messages` consent. On Desktop, while connected, select
 **Renew Twitch authorization** in **Save and authorize**. On Server,
-select **Connect Twitch** again. See [Scheduled announcements](commands.md#scheduled-announcements).
+select **Connect Twitch** again. See [Scheduled announcements](commands.md#scheduled-announcements)
+[Shoutouts and raids](commands.md#shoutouts-and-raids) and
+[Delete the bot's messages](commands.md#delete-the-bots-messages).
 
 ## Save and switch channels
 

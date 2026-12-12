@@ -28,7 +28,7 @@ SERVER_TEST = "tests/browser-server.spec.ts"
 # Match only files owned by one area. Unknown and shared source gets the full suite.
 # Names are relative to frontend/src; test stems are relative to frontend/tests.
 BROWSER_AREAS = (
-    ("pages/AIPage.tsx components/AISetupPanel.tsx components/AIBehaviorSection.tsx "
+    ("pages/AIPage.tsx components/AISetupPanel.tsx components/AIBehaviorSection.tsx components/AutoReplies.tsx "
      "components/AIMemoryLimits.tsx components/AIPlayground.tsx components/BlockedAIUsers.tsx components/ai-setup.css i18n/ai.ts",
      "browser-ai browser-settings"),
     ("pages/CommandsPage.tsx components/AnnouncementsPanel.tsx components/ChatLeaderboards.tsx "

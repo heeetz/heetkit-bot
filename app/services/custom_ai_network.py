@@ -130,3 +130,8 @@ def custom_transport(policy: str, base_url: str) -> httpx.AsyncBaseTransport | N
             raise CustomAddressRefused("The custom AI address is not allowed on this host.")
         return None
     return _CheckedTransport(https=https, private_networks=policy == "private")
+
+
+def public_https_transport() -> httpx.AsyncBaseTransport:
+    """Public addresses over HTTPS only, checked on every connection (custom command scripts)."""
+    return _CheckedTransport(https=True, private_networks=False)

@@ -9,6 +9,7 @@ import secrets
 import tempfile
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from dataclasses import replace
 from collections.abc import Callable
 import hashlib
 from pathlib import Path
@@ -43,6 +44,7 @@ from app.twitch.socket import OwnedWebsocket
 from app.utils.text import parse_command
 from app.utils.logging import privacy_log_scope, operator_event_scope, operator_event, event_metadata
 from app.analytics import analytics_scope_for
+from app.commands.shoutout import raid_shoutout
 
 
 class TwitchConnectionError(UserError, RuntimeError):
@@ -63,8 +65,10 @@ STABLE_RESET = 300.0
 
 OAUTH_REDIRECT_URI = "http://localhost:4343/oauth/callback"
 CHAT_SCOPES = Scopes(["user:read:chat", "user:write:chat", "user:bot", "moderator:read:followers"])
-# New consent includes highlighted sending; existing base-chat grants remain valid.
-OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements"])
+# New consent includes highlighted sending, Twitch shoutouts and deleting the bot's own
+# messages (!del); existing base-chat grants remain valid.
+OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements", "moderator:manage:shoutouts",
+                       "moderator:manage:chat_messages"])
 OAUTH_STATE_TTL_SECONDS = 300.0
 _transport_origin: ContextVar[str | None] = ContextVar("twitch_transport_origin", default=None)
 _dispatch_origin: ContextVar[tuple | None] = ContextVar("twitch_dispatch_origin", default=None)
@@ -193,13 +197,15 @@ class DesktopOAuthAdapter(AiohttpAdapter):
 def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=None, respond_in_thread=None) -> IncomingChatMessage:
     """Map a TwitchIO chat event to the transport-neutral command DTO."""
 
+    reply = getattr(message, "reply", None)
+    parent = getattr(reply, "parent_user", None)
     return IncomingChatMessage(
         channel=message.broadcaster.name,
-        channel_id=str(getattr(message.broadcaster, "id", "")),
+        channel_id=str(getattr(message.broadcaster, "id", None) or ""),
         content=message.text,
         author=ChatAuthor(
-            twitch_user_id=str(message.chatter.id),
-            username=message.chatter.name,
+            twitch_user_id=str(message.chatter.id or ""),
+            username=message.chatter.name or "",
             is_subscriber=bool(message.chatter.subscriber),
             is_vip=bool(message.chatter.vip),
             is_moderator=bool(message.chatter.moderator),
@@ -211,6 +217,10 @@ def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=No
         send_session=send_session,
         respond_in_thread=respond_in_thread,
         observed_at=getattr(message, "timestamp", None),
+        parent_user_id=str(getattr(parent, "id", None) or "") or None,
+        parent_user_login=getattr(parent, "name", None),
+        parent_message_id=getattr(reply, "parent_message_id", None),
+        parent_message_body=getattr(reply, "parent_message_body", None),
     )
 
 
@@ -290,6 +300,9 @@ async def process_twitch_message(
                 # Keep commands working, but fail closed for personal diagnostics.
                 opted_out = True
                 logger.error("Could not check storage opt-out: %s", type(error).__name__)
+        if privacy_check is not None and not opted_out:
+            incoming = replace(incoming, privacy_allowed=True)
+
         def suppress_logs():
             return opted_out or getattr(services.users, "logs_suppressed", lambda _: False)(incoming.author.twitch_user_id)
         with (privacy_log_scope(suppress_logs), analytics_scope_for(services, incoming),
@@ -704,6 +717,22 @@ class TwitchChatBot(commands.Bot):
             await socket.connect(fail_once=True)
             sockets[socket.session_id] = socket
         await self.subscribe_websocket(payload=subscription, as_bot=True)
+        try:
+            # Raids need no extra scope; chat works without them.
+            await self.subscribe_websocket(payload=eventsub.ChannelRaidSubscription(
+                to_broadcaster_user_id=self._account.channel_user_id), as_bot=True)
+        except Exception as error:
+            self._logger.warning("Could not subscribe to Twitch raids: %s", type(error).__name__)
+
+    async def event_raid(self, payload) -> None:
+        if not self._owns_session() or self._closing_requested or self._retired:
+            return
+        raider = payload.from_broadcaster
+        try:
+            await raid_shoutout(self._services, str(raider.id), str(raider.name), str(raider.display_name or raider.name),
+                                int(payload.viewer_count), logger=self._logger)
+        except Exception:
+            self._logger.exception("Unexpected raid shoutout failure")
 
     async def event_ready(self) -> None:
         if self.bot_id not in self.tokens:

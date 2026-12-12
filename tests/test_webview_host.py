@@ -214,6 +214,25 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     assert bridge.call("get_announcements", {})["announcements"][0] == result
 
 
+def test_desktop_auto_replies_save_before_activation(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from app.auto_replies import AutoReplies
+    from app.channel_sets import ChannelConfigFile, read_auto_replies
+    from app.utils.cooldown import CooldownManager
+
+    config = ChannelConfigFile(tmp_path / "channels", "300", "200")
+    application = SimpleNamespace(settings=Settings(), channel_config=config,
+                                  dispatcher=SimpleNamespace(auto_replies=AutoReplies(CooldownManager())))
+    store = AppSettingsStore(ConfigFile(tmp_path / "config.json"))
+    bridge = WebUIBridge(SimpleNamespace(application=application, submit=complete_bridge_coroutine), app_settings=store)
+    result = bridge.call("save_auto_replies", {"settings": {"replies": True}})
+    assert result["ok"] and result["command_set"] == "300" and read_auto_replies(config).replies
+    assert not bridge.call("save_auto_replies", {"settings": {"max_replies": 31}})["ok"]
+    monkeypatch.setattr("app.config_file.write_atomic", Mock(side_effect=OSError))
+    assert not bridge.call("save_auto_replies", {"settings": {"replies": False}})["ok"]
+    assert bridge.call("get_auto_replies", {}) == result
+
+
 def test_desktop_ai_setup_and_guidance_share_atomic_profile_operations(tmp_path):
     from dataclasses import asdict
     from app.config.ai_setup import AISetup, AIModelSelection
@@ -1146,7 +1165,7 @@ def test_bridge_gets_commands_from_registry_and_effective_runtime_settings() -> 
         permission=SimpleNamespace(name="BROADCASTER"),
         cooldown=SimpleNamespace(per_user_seconds=3.0, global_seconds=5.0),
         aliases=("forget",), display_name="", removed=False, burst_interval_ms=0, burst_max_count=10, send_as=None,
-        entry_limit=None, chat_template=None,
+        entry_limit=None, chat_template=None, raid=None,
     )
     runtime_state = SimpleNamespace(
         get_command_settings=lambda name: settings,

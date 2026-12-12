@@ -6,7 +6,7 @@ export type OperationTransport = <T = any>(name: string, args?: Record<string, u
 const commandPayload = (command_name: string, enabled: boolean, per_user_seconds: number, global_seconds: number, permission: string, options?: CommandSettingsMetadata) => ({
   command_name, enabled, per_user_seconds, global_seconds, permission,
   ...(options ? { options: { primary_name: options.primary_name, aliases: options.aliases, display_name: options.display_name,
-    entry_limit: options.entry_limit, chat_template: options.chat_template,
+    entry_limit: options.entry_limit, chat_template: options.chat_template, raid: options.raid,
     send_as: options.send_as, stream_availability: options.stream_availability } } : {}),
 })
 
@@ -82,6 +82,8 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   reset_profile_instructions: () => call('reset_profile_instructions'),
   get_ai_provider_settings: () => call('get_ai_provider_settings'),
   get_ai_setup: () => call('get_ai_setup'),
+  get_auto_replies: () => call('get_auto_replies'),
+  save_auto_replies: (settings) => call('save_auto_replies', { settings }),
   get_reply_interval: () => call('get_reply_interval'),
   set_reply_interval: (seconds) => call('set_reply_interval', { seconds }),
   get_command_sets: () => call('get_command_sets'),

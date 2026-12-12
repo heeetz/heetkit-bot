@@ -67,6 +67,7 @@ def operation(name: str | None = None, *, write: bool, hosts: Iterable[str] = BO
 @cache
 def _payload_types() -> dict[tuple[str, str], Any]:
     from app.announcements import AnnouncementModel
+    from app.auto_replies import AutoReplySettings
     from app.custom_commands import CustomCommandModel
     from app.message_triggers import MessageTriggerInput
     from app.filter_settings import FilterSettingsModel
@@ -87,7 +88,7 @@ def _payload_types() -> dict[tuple[str, str], Any]:
     command_options = create_model("CommandOptions", __config__=ConfigDict(extra="forbid"),
         **{key: (CommandOverrideModel.model_fields[key].rebuild_annotation(), None)
            for key in ("primary_name", "aliases", "display_name", "burst_interval_ms", "burst_max_count",
-                       "send_as", "entry_limit", "chat_template", "stream_availability")},
+                       "send_as", "entry_limit", "chat_template", "raid", "stream_availability")},
         reactivate_removed=(StrictBool, False))
     # The management handlers are also called directly and still accept dictionaries.
     return {
@@ -95,6 +96,7 @@ def _payload_types() -> dict[tuple[str, str], Any]:
         ("save_message_triggers", "triggers"): Annotated[list[MessageTriggerInput], Field(strict=True, max_length=100)],
         ("save_announcements", "announcements"): Annotated[list[announcement_input], Field(strict=True, max_length=50)],
         ("save_ai_setup", "settings"): AISetupModel,
+        ("save_auto_replies", "settings"): AutoReplySettings,
         ("apply_filters", "payload"): FilterSettingsModel,
         ("save_filters", "payload"): FilterSettingsModel,
         ("save_command_restriction", "data"): restriction_input,

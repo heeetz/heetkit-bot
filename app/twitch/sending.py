@@ -65,6 +65,7 @@ class ChatSender:
         self._session = session
         self._context = context
         self.last_outcome: str | None = None
+        self.last_message_id: str | None = None
 
     async def _run(self, operation: Callable[[], Awaitable]):
         with operator_event_scope(**self._context) if self._context is not None else nullcontext():
@@ -79,6 +80,7 @@ class ChatSender:
 
     async def reply(self, content: str) -> bool:
         self.last_outcome = None
+        self.last_message_id = None
         plan_sends(1)
         async def send() -> bool:
             if self._output_limiter is not None and not self._output_limiter.try_acquire():
@@ -104,10 +106,11 @@ class ChatSender:
                                error_type=type(error).__name__, stage="transport_send")
                 raise
             message_id = getattr(result, "id", None)
+            self.last_message_id = message_id if isinstance(message_id, str) else None
             self.last_outcome = send_outcome(result)
             send_finished(send_outcome(result))
             operator_event(self._logger, "chat.outgoing", send_outcome(result),
-                           message_id=message_id if isinstance(message_id, str) else None, text=content)
+                           message_id=self.last_message_id, text=content)
             return result
 
     async def reply_burst(self, content: str, count: int, interval_ms: int, maximum: int) -> list[object]:
@@ -115,15 +118,20 @@ class ChatSender:
         maximum = validate_burst_max_count(maximum)
         if type(count) is not int or not 1 <= count <= maximum:
             raise ValueError(f"Burst repeat count must be an integer from 1 to {maximum}.")
-        interval = validate_burst_interval(interval_ms)
-        plan_sends(count)
+        return await self.reply_sequence([content] * count, validate_burst_interval(interval_ms))
+
+    async def reply_sequence(self, contents: list[str], interval_ms: int) -> list[object]:
+        """Send each message ``interval_ms`` apart, past the reply interval; keep every result."""
+        self.last_outcome = None
+        plan_sends(len(contents))
 
         async def batch() -> list[object]:
-            async def send(index: int) -> object:
-                if index and interval:
-                    await asyncio.sleep(index * interval / 1000)
+            async def send(index: int, content: str) -> object:
+                if index and interval_ms:
+                    await asyncio.sleep(index * interval_ms / 1000)
                 return await self._send_response(content)
 
-            return await asyncio.gather(*(send(index) for index in range(count)), return_exceptions=True)
+            return await asyncio.gather(*(send(index, content) for index, content in enumerate(contents)),
+                                        return_exceptions=True)
 
         return await self._run(batch)

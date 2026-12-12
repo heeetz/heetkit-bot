@@ -24,6 +24,7 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
   await expect(editor.getByText('{arg1}…{arg9}', { exact: true })).toBeVisible()
   await expect(editor.getByText('{random_user}', { exact: true })).toBeVisible()
   await expect(editor.getByText('{random:1-100}', { exact: true })).toBeVisible()
+  await expect(editor.getByRole('rowheader', { name: 'await api(url)' })).toBeVisible()
   await expectNoOverflow(page)
   const sections = editor.getByRole('navigation', { name: 'Editor sections' })
   await sections.getByRole('button', { name: 'Access & aliases' }).click()
@@ -301,6 +302,26 @@ test('Burst enforces its permission floor and keeps delivery settings when toggl
   await expect(review.getByLabel('Default repeat count')).toHaveValue('5')
   await expect(review.getByLabel('Maximum repeat count')).toHaveValue('20')
   await expect(review.getByLabel('Allow argument count override')).toBeChecked()
+})
+
+test('Script mode saves multi-line JavaScript as one response and shows the script reference', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Commands')
+  await selectOption(page.getByRole('combobox', { name: 'Create', exact: true }), 'custom')
+  const editor = page.getByRole('dialog', { name: 'New command' })
+  await editor.getByLabel('Command name', { exact: true }).fill('points')
+  await selectOption(editor.getByLabel('Response type', { exact: true }), 'script')
+  await expect(editor.getByText('Available variables', { exact: true })).toHaveCount(0)
+  await editor.getByText('Available in scripts', { exact: true }).click()
+  await expect(editor.getByRole('rowheader', { name: 'await api(url)' })).toBeVisible()
+  const code = 'const r = await api(`https://example.com/p?u=${user}`)\nreturn r.error ? r.message : r.points'
+  await editor.getByRole('textbox', { name: 'Script', exact: true }).fill(code)
+  await editor.getByRole('button', { name: 'Save command', exact: true }).click()
+  await expect(editor).toBeHidden()
+  expect(api.calls.find(({ path }) => path === '/v1/ops/save_custom_command')?.body).toMatchObject({
+    command: { name: 'points', responses: [code], response_mode: 'script' },
+  })
 })
 
 test('changing a restriction keeps its verified identity and saves the all-channels scope', async ({ page }) => {

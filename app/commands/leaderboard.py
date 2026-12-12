@@ -1,6 +1,6 @@
 """Chat replies from the same private monthly ranking shown in Analytics."""
 
-from app.command_settings import LEADERBOARD_TEMPLATES
+from app.command_settings import COMMAND_TEMPLATES
 from app.commands.registry import CommandDefinition, CommandRegistry
 from app.utils.cooldown import CooldownPolicy
 from app.utils.text import CHAT_RESPONSE_BYTES, render_chat_template
@@ -13,7 +13,7 @@ async def prepare_top(context, settings):
         return context.reply_content("No ranked messages this month.")
     entries = [f"{row['place']}. {row['nickname']} - {row['messages']}" for row in rows]
     sender = context.message.author.username
-    for template in (settings.chat_template, LEADERBOARD_TEMPLATES["top"]):
+    for template in (settings.chat_template, COMMAND_TEMPLATES["top"]):
         for size in range(len(entries), 0, -1):
             reply = context.reply_content(render_chat_template(template, {"entries": " | ".join(entries[:size]), "sender": sender}))
             if len(reply.encode("utf-8")) <= CHAT_RESPONSE_BYTES:
@@ -29,7 +29,7 @@ async def prepare_rank(context, settings):
         return None
     row = rows[0]
     values = {"sender": author.username, "place": str(row["place"]), "messages": str(row["messages"])}
-    for template in (settings.chat_template, LEADERBOARD_TEMPLATES["rank"]):
+    for template in (settings.chat_template, COMMAND_TEMPLATES["rank"]):
         reply = context.reply_content(render_chat_template(template, values))
         if len(reply.encode("utf-8")) <= CHAT_RESPONSE_BYTES:
             return reply

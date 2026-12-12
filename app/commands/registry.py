@@ -7,11 +7,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 
-from app.command_settings import CommandSettings, LEADERBOARD_TEMPLATES
+from app.auto_replies import AutoReplies
+from app.command_settings import CommandSettings, COMMAND_TEMPLATES, RaidShoutout
 from app.command_restrictions import expiry, utcnow
 from app.config.commands import BURST_DEFAULT_MAX_COUNT
 from app.config.privacy import PRIVACY_COMMAND
-from app.custom_commands import (COUNT_ADJUSTMENT, CustomCommand, CustomCommandStore, STREAM_VARIABLES,
+from app.command_scripts import ScriptError, run_script
+from app.custom_commands import (COUNT_ADJUSTMENT, MAX_RESPONSE_LENGTH, CustomCommand, CustomCommandStore, STREAM_VARIABLES,
                                  render_response, template_variables)
 from app.message_triggers import MessageTriggerStore
 from app.runtime_state import RuntimeState
@@ -66,7 +68,9 @@ class CommandDefinition:
             aliases=self.aliases,
             primary_name=self.name,
             entry_limit=5 if self.name == "top" and self.prepare_reply else None,
-            chat_template=LEADERBOARD_TEMPLATES.get(self.name) if self.prepare_reply else None,
+            # !so has a handler, not prepare_reply: its Twitch shoutout is a side effect after cooldown checks.
+            chat_template=COMMAND_TEMPLATES.get(self.name) if self.prepare_reply or self.name == "so" else None,
+            raid=RaidShoutout() if self.name == "so" else None,
         )
 
 
@@ -79,6 +83,7 @@ class CommandContext:
     burst_interval_ms: int = 0
     burst_max_count: int = BURST_DEFAULT_MAX_COUNT
     send_as: str | None = None
+    auto_replies: AutoReplies | None = None
 
     def complete(self) -> None:
         """Explicit completion for an operation that intentionally has no reply."""
@@ -106,8 +111,11 @@ class CommandContext:
         return await self.send_reply(self.reply_content(content, legacy_mention=legacy_mention, separator=separator))
 
     async def send_reply(self, content: str) -> bool:
+        return await self.reply_sender().reply(content)
+
+    def reply_sender(self) -> ChatSender:
         responder = self.message.respond_in_thread if self.send_as == "reply" and self.message.message_id else None
-        return await self._sender(responder).reply(content)
+        return self._sender(responder)
 
     def _sender(self, responder=None) -> ChatSender:
         return ChatSender(responder or self.message.respond, self.logger, self.output_limiter, self.message.send_session)
@@ -272,6 +280,7 @@ class CommandDispatcher:
         self._runtime_state = runtime_state
         self._custom_commands = custom_commands
         self._message_triggers = message_triggers
+        self.auto_replies = AutoReplies(cooldowns)
         self._weather_in_flight: set[str] = set()
 
     def event_scope(self, message: IncomingChatMessage):
@@ -413,8 +422,43 @@ class CommandDispatcher:
                 return
             # The count is a control argument; templates see the remaining text.
             arguments = tail[0] if tail else ""
-        template = random.choice(command.responses)
         sender = context.message.author.username.lstrip("@")
+        if command.response_mode == "script":
+            response = await self._run_script(command, context, arguments, sender)
+            if response is None:
+                return
+        else:
+            response = await self._render_template(command, context, arguments, sender)
+        # Viewer text substituted into {args}/{argN}/{target} only passed the ingress
+        # filter as a whole message; check what the bot itself would post.
+        match = context.services.filter_manager.evaluate_message(response)
+        if not match.allowed:
+            reason = "custom_output_filter_timeout" if match.timed_out else "custom_output_blocked"
+            context.skip(reason, stage="output_filter")
+            operator_event(self._logger, "command.outcome", "filters", reason=reason)
+            return
+        if response:
+            if command.response_mode == "burst":
+                await context.reply_burst(response, count, interval_ms=command.burst_interval_ms)
+            else:
+                await context.reply(response)
+
+    async def _run_script(self, command: CustomCommand, context: CommandContext, arguments: str,
+                          sender: str) -> str | None:
+        parts = arguments.split()
+        try:
+            text = await run_script(command.responses[0], user=sender,
+                                    target=(parts[0].lstrip("@") or sender) if parts else sender,
+                                    arguments=arguments, channel=context.message.channel.lstrip("#"))
+        except ScriptError as error:
+            context.skip(f"script_{error.reason}")
+            operator_event(self._logger, "command.outcome", "script_failed", reason=error.reason)
+            return None
+        return text.encode("utf-8")[:MAX_RESPONSE_LENGTH].decode("utf-8", errors="ignore").strip()
+
+    async def _render_template(self, command: CustomCommand, context: CommandContext, arguments: str,
+                               sender: str) -> str:
+        template = random.choice(command.responses)
         random_user = sender
         if "{random_user}" in template:
             try:
@@ -441,20 +485,7 @@ class CommandDispatcher:
         used = template_variables(template)
         if used & STREAM_VARIABLES:
             values.update(await stream_values(context.services))
-        response = render_response(command, arguments, sender, random_user, template=template, values=values)
-        # Viewer text substituted into {args}/{argN}/{target} only passed the ingress
-        # filter as a whole message; check what the bot itself would post.
-        match = context.services.filter_manager.evaluate_message(response)
-        if not match.allowed:
-            reason = "custom_output_filter_timeout" if match.timed_out else "custom_output_blocked"
-            context.skip(reason, stage="output_filter")
-            operator_event(self._logger, "command.outcome", "filters", reason=reason)
-            return
-        if response:
-            if command.response_mode == "burst":
-                await context.reply_burst(response, count, interval_ms=command.burst_interval_ms)
-            else:
-                await context.reply(response)
+        return render_response(command, arguments, sender, random_user, template=template, values=values)
 
     async def dispatch(self, message: IncomingChatMessage, services: ApplicationServices) -> bool:
         if message.is_outgoing:
@@ -484,7 +515,10 @@ class CommandDispatcher:
             if parsed_command is None:
                 if message.content.strip().startswith(self._command_prefix):
                     return False
-                return await self._dispatch_trigger(message, services)
+                if await self._dispatch_trigger(message, services):
+                    return True
+                return await self.auto_replies.dispatch(
+                    CommandContext(message, services, self._logger, self._output_limiter, send_as="reply"))
 
             command_name, arguments = parsed_command
             operator_event(self._logger, "command.input", "received", text=message.content)
@@ -594,7 +628,7 @@ class CommandDispatcher:
             context = CommandContext(
                 message=message, services=services, logger=self._logger, output_limiter=command_output_limiter,
                 burst_interval_ms=settings.burst_interval_ms, burst_max_count=settings.burst_max_count,
-                send_as=settings.send_as,
+                send_as=settings.send_as, auto_replies=self.auto_replies,
             )
             prepared = None
             if definition.prepare_reply is not None:
