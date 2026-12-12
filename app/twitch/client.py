@@ -65,8 +65,10 @@ STABLE_RESET = 300.0
 
 OAUTH_REDIRECT_URI = "http://localhost:4343/oauth/callback"
 CHAT_SCOPES = Scopes(["user:read:chat", "user:write:chat", "user:bot", "moderator:read:followers"])
-# New consent includes highlighted sending and Twitch shoutouts; existing base-chat grants remain valid.
-OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements", "moderator:manage:shoutouts"])
+# New consent includes highlighted sending, Twitch shoutouts and deleting the bot's own
+# messages (!del); existing base-chat grants remain valid.
+OAUTH_SCOPES = Scopes([*CHAT_SCOPES.selected, "moderator:manage:announcements", "moderator:manage:shoutouts",
+                       "moderator:manage:chat_messages"])
 OAUTH_STATE_TTL_SECONDS = 300.0
 _transport_origin: ContextVar[str | None] = ContextVar("twitch_transport_origin", default=None)
 _dispatch_origin: ContextVar[tuple | None] = ContextVar("twitch_dispatch_origin", default=None)

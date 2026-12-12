@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from time import monotonic
 from twitchio.exceptions import MessageRejectedError
 
@@ -13,6 +13,10 @@ from app.utils.logging import event_metadata
 # shorter; oversized/untrusted IDs cannot grow retained correlation state.
 MAX_CORRELATION_ID_BYTES = 256
 DECISION_LOG_INTERVAL_SECONDS = 5.0
+# ``!del`` can remove at most this many of the bot's last messages; Twitch only
+# deletes messages younger than 6 hours.
+RECENT_SENT_LIMIT = 10
+RECENT_SENT_SECONDS = 6 * 3600
 
 logger = logging.getLogger("app.headless.chat")
 
@@ -40,6 +44,7 @@ class ChatMessageCorrelation:
         self._paused_drops = {}
         self._decisions = OrderedDict()
         self._ingress_origins = OrderedDict()
+        self._recent_sent = {}
 
     def _event(self, outcome, reason, **context):
         # Correlation runs before ingress privacy checks. Never inherit the
@@ -160,6 +165,7 @@ class ChatMessageCorrelation:
             message_id = getattr(result, "id", None)
             if all(_valid_id(value) for value in (*key, message_id)) and getattr(result, "sent", None) is not False:
                 self._remember(self.outgoing, (*key, message_id))
+                self._recent_sent.setdefault(key, deque(maxlen=RECENT_SENT_LIMIT)).append((message_id, self.clock()))
                 certain = True
             elif getattr(result, "sent", None) is False:
                 certain = True  # Explicit rejection cannot produce an echo.
@@ -205,3 +211,14 @@ class ChatMessageCorrelation:
         if outgoing:
             self._decision(key, "input_dropped", "outgoing_message_id")
         return outgoing
+
+    def recent_sent(self, account, channel):
+        """IDs of this account's confirmed sends in the channel, newest first."""
+        sent = self._recent_sent.get((account, channel), ())
+        return [message_id for message_id, at in reversed(sent) if self.clock() - at < RECENT_SENT_SECONDS]
+
+    def forget_sent(self, account, channel, message_id):
+        sent = self._recent_sent.get((account, channel))
+        if sent is not None:
+            for item in [item for item in sent if item[0] == message_id]:
+                sent.remove(item)

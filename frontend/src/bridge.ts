@@ -178,7 +178,7 @@ export interface CommandsResponse {
 
 export type SendAs = 'chat' | 'mention' | 'reply'
 
-export type CustomResponseMode = 'single' | 'random' | 'burst'
+export type CustomResponseMode = 'single' | 'random' | 'burst' | 'script'
 
 export interface CustomCommandInput {
   id?: string | null

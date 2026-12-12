@@ -633,6 +633,7 @@ td { color: var(--text); }
 /* Monospace only where the text is code-like: prompts and instructions sent to a model. */
 .ai-behavior-section .form-field textarea, .personality-inline-fields textarea { font: var(--font-sm)/1.55 var(--font-mono); }
 .form-field .command-response-textarea, .form-field .custom-response-textarea { min-height: 132px; }
+.form-field .custom-script-textarea { font-family: var(--font-mono); white-space: pre; }
 .editor-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); }
 .ai-editor-footer { flex-wrap: wrap; }
 .ai-editor-leading { display: flex; min-width: 0; max-width: 100%; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }

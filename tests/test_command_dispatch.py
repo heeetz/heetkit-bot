@@ -37,6 +37,7 @@ from app.utils.cooldown import CooldownManager, CooldownPolicy
 from app.utils.logging import OperatorActivityHandler, RecentLogBuffer
 from app.utils.output_limiter import OutputLimiter
 from app.config_file import ConfigFile
+from app.errors import UserError
 from config_helpers import write_section
 
 
@@ -1031,6 +1032,51 @@ async def test_trigger_announcement_has_stable_source_identity(caplog):
     assert all(record.event_source == "announcement" and record.event_command_id == "trigger:hello"
                for record in events)
     assert [record.event_kind for record in events].count("command.input") == 1
+
+
+@pytest.mark.parametrize(("script", "content", "reply"), [
+    ("const n = Number(args[1]) * 2\nreturn `${user} gives ${target} ${n} points in ${channel}`",
+     "!calc @Alice 21", "viewer gives Alice 42 points in testchannel"),
+    ("return query", "!calc \"; throw new Error(1); //", "\"; throw new Error(1); //"),  # Viewer text is data.
+    ("return {points: 3}", "!calc", '{"points":3}'),
+    ("const x = 1", "!calc", None),
+    ("return nope.x", "!calc", None),
+    ("while (true) {}", "!calc", None),
+    ("const r = await api('http://example.com'); return r.message", "!calc",
+     "api() accepts public https:// addresses only."),
+    ("const r = await api('https://127.0.0.1/'); return r.message", "!calc",
+     "api() accepts public https:// addresses only."),
+    ("return 'blocked word'", "!calc", None),
+])
+async def test_script_command_runs_sandboxed_and_passes_output_filter(tmp_path, monkeypatch, script, content, reply):
+    monkeypatch.setattr("app.command_scripts.SCRIPT_TIMEOUT_SECONDS", 0.5)
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom_commands.json"), set())
+    store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": "script",
+                "responses": [script], "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    filters = FilterManager()
+    filters.evaluate_message = lambda text: SimpleNamespace(allowed="blocked" not in text, timed_out=False)
+    transport = FakeChatTransport(content)
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(), logging.getLogger(__name__), "!",
+                                   custom_commands=store)
+    assert await dispatcher.dispatch(transport.message, SimpleNamespace(filter_manager=filters))
+    assert transport.replies == ([] if reply is None else [reply])
+
+
+@pytest.mark.parametrize(("mode", "responses", "error"), [
+    ("script", ["  "], "custom_commands.script_is_empty"),
+    ("single", ["line one\nline two"], "validation.text"),
+    ("single", ["x" * 2001], "validation.too_long"),
+])
+def test_script_mode_allows_multiline_source_but_templates_stay_single_line(tmp_path, mode, responses, error):
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom_commands.json"), set())
+    with pytest.raises(UserError) as raised:
+        store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": mode,
+                    "responses": responses, "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    assert raised.value.code == error
+    store.save({"name": "calc", "enabled": True, "permission": "USER", "response_mode": "script",
+                "responses": ["const a = '{count}'\nreturn a"], "per_user_seconds": 0, "global_seconds": 0,
+                "aliases": []})
+    assert store.list()[0].responses == ("const a = '{count}'\nreturn a",) and not store.list()[0].uses_count
 
 
 @pytest.mark.parametrize("mode", ["single", "random", "burst"])

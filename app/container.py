@@ -11,6 +11,7 @@ from app.commands.info import register_info_commands, register_weather_commands
 from app.commands.leaderboard import register_leaderboard_commands
 from app.commands.social import register_social_commands
 from app.commands.shoutout import register_shoutout_commands
+from app.commands.moderation import register_moderation_commands
 from app.commands.registry import CommandDispatcher, CommandRegistry
 from app.command_order import CommandCreationOrder
 from app.custom_commands import CustomCommandStore
@@ -200,6 +201,7 @@ def build_application(settings: Settings) -> Application:
     register_social_commands(registry)
     register_leaderboard_commands(registry)
     register_shoutout_commands(registry)
+    register_moderation_commands(registry)
     creation_order = CommandCreationOrder()
     custom_commands = CustomCommandStore(
         channel_config,

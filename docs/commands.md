@@ -64,6 +64,7 @@ from an allowed account. Check that the bot replies with your Twitch name.
   **Allow argument count override**, `!promo 5` sends five copies.
   With `!promo 5 @alice`, the template sees `@alice` as the first argument.
   An invalid count produces no reply. See [Burst limits and spacing](#burst-limits-and-spacing).
+- **Script** runs JavaScript and sends what it returns. See [Scripts](#scripts).
 - Use **Aliases** for alternate names. See [command name rules](#command-name-rules).
 - Use **Per-user cooldown (seconds)** to limit repeats from one account. Use
   **Global cooldown (seconds)** to limit repeats across all accounts in the
@@ -96,6 +97,35 @@ a reply that matches one, for example through viewer arguments, is not sent.
 `{game}`, `{title}` and `{uptime}` come from Twitch and are refreshed at most every
 90 seconds. They stay blank if Twitch could not be reached. Offline, `{game}` and
 `{title}` show what is set for the next stream.
+
+### Scripts
+
+**Script** runs a short JavaScript program instead of a template. What the script returns is the chat reply; a script that returns nothing
+sends nothing. Select **Script** in **Response type** and write the code in **Script**.
+**Available in scripts** under the editor lists what a script can use.
+
+```js
+const r = await api(`https://example.com/stats?user=${encodeURIComponent(args[0] ?? user)}`)
+return r.error ? r.message : `${args[0] ?? user} has ${r.points} points`
+```
+
+- The code is the body of an `async` function: use `return` and `await`.
+- `user` is the chatter, `target` the first argument (or `user`), `query` all text
+  after the command, `args` its words and `channel` the channel name.
+- `await api(url)` reads a public `https://` address with GET and returns its JSON,
+  or its text when the reply is not JSON. On failure it returns
+  `{ error: true, status, message }`.
+- Limits: 5 seconds per run, 32 MB of memory, 3 `api()` calls, 64 KB per API reply,
+  4 seconds per API request, no redirects. A reply is cut to 450 UTF-8 bytes.
+- The script cannot read files, keys or the profile, and `api()` refuses local,
+  LAN and plain `http://` addresses on Desktop and Server alike.
+- Viewer text reaches the script only as data, never as code. The reply is checked
+  against your [bot filters](#filters) like any other.
+- A script that fails, times out or runs out of memory sends nothing; **Logs** shows
+  `script_failed` with the error kind (for example `ReferenceError` or `timeout`).
+
+`api()` sends the address you build, including any viewer arguments in it, to that
+site. Use addresses you trust. `{variables}` and counters are for templates only.
 
 ### Counters
 
@@ -400,6 +430,7 @@ to change the settings.
 | Command | Purpose | Default permission |
 | --- | --- | --- |
 | `!ask <question>` | Get an AI reply. See [AI setup](ai-setup.md). | User |
+| `!del [1-10]` | Delete the bot's last 1–10 messages from chat. See [Delete the bot's messages](#delete-the-bots-messages). | Moderator |
 | `!erase <username>` | Delete a known user's AI memory in this channel. Hidden from help. | Broadcaster (minimum Moderator) |
 | `!followage` | Show how long you have followed the channel. | User |
 | `!help [page]` | List public command help. | User |
@@ -453,6 +484,19 @@ with `moderator:manage:shoutouts` consent. After updating, authorize Twitch agai
 custom command already used the name `so`, it keeps the name and the built-in
 appears under **Disabled**.
 
+### Delete the bot's messages
+
+`!del` deletes the bot's last message from chat; `!del 3` deletes the last three
+(up to 10). It removes only messages the bot sent since HeetKit connected and keeps no
+copy: the message IDs live in memory and are gone after a restart. Highlighted
+announcements cannot be deleted this way. It never bans or times out the bot.
+
+Twitch deletes only messages younger than 6 hours, and only when the bot account is a
+moderator with `moderator:manage:chat_messages` consent. After updating, authorize
+Twitch again (see [Twitch setup](twitch-setup.md)). Twitch never deletes the
+broadcaster's own messages, so `!del` does not work when the bot runs on the
+streamer's account. If Twitch refuses, the bot says why in chat.
+
 `!erase` removes AI memory for the named viewer in this channel only.
 For a storage opt-out, see [Manage a storage opt-out in HeetKit](data-and-privacy.md#manage-a-storage-opt-out-in-heetkit).
 For other presence deletion requests, see [manual privacy requests](data-and-privacy.md#manual-privacy-requests).
@@ -468,7 +512,8 @@ order stable when a tie reaches the entry limit.
 HeetKit counts ordinary messages that pass its content filters, including Shared Chat
 copies delivered to the connected channel. Command invocations, the sending account,
 matched outgoing echoes, duplicate events, opted-out accounts and configured exclusions
-are excluded. Monthly collection includes offline chat while
+are excluded. When the bot runs on the streamer's own account, the streamer's typed
+messages count; the bot's own replies still do not. Monthly collection includes offline chat while
 HeetKit is connected. It continues even when the leaderboard commands are disabled.
 
 Edit either command in **Commands** to set its own trigger, aliases, access, cooldowns,

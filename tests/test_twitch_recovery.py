@@ -645,9 +645,12 @@ async def test_runtime_fresh_recovery_recreates_real_sdk_subscription(tmp_path, 
         now[0] += 121
         await until(lambda: len(clients) == 2 and app.services.runtime_state.twitch_connected)
         assert old._closing_requested and not old._ingress_tasks
-        assert len(subscriptions) == 2
-        assert subscriptions[0]["transport"]["session_id"] != subscriptions[1]["transport"]["session_id"]
-        assert all(sub["condition"] == {"broadcaster_user_id": "200", "user_id": "100"} for sub in subscriptions)
+        # Each connection subscribes to chat and to raids (for !so raid shoutouts).
+        chat = [sub for sub in subscriptions if "user_id" in sub["condition"]]
+        assert len(chat) == 2 and len(subscriptions) == 4
+        assert chat[0]["transport"]["session_id"] != chat[1]["transport"]["session_id"]
+        assert all(sub["condition"] == {"broadcaster_user_id": "200", "user_id": "100"} for sub in chat)
+        assert all(sub["condition"]["to_broadcaster_user_id"] == "200" for sub in subscriptions if sub not in chat)
     finally:
         await runtime.shutdown()
     assert not runtime.bot_active and app.services.twitch._client is None
