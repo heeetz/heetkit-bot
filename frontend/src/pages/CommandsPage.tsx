@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRestartDraft } from '../desktopRestart'
 
 import {
@@ -715,14 +715,16 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     }
   }
 
-  const variableTable = (rows: [string, VariableHelpKey][]) => referenceTable(rows.map(([name, help]) => [name, text[help]]), text.variablesTitle, text.variablesHint, [text.variableColumn, text.meaningColumn])
-  const referenceTable = (rows: [string, string][], title: string, hint: string, columns: [string, string]) => <details className="disclosure custom-variable-help">
+  const variableTable = (rows: [string, VariableHelpKey][], extra?: ReactNode) => referenceTable(rows.map(([name, help]) => [name, text[help]]), text.variablesTitle, text.variablesHint, [text.variableColumn, text.meaningColumn], extra)
+  const tableBody = (rows: [string, string][], columns: [string, string]) => <table className="custom-variable-table">
+    <thead><tr><th scope="col">{columns[0]}</th><th scope="col">{columns[1]}</th></tr></thead>
+    <tbody>{rows.map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{help}</td></tr>)}</tbody>
+  </table>
+  const referenceTable = (rows: [string, string][], title: string, hint: string, columns: [string, string], extra?: ReactNode) => <details className="disclosure custom-variable-help">
     <summary>{title}</summary>
     <p>{hint}</p>
-    <table className="custom-variable-table">
-      <thead><tr><th scope="col">{columns[0]}</th><th scope="col">{columns[1]}</th></tr></thead>
-      <tbody>{rows.map(([name, help]) => <tr key={name}><th scope="row"><code>{name}</code></th><td>{help}</td></tr>)}</tbody>
-    </table>
+    {tableBody(rows, columns)}
+    {extra}
   </details>
 
   const renderBuiltin = (command: CommandInfo) => {
@@ -930,7 +932,11 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
           </div>
           {customDraft.responseMode === 'script'
             ? referenceTable(text.scriptReference, text.scriptTitle, text.scriptHint, text.scriptColumns)
-            : variableTable(variableRows(customData.variables))}
+            : variableTable(variableRows(customData.variables), <>
+              <p>{text.scriptFromTemplates}</p>
+              {tableBody(text.scriptReference, text.scriptColumns)}
+              <p>{text.scriptHint}</p>
+            </>)}
         </div>
       },
       {
