@@ -163,6 +163,7 @@ export const commandsText = defineCatalog({
       modeScript: 'Script',
       script: 'Script',
       scriptTitle: 'Available in scripts',
+      scriptFromTemplates: 'Need logic or data from a website? Choose Script in Response type. A script can use:',
       scriptColumns: ['Name', 'What it is'] as [string, string],
       scriptHint: 'Limits: 5 seconds, 3 api() calls, 64 KB per API reply. No access to files, keys or the profile. Viewer text is data, not code; the reply still passes your chat filters.',
       scriptReference: [
@@ -659,6 +660,7 @@ export const commandsText = defineCatalog({
       modeScript: 'Скрипт',
       script: 'Скрипт',
       scriptTitle: 'Доступно в скрипті',
+      scriptFromTemplates: 'Потрібна логіка або дані із сайту? Оберіть «Скрипт» у «Тип відповіді». У скрипті доступно:',
       scriptColumns: ['Назва', 'Що це'] as [string, string],
       scriptHint: 'Ліміти: 5 секунд, 3 виклики api(), 64 КБ на відповідь API. Без доступу до файлів, ключів і профілю. Текст глядачів — це дані, а не код; відповідь усе одно проходить ваші фільтри чату.',
       scriptReference: [
@@ -1155,6 +1157,7 @@ export const commandsText = defineCatalog({
       modeScript: 'Скрипт',
       script: 'Скрипт',
       scriptTitle: 'Доступно в скрипте',
+      scriptFromTemplates: 'Нужна логика или данные с сайта? Выберите «Скрипт» в «Тип ответа». В скрипте доступно:',
       scriptColumns: ['Название', 'Что это'] as [string, string],
       scriptHint: 'Лимиты: 5 секунд, 3 вызова api(), 64 КБ на ответ API. Без доступа к файлам, ключам и профилю. Текст зрителей — это данные, а не код; ответ все равно проходит ваши фильтры чата.',
       scriptReference: [
