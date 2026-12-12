@@ -50,7 +50,7 @@ export const aiText = defineCatalog({
         max_replies: 'At most 1–30 automatic replies in the period, including !ask answers.',
         period_seconds: 'Length of the period for the reply limit, 30–3600 seconds.',
         viewer_cooldown_seconds: 'Wait 5–3600 seconds before replying to the same viewer again.',
-        ignored_logins: 'Exclude these accounts from replies and context. Enter up to 100 Twitch logins, one per line.',
+        ignored_logins: 'Exclude these accounts from replies and context. Enter up to 100 Twitch logins, separated by commas.',
       },
     },
     sections: {
@@ -452,7 +452,7 @@ export const aiText = defineCatalog({
         max_replies: 'Не більше 1–30 автовідповідей за період, разом із відповідями на !ask.',
         period_seconds: 'Тривалість періоду для ліміту відповідей, від 30 до 3600 секунд.',
         viewer_cooldown_seconds: 'Пауза від 5 до 3600 секунд перед наступною відповіддю тому самому глядачу.',
-        ignored_logins: 'Ці акаунти не отримують відповідей і не потрапляють у контекст. До 100 логінів Twitch, по одному в рядку.',
+        ignored_logins: 'Ці акаунти не отримують відповідей і не потрапляють у контекст. До 100 логінів Twitch через кому.',
       },
     },
     sections: {
@@ -854,7 +854,7 @@ export const aiText = defineCatalog({
         max_replies: 'Не больше 1–30 автоответов за период, вместе с ответами на !ask.',
         period_seconds: 'Длительность периода для лимита ответов, от 30 до 3600 секунд.',
         viewer_cooldown_seconds: 'Пауза от 5 до 3600 секунд перед следующим ответом тому же зрителю.',
-        ignored_logins: 'Эти аккаунты не получают ответов и не попадают в контекст. До 100 логинов Twitch, по одному в строке.',
+        ignored_logins: 'Эти аккаунты не получают ответов и не попадают в контекст. До 100 логинов Twitch через запятую.',
       },
     },
     sections: {

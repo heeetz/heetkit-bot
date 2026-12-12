@@ -80,13 +80,21 @@ export default function AutoReplies() {
         } else if (input.valueAsNumber !== settings?.[key]) save({ [key]: input.valueAsNumber })
       }} />
   </div>
-  const list = (key: 'keywords' | 'ignored_logins') => <div className="form-field">
-    {label(key)}
-    <textarea id={"auto-reply-" + key} rows={3} defaultValue={settings?.[key].join('\n')} onBlur={({ currentTarget }) => {
-      const values = currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean)
-      if (values.join('\n') !== settings?.[key].join('\n')) save({ [key]: values })
-    }} />
-  </div>
+  const list = (key: 'keywords' | 'ignored_logins') => {
+    // Keywords may contain commas, so they stay one per line; logins never do.
+    const separator = key === 'keywords' ? '\n' : ','
+    const commit = ({ currentTarget }: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) => {
+      const values = currentTarget.value.split(separator).map((line) => line.trim()).filter(Boolean)
+      if (values.join(separator) !== settings?.[key].join(separator)) save({ [key]: values })
+    }
+    return <div className="form-field">
+      {label(key)}
+      {key === 'keywords'
+        ? <textarea id={"auto-reply-" + key} rows={3} defaultValue={settings?.[key].join('\n')} onBlur={commit} />
+        : <input id={"auto-reply-" + key} defaultValue={settings?.[key].join(', ')} onBlur={commit}
+          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />}
+    </div>
+  }
 
   return <AIBehaviorSection id="ai-auto-replies" title={text.title} helpLabel={text.title} description={text.description}
     badges={data && <p className="muted">{setLabel.name({ key: data.command_set, name: data.name, saved: true })}</p>}
@@ -100,14 +108,14 @@ export default function AutoReplies() {
       </div>
       <Accordion id="auto-reply-advanced" title={text.advanced}>
         {toggle('web_search')}
-        <div className="auto-reply-fields">
-          {number('context_messages')}
-          {number('channel_cooldown_seconds')}
+        <div className="auto-reply-fields numbers">
           {number('max_replies')}
           {number('period_seconds')}
+          {number('context_messages')}
+          {number('channel_cooldown_seconds')}
           {number('viewer_cooldown_seconds')}
+          {list('ignored_logins')}
         </div>
-        {list('ignored_logins')}
       </Accordion>
     </>}
   </AIBehaviorSection>
