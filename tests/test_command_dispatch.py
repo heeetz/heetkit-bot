@@ -1154,6 +1154,7 @@ def shoutout_setup(**raid):
 
     class Sender:
         async def reply_sequence(self, contents, interval_ms):
+            assert interval_ms == 0  # Raid repeats are one burst.
             sent.extend(contents)
             return [True] * len(contents)
 

@@ -12,7 +12,8 @@ from app.utils.cooldown import CooldownPolicy
 from app.utils.logging import event_metadata
 from app.utils.text import render_chat_template
 
-RAID_MESSAGE_INTERVAL_MS = 1000
+# The raid message repeats go out as one burst, not spaced out.
+RAID_MESSAGE_INTERVAL_MS = 0
 # One raid is handled once even if EventSub delivers it again.
 RAID_REPEAT_WINDOW_SECONDS = 600
 _LOGIN = re.compile(r"[a-z0-9_]{1,25}")
