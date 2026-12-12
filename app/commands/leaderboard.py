@@ -26,7 +26,8 @@ async def prepare_rank(context, settings):
     leaderboards = context.services.twitch.leaderboards
     rows = await leaderboards.monthly(context.message.channel_id, user=author.twitch_user_id)
     if not rows:
-        return None
+        # Silence looked like an ignored command, e.g. a streamer who has only typed commands.
+        return context.reply_content(f"{author.username}, no counted messages this month yet.")
     row = rows[0]
     values = {"sender": author.username, "place": str(row["place"]), "messages": str(row["messages"])}
     for template in (settings.chat_template, COMMAND_TEMPLATES["rank"]):
