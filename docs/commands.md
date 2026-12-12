@@ -510,10 +510,10 @@ a place. The next place skips the tied positions, as in 1, 1, 3. Account ID keep
 order stable when a tie reaches the entry limit.
 
 HeetKit counts ordinary messages that pass its content filters, including Shared Chat
-copies delivered to the connected channel. Command invocations, the sending account,
-matched outgoing echoes, duplicate events, opted-out accounts and configured exclusions
-are excluded. When the bot runs on the streamer's own account, the streamer's typed
-messages count; the bot's own replies still do not. Monthly collection includes offline chat while
+copies delivered to the connected channel. Command invocations, the bot's own
+replies (matched outgoing echoes), duplicate events, opted-out accounts and configured
+exclusions are excluded. Messages typed by hand on the bot's account count in any
+channel; exclude that account by name to keep it out. Monthly collection includes offline chat while
 HeetKit is connected. It continues even when the leaderboard commands are disabled.
 
 Edit either command in **Commands** to set its own trigger, aliases, access, cooldowns,

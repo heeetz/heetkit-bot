@@ -74,7 +74,7 @@ async def test_channels_concurrent_counts_ties_rename_exclusion_and_privacy(setu
     for _ in range(12):
         await record("2", "other")
     await record("999", "sender")
-    assert [(row["place"], row["messages"]) for row in await board.monthly("100", limit=10)] == [(1, 12), (1, 12)]
+    assert [(row["place"], row["messages"]) for row in await board.monthly("100", limit=10)] == [(1, 12), (1, 12), (3, 1)]
     await board.configure("100", [" @Viewer "])
     await record("1", "renamed")
     assert await board.monthly("100", user="1") == []
@@ -86,7 +86,7 @@ async def test_channels_concurrent_counts_ties_rename_exclusion_and_privacy(setu
     await users.opt_out("1", "renamed")
     await record("1", "renamed")
     assert await board.monthly("200", user="1") == []
-    assert [row["nickname"] for row in await board.monthly("100", limit=10)] == ["other"]
+    assert [row["nickname"] for row in await board.monthly("100", limit=10)] == ["other", "sender"]
 
 
 async def test_broadcast_confirmation_gaps_reconnect_and_ended_stream(setup):
@@ -133,39 +133,13 @@ async def test_utc_rollover_rejects_late_events(setup):
     assert (await board.snapshot("100"))["month"]["period"] == "2026-04"
 
 
-async def test_changing_sending_account_hides_its_existing_counts_and_stops_counting(setup):
-    board, _, now, connect, record = setup
-    active = connect("100")
-    stream = SimpleNamespace(id="broadcast", started_at=now.value)
-    await board._observe("100", active, stream)
-    await record("777", "future_bot")
-    await record("999", "old_bot")
-    await record("111", "viewer")
-    await board._observe("100", active, stream)
-    assert await board.monthly("100", user="777")
-    assert not await board.monthly("100", user="999")
-    board.settings.twitch_bot_user_id = "777"
-    active = connect("100")
-    await board._observe("100", active, stream)
-    await record("777", "renamed_bot")
-    await record("999", "old_bot")
-    await board._observe("100", active, stream)
-    snapshot = await board.snapshot("100")
-    for period in ("month", "stream"):
-        assert {row["nickname"] for row in snapshot[period]["rows"]} == {"viewer", "old_bot"}
-    assert (await board.monthly("100", user="999"))[0]["messages"] == 1
-    assert await board.monthly("100", user="777") == []
-
-
-async def test_bot_on_streamer_account_counts_the_streamers_typed_messages(setup):
+async def test_bot_account_typed_messages_count_in_any_channel(setup):
     board, _, _, connect, record = setup
-    connect("999")  # The bot account is the channel; its own sends never reach capture.
-    await record("999", "streamer")
-    await record("1", "viewer")
-    assert (await board.monthly("999", user="999"))[0]["messages"] == 1
-    connect("100")  # A separate channel still hides the sending account.
-    await record("999", "sender")
-    assert await board.monthly("100", user="999") == []
+    for channel in ("999", "100"):  # Its own channel, then another streamer's.
+        connect(channel)  # The bot's own sends never reach capture (echo correlation).
+        await record("999", "heet_ok")
+        await record("1", "viewer")
+        assert (await board.monthly(channel, user="999"))[0]["messages"] == 1
 
 
 async def test_explicit_exclusion_keeps_verified_id_when_sending_account_changes(setup):
@@ -350,7 +324,7 @@ async def test_twitch_ingress_counts_shared_chat_without_sender_echoes_or_replay
     try:
         await board.twitch.chat_messages.send("999", "100", send, "hello")
         await event("echo-copy", "999", source_id="correlated-output")
-        await event("manual", "999")
+        await event("manual", "999")  # Typed by hand on the bot's account: counts, its echo does not.
         await asyncio.gather(event("shared-copy", "1", source_id="origin"), event("shared-copy", "1", source_id="origin"))
         await event("command", "1", "!unknown")
         await event("filtered", "1", "filtered")
@@ -366,6 +340,7 @@ async def test_twitch_ingress_counts_shared_chat_without_sender_echoes_or_replay
                 await event(f"paused-new-viewer-{aggregate_enabled}", "2" if aggregate_enabled else "3")
             assert await board.monthly("100", limit=10) == [
                 {"place": 1, "nickname": "viewer1", "messages": message_count},
+                {"place": 1 if message_count == 1 else 2, "nickname": "viewer999", "messages": 1},
             ]
             await analytics.flush()
             aggregate = await analytics.snapshot("100")
@@ -373,7 +348,8 @@ async def test_twitch_ingress_counts_shared_chat_without_sender_echoes_or_replay
         assert await users.retained_count(channel_id="100") == 4
         await board.configure_counting(True)
         await event("resumed", "1")
-        assert await board.monthly("100", limit=10) == [{"place": 1, "nickname": "viewer1", "messages": 3}]
+        assert await board.monthly("100", limit=10) == [{"place": 1, "nickname": "viewer1", "messages": 3},
+                                                        {"place": 2, "nickname": "viewer999", "messages": 1}]
     finally:
         await bot.close(save_tokens=False)
         await analytics.close()
