@@ -875,7 +875,7 @@ async def test_channel_without_valid_auto_replies_stays_off_and_preserves_recove
     assert settings["mentions"] and settings["web_search"] is False
     assert config.read() == raw
     for version in (1, 2):
-        raw = {**config.read(), "auto_replies": {"version": version, "mentions": True, "max_per_minute": 7}}
+        raw = {**config.read(), "auto_replies": {"version": version, "mentions": True, "max_replies": 31}}
         config.path.write_text(json.dumps(raw), encoding="utf-8")
         before = config.path.read_bytes()
         panel.select_command_set("300")

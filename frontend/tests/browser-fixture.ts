@@ -131,7 +131,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       if (body?.settings) autoReplies.set(key, body.settings as AutoReplySettings)
       result = { ok: true, command_set: key, name: commandSets().sets.find((set) => set.key === key)?.name,
         settings: autoReplies.get(key) ?? { mentions: false, replies: false, keywords_enabled: false, random_enabled: false, web_search: false,
-          keywords: [], chance_percent: 1, context_messages: 10, channel_cooldown_seconds: 20, max_per_minute: 2,
+          keywords: [], chance_percent: 1, context_messages: 10, channel_cooldown_seconds: 20, max_replies: 3, period_seconds: 120,
           viewer_cooldown_seconds: 60, ignored_logins: ['nightbot'] } }
     }
     if (path === '/v1/ops/get_reply_interval' || path === '/v1/ops/set_reply_interval') {

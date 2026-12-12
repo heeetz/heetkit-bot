@@ -47,7 +47,8 @@ class AutoReplySettings(SettingsModel):
     chance_percent: StrictInt = Field(1, ge=0, le=100)
     context_messages: StrictInt = Field(10, ge=0, le=20)
     channel_cooldown_seconds: StrictInt = Field(20, ge=5, le=3600)
-    max_per_minute: StrictInt = Field(2, ge=1, le=6)
+    max_replies: StrictInt = Field(3, ge=1, le=30)
+    period_seconds: StrictInt = Field(120, ge=30, le=3600)
     viewer_cooldown_seconds: StrictInt = Field(60, ge=5, le=3600)
     ignored_logins: list[Username] = Field(
         default_factory=lambda: ["nightbot", "streamelements", "moobot", "fossabot", "streamlabs"], max_length=100)
@@ -126,6 +127,25 @@ class AutoReplies:
         for channel, lines in self._lines.items():
             self._lines[channel] = deque((line for line in lines if line[1] != user_id), maxlen=lines.maxlen)
 
+    def note_ask(self, context: "CommandContext", question: str, answer: str, outgoing: str) -> None:
+        """Count a delivered !ask answer toward the auto-reply budget and keep it as chat context."""
+        message, settings = context.message, self.settings
+        channel = message.channel_id
+        if not settings.enabled or not channel.strip():
+            return
+        policy = CooldownPolicy(settings.viewer_cooldown_seconds, settings.channel_cooldown_seconds)
+        self._cooldowns.record_global(f"auto_reply:{channel}", policy)
+        now = self._clock()
+        self._completed[channel].append(now)
+        bot_id = context.services.settings.twitch_bot_user_id
+        if bot_id == channel:
+            self._sent.setdefault(channel, deque(maxlen=20)).append((None, outgoing.strip()))
+        lines = self._lines.setdefault(channel, deque(maxlen=settings.context_messages))
+        user_id, login = message.author.twitch_user_id, message.author.username.strip().casefold()
+        if message.privacy_allowed and user_id and login and not self._excluded(context, user_id, login):
+            lines.append((now, user_id, ChatLine(login, question)))
+        lines.append((now, bot_id, ChatLine(context.services.settings.twitch_bot_username.casefold(), answer)))
+
     def _excluded(self, context: "CommandContext", user_id: str, login: str) -> bool:
         services, channel = context.services, context.message.channel_id
         return (login in self.settings.ignored_logins or services.users.logs_suppressed(user_id)
@@ -164,12 +184,13 @@ class AutoReplies:
     def _channel_delay(self, channel: str) -> float:
         now = self._clock()
         completed = self._completed[channel]
-        while completed and completed[0] <= now - 60:
+        period = self.settings.period_seconds
+        while completed and completed[0] <= now - period:
             completed.popleft()
-        cap = self.settings.max_per_minute
+        cap = self.settings.max_replies
         delay = self._cooldowns.remaining(f"auto_reply:{channel}", None, self.settings.channel_cooldown_seconds)
         if len(completed) >= cap:
-            delay = max(delay, completed[-cap] + 60 - now)
+            delay = max(delay, completed[-cap] + period - now)
         return delay
 
     def _defer(self, context: "CommandContext", line: _BufferedLine, trigger: str) -> None:

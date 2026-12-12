@@ -13,7 +13,8 @@ const limits = {
   chance_percent: [0, 100],
   context_messages: [0, 20],
   channel_cooldown_seconds: [5, 3600],
-  max_per_minute: [1, 6],
+  max_replies: [1, 30],
+  period_seconds: [30, 3600],
   viewer_cooldown_seconds: [5, 3600],
 }
 
@@ -102,7 +103,8 @@ export default function AutoReplies() {
         <div className="auto-reply-fields">
           {number('context_messages')}
           {number('channel_cooldown_seconds')}
-          {number('max_per_minute')}
+          {number('max_replies')}
+          {number('period_seconds')}
           {number('viewer_cooldown_seconds')}
         </div>
         {list('ignored_logins')}

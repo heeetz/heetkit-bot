@@ -142,7 +142,8 @@ export interface AutoReplySettings {
   chance_percent: number
   context_messages: number
   channel_cooldown_seconds: number
-  max_per_minute: number
+  max_replies: number
+  period_seconds: number
   viewer_cooldown_seconds: number
   ignored_logins: string[]
 }

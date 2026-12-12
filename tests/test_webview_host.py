@@ -227,7 +227,7 @@ def test_desktop_auto_replies_save_before_activation(tmp_path, monkeypatch):
     bridge = WebUIBridge(SimpleNamespace(application=application, submit=complete_bridge_coroutine), app_settings=store)
     result = bridge.call("save_auto_replies", {"settings": {"replies": True}})
     assert result["ok"] and result["command_set"] == "300" and read_auto_replies(config).replies
-    assert not bridge.call("save_auto_replies", {"settings": {"max_per_minute": 7}})["ok"]
+    assert not bridge.call("save_auto_replies", {"settings": {"max_replies": 31}})["ok"]
     monkeypatch.setattr("app.config_file.write_atomic", Mock(side_effect=OSError))
     assert not bridge.call("save_auto_replies", {"settings": {"replies": False}})["ok"]
     assert bridge.call("get_auto_replies", {}) == result

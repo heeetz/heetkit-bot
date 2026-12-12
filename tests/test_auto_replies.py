@@ -302,8 +302,8 @@ async def test_disabling_ask_clears_context_even_without_intervening_chat(chat):
     assert chat.generate.await_args.kwargs["chat_context"] == ()
 
 
-async def test_channel_and_viewer_cooldowns_and_minute_cap_are_independent(chat):
-    chat.controller.configure(AutoReplySettings(mentions=True))
+async def test_channel_and_viewer_cooldowns_and_period_cap_are_independent(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=2, period_seconds=60))
     for second, viewer in [(0, "7"), (19, "8"), (20, "7"), (20, "8"), (40, "9"), (60, "7")]:
         chat.now[0] = second
         await chat.send(f"cohost {second}", user=viewer)
@@ -311,8 +311,43 @@ async def test_channel_and_viewer_cooldowns_and_minute_cap_are_independent(chat)
     assert chat.generate.await_args.kwargs["chat_context"][-1] == ChatLine("viewer", "cohost 40")
 
 
+async def test_reply_cap_uses_the_configured_period(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=300, viewer_cooldown_seconds=5))
+    for second in (0, 100, 299, 300):
+        chat.now[0] = second
+        await chat.send(f"cohost {second}", user=str(second + 10))
+    assert [call.kwargs["prompt"] for call in chat.generate.await_args_list] == ["cohost 0", "cohost 300"]
+
+
+async def test_sent_ask_answer_shares_the_budget_and_joins_context_without_being_blocked(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+    chat.state.apply_command_settings("ask", send_as="reply")
+    await chat.send("cohost hello", user="8", login="other")
+    chat.generate.return_value = AIReply("Forty-two.", True)
+    await chat.send("!ask meaning of life?", sent=True)
+    assert chat.generate.await_count == 2
+    chat.now[0] = 50
+    await chat.send("cohost hi", user="9", login="third")
+    assert chat.generate.await_count == 2
+    chat.now[0] = 61
+    chat.generate.return_value = AIReply("Hi!", True)
+    await chat.send("cohost hi", user="9", login="third")
+    assert chat.generate.await_count == 3
+    context = chat.generate.await_args.kwargs["chat_context"]
+    assert context[1:3] == (ChatLine("viewer", "meaning of life?"), ChatLine("cohost", "Forty-two."))
+
+async def test_ask_answers_do_not_count_while_auto_replies_are_off(chat):
+    chat.state.apply_command_settings("ask", send_as="reply")
+    chat.generate.return_value = AIReply("Forty-two.", True)
+    await chat.send("!ask meaning of life?", sent=True)
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+    await chat.send("cohost hi", user="9", login="third")
+    assert chat.generate.await_args.kwargs["chat_context"] == ()
+
+
 async def test_latest_pending_mention_uses_current_context_and_send_time_limits(chat):
-    chat.controller.configure(AutoReplySettings(mentions=True, viewer_cooldown_seconds=25))
+    chat.controller.configure(AutoReplySettings(mentions=True, viewer_cooldown_seconds=25, max_replies=2,
+                                                period_seconds=60))
     await chat.send("cohost first", sent=True)
     await chat.advance(2)
     await chat.send("cohost middle", user="8")
@@ -361,7 +396,7 @@ async def test_pending_reply_during_generation_waits_for_completion(chat):
 
 async def test_pending_survives_another_attempt_during_privacy_check(chat):
     chat.controller.configure(AutoReplySettings(mentions=True, keywords_enabled=True, keywords=["news"],
-                                                channel_cooldown_seconds=5, max_per_minute=3))
+                                                channel_cooldown_seconds=5, max_replies=3, period_seconds=60))
     await chat.send("cohost")
     await chat.send("cohost again", user="8")
 
@@ -438,7 +473,7 @@ async def test_opt_out_purges_only_that_viewer(chat, database):
 
 @pytest.mark.parametrize("stop", ["session", "disable", "failure", "cancel"])
 async def test_busy_events_drop_and_completion_always_consumes_budget(chat, stop):
-    settings = AutoReplySettings(mentions=True, max_per_minute=1)
+    settings = AutoReplySettings(mentions=True, max_replies=1, period_seconds=60)
     chat.controller.configure(settings)
     started, release = asyncio.Event(), asyncio.Event()
 

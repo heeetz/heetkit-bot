@@ -82,6 +82,7 @@ class CommandContext:
     burst_interval_ms: int = 0
     burst_max_count: int = BURST_DEFAULT_MAX_COUNT
     send_as: str | None = None
+    auto_replies: AutoReplies | None = None
 
     def complete(self) -> None:
         """Explicit completion for an operation that intentionally has no reply."""
@@ -604,7 +605,7 @@ class CommandDispatcher:
             context = CommandContext(
                 message=message, services=services, logger=self._logger, output_limiter=command_output_limiter,
                 burst_interval_ms=settings.burst_interval_ms, burst_max_count=settings.burst_max_count,
-                send_as=settings.send_as,
+                send_as=settings.send_as, auto_replies=self.auto_replies,
             )
             prepared = None
             if definition.prepare_reply is not None:

@@ -163,8 +163,11 @@ IDs when available and otherwise checks for an exact text match.
 
 Commands, messages handled by chat reactions, the bot's own posts, bot badges
 and ignored logins are skipped. Under **Advanced**, adjust the shared limits.
-By default the bot waits 20 seconds after an attempt, allows two attempts per
-minute and waits 60 seconds per viewer. Failed attempts count. While a request
+By default the bot waits 20 seconds after an attempt, allows three replies per
+120 seconds (**Replies** and **Period**) and waits 60 seconds per viewer.
+Failed attempts count. A sent `!ask` answer also starts the channel wait and
+counts toward the limit, and it joins the chat context; `!ask` itself is never
+held back by these limits. While a request
 is running or a channel limit applies, HeetKit remembers the latest eligible
 mention or reply to the bot for up to 30 seconds. When the channel is free,
 it checks access again and uses the current chat context. Viewer cooldowns,

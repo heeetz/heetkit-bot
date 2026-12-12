@@ -99,6 +99,8 @@ def register_ai_commands(registry: CommandRegistry) -> None:
                 operator_event(context.logger, "ai.result", "provider_failure", reason="outgoing_envelope")
                 return
             delivered = await context.send_reply(outgoing)
+            if delivered and context.auto_replies is not None:
+                context.auto_replies.note_ask(context, clean_args, reply.text, outgoing)
             memory_still_enabled = memory_enabled and (
                 runtime_state is None or runtime_state.ai_memory_enabled
             )
