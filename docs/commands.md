@@ -471,8 +471,8 @@ link), `{game}` (the category it streamed last) and `{sender}`.
 
 The **Raids** tab of the `!so` editor turns on the automatic shoutout. When a raid
 with at least the set number of viewers arrives, HeetKit gives Twitch's shoutout to
-the raider and sends the raid message the set number of times (1–5) at once, as a
-burst. The raid message can use `{raider}`, `{viewers}`, `{game}` and `{link}`. It
+the raider and sends the raid message the set number of times (1–5) as a quick burst,
+200 ms apart. The raid message can use `{raider}`, `{viewers}`, `{game}` and `{link}`. It
 works even while `!so` is turned off in chat. A raid delivered twice within 10
 minutes is shouted out once. Like other channel settings, raid settings belong to
 the channel and travel with its commands in configuration transfer.
