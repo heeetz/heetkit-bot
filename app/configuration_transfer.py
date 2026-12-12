@@ -38,7 +38,7 @@ from app.command_settings import CommandSettings, CommandSettingsOverride, merge
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
-from app.auto_replies import AutoReplySettings
+from app.auto_replies import AUTO_REPLY_VERSIONS, AutoReplySettings
 from app.channel_sets import AUTO_REPLIES, LIMITS, channel_key, channel_set_keys, parse_limits, read_auto_replies
 from app.settings_models import parse
 from app.command_restrictions import MAX_RULES, parse_restriction, utcnow
@@ -657,7 +657,7 @@ class ConfigurationTransfer:
         channel_original = originals[self.channel_file.path]
         versions = {"commands": None, "custom_commands": 2, "triggers": 1, "announcements": 1, LIMITS: 1}
         if parsed.auto_replies is not None:
-            versions[AUTO_REPLIES] = 1
+            versions[AUTO_REPLIES] = AUTO_REPLY_VERSIONS
         channel_document = self.channel_file.checked(channel_original, versions)
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}

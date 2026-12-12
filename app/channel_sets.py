@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.app_settings import ChatSettingsModel
-from app.auto_replies import AutoReplySettings
+from app.auto_replies import AUTO_REPLY_VERSIONS, AutoReplySettings
 from app.config.cooldown_priority import CooldownPriority, parse_cooldown_priority
 from app.config_file import CONFIG_NAME, CONFIG_VERSION, ConfigFile, _lock_for, encode, new_backup_dir, write_atomic
 from app.settings_models import parse
@@ -77,7 +77,8 @@ def save_limits(config: ConfigFile, limits: ChannelLimits, loaded: ChannelLimits
 def read_auto_replies(config: ConfigFile) -> AutoReplySettings:
     try:
         payload = config.load(AUTO_REPLIES)
-        if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload.pop("version") != 1:
+        if (not isinstance(payload, dict) or type(payload.get("version")) is not int
+                or payload.pop("version") not in AUTO_REPLY_VERSIONS):
             raise ValueError
         return parse(AutoReplySettings, payload)
     except FileNotFoundError:
@@ -88,7 +89,7 @@ def read_auto_replies(config: ConfigFile) -> AutoReplySettings:
 
 
 def save_auto_replies(config: ConfigFile, settings: AutoReplySettings, loaded: AutoReplySettings) -> None:
-    config.section(AUTO_REPLIES).save(settings.payload(), recovered=loaded.payload(), version=1)
+    config.section(AUTO_REPLIES).save(settings.payload(), recovered=loaded.payload(), version=AUTO_REPLY_VERSIONS)
 
 
 class ChannelConfigFile(ConfigFile):

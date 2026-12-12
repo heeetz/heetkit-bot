@@ -51,6 +51,8 @@ class AIService(Protocol):
         chat_context: tuple[ChatLine, ...] | None = None,
         web_search: bool = False,
         chat_login: str = "",
+        addressed_to_streamer: bool = False,
+        stream_title: str | None = None,
     ) -> AIReply: ...
 
 

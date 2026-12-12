@@ -182,7 +182,7 @@ async def test_explicit_exclusion_keeps_verified_id_when_sending_account_changes
     assert (await board.monthly("100", user="999"))[0]["messages"] == 1
 
 
-async def test_rank_without_data_leaves_global_cooldown_available(setup, tmp_path):
+async def test_rank_answers_with_and_without_counted_messages(setup, tmp_path):
     board, users, _, connect, record = setup
     connect("100")
     await record("1", "viewer")
@@ -203,7 +203,8 @@ async def test_rank_without_data_leaves_global_cooldown_available(setup, tmp_pat
         loaded.configure_commands(registry.definitions())
         assert loaded.get_command_settings("top").entry_limit == size
         assert loaded.get_command_settings("rank").entry_limit is None
-    dispatcher = CommandDispatcher(registry, CooldownManager(), logging.getLogger("leaderboards-test"), "!", runtime_state=state)
+    clock = [0.0]
+    dispatcher = CommandDispatcher(registry, CooldownManager(lambda: clock[0]), logging.getLogger("leaderboards-test"), "!", runtime_state=state)
     services = SimpleNamespace(users=users, twitch=board.twitch, runtime_state=state)
     responses = []
 
@@ -213,7 +214,8 @@ async def test_rank_without_data_leaves_global_cooldown_available(setup, tmp_pat
 
     for user, name in (("2", "unknown"), ("1", "viewer")):
         await dispatcher.dispatch(IncomingChatMessage("100", "!rank", ChatAuthor(user, name), reply, channel_id="100"), services)
-    assert responses == ["viewer, you’re #1 this month with 1 messages."]
+        clock[0] += 60
+    assert responses == ["unknown, no counted messages this month yet.", "viewer, you’re #1 this month with 1 messages."]
 
 
 async def test_restart_preserves_confirmed_counts_and_discards_the_open_interval(setup):

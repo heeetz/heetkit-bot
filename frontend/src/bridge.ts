@@ -137,6 +137,7 @@ export interface AutoReplySettings {
   replies: boolean
   keywords_enabled: boolean
   random_enabled: boolean
+  random_mode: 'skip' | 'answer'
   web_search: boolean
   keywords: string[]
   chance_percent: number

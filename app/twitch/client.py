@@ -201,6 +201,7 @@ def to_incoming_chat_message(message: ChatMessage, respond=None, send_session=No
     parent = getattr(reply, "parent_user", None)
     return IncomingChatMessage(
         channel=message.broadcaster.name,
+        channel_display_name=getattr(message.broadcaster, "display_name", None),
         channel_id=str(getattr(message.broadcaster, "id", None) or ""),
         content=message.text,
         author=ChatAuthor(
