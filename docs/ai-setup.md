@@ -142,45 +142,45 @@ delivery. Missing usage in a log or result means the usage is unknown.
 
 ## Auto-replies in chat
 
-Open **AI > AI behavior > Edit auto-replies** on Desktop or Server. Check the
-channel name before editing. All four rules start off and save immediately.
-The AI command must be enabled. Its permissions and stream rules also apply here.
+Open **AI > AI behavior > Edit auto-replies**. Changes save immediately for
+the displayed channel. All four switches start off. The permissions and
+stream rules for `!ask` apply.
 
-The first enabled match wins, in this order.
+The bot answers as itself on the first enabled match: **Replies to the bot**
+(Twitch replies), **When mentioned** (its login with or without `@`), then
+**Keywords** (whole words or phrases, one per line, ignoring case). When the
+bot shares the streamer's account, mentions are off and replies must be to
+a recent bot message.
 
-1. **Replies to bot** responds to a direct Twitch reply to the bot.
-2. **Mentions** matches the bot login as a whole word, with or without `@`.
-   Mentions have no effect when the bot uses the streamer's account.
-3. **Keywords** matches a whole word or phrase from your list, ignoring case.
-   Enter one per line.
-4. **Random** gives each remaining eligible message one chance to get a reply
-   (1% by default).
+**Random messages** treats remaining chat as meant for the streamer. Replies
+to other chatters and messages mentioning them with `@` are skipped first.
 
-When the bot uses the streamer's account, messages the streamer types can
-provide context and trigger replies. **Replies to bot** only matches replies
-to the last 20 auto-replies in this session. HeetKit compares Twitch message
-IDs when available and otherwise checks for an exact text match.
+- **Skip questions to the streamer** is the default. The bot skips `?`, common
+  English, Ukrainian and Russian words like “you” or “your”, and the streamer's
+  login or display name. A reaction like “Great play!” can still qualify.
+- **Answer about the streamer** lets the bot comment in the third person
+  using the available stream title and category, or say it doesn't know.
 
-Commands, messages handled by chat reactions, the bot's own posts, bot badges
-and ignored logins (comma-separated) are skipped. Under **Advanced**, adjust the shared limits.
-By default the bot waits 20 seconds after an attempt, allows three replies per
-120 seconds (**Replies** and **Period**) and waits 60 seconds per viewer.
-Failed attempts count. A sent `!ask` answer also starts the channel wait and
-counts toward the limit, and it joins the chat context; `!ask` itself is never
-held back by these limits. While a request
-is running or a channel limit applies, HeetKit remembers the latest eligible
-mention or reply to the bot for up to 30 seconds. When the channel is free,
-it checks access again and uses the current chat context. Viewer cooldowns,
-keyword matches and random matches never queue a reply.
-**Advanced > Web search** is off by default for each channel. Turn it on to follow the primary and fallback search settings used by `!ask`.
+Each eligible message gets one draw (1% by default). Skips use no reply budget.
 
-The AI provider and any fallback used receive each message with its author's
-Twitch login. Requests may cost money. By default, the current message comes
-with up to 10 earlier lines from the last five minutes, including the bot's
-sent auto-replies. For a Twitch reply, the message being answered can appear
-as one extra line. Set **Context lines** to 0 to send only the current message
-or choose up to 20 earlier lines. This context stays out of conversation memory.
-Storage opt-outs, blocked viewers and filtered messages are excluded.
+**Reply frequency** sets the channel wait, reply limit and wait per viewer.
+
+| Frequency | Channel wait | Limit | Per viewer |
+| --- | --- | --- | --- |
+| Rare | 60 s | 2 per 300 s | 180 s |
+| Normal (default) | 20 s | 3 per 120 s | 60 s |
+| Often | 10 s | 6 per 120 s | 30 s |
+
+Choose **Custom** to edit these numbers under **Advanced**. Only sent replies
+start the channel pause and count toward the limit; an AI error, a filtered
+answer or a generation that takes longer than 15 seconds does not. The viewer
+pause starts with every attempt. Sent `!ask` answers count toward the channel limits. Only the latest
+mention or reply to the bot can wait for a busy channel, for up to 30 seconds.
+
+**Advanced** also controls ignored bots, web search (off by default) and
+context (0–20 earlier lines from the last five minutes, default 10). The AI
+provider and any fallback receive messages with Twitch logins and may charge
+for requests. Context stays out of conversation memory.
 
 ## Conversation memory
 

@@ -227,8 +227,8 @@ class Leaderboards:
             if name in exclusions and exclusions[name] is None:
                 exclusions[name] = user  # The chat event verifies the login and account ID.
                 configured.exclusions = json.dumps(exclusions)
-            # A bot on the streamer's own account: its sends never get here, typed messages count.
-            if (user == self.settings.twitch_bot_user_id and user != channel) or user in exclusions.values():
+            # The bot's sends never get here (echo correlation), so its account's typed messages count.
+            if user in exclusions.values():
                 return
             month = await self._month(session, channel, self.clock())
             if month.started_at <= observed_at < month.ends_at:
@@ -247,8 +247,6 @@ class Leaderboards:
 
     def _ranked(self, period, excluded):
         ids = [user for user in excluded.values() if user is not None]
-        if valid_channel_id(self.settings.twitch_bot_user_id) and self.settings.twitch_bot_user_id != period.channel_id:
-            ids.append(self.settings.twitch_bot_user_id)
         names = [name for name, user in excluded.items() if user is None]
         return (select(Count.twitch_user_id, User.username, Count.messages,
                        func.rank().over(order_by=Count.messages.desc()).label("place"))

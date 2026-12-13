@@ -16,6 +16,7 @@ from app.runtime_state import RuntimeState
 from app.services.ai_request_policy import AIRequestPolicy
 from app.services.contracts import AIReply, ChatLine
 from app.services.filter_manager import FilterManager
+from app.services.twitch import StreamInfo
 from app.twitch.client import process_twitch_message, to_incoming_chat_message
 from app.twitch.permissions import Permission
 from app.twitch.sending import ChatSendSession
@@ -23,10 +24,10 @@ from app.utils.cooldown import CooldownManager
 
 
 def event(text, *, user="7", login="viewer", channel="20", parent=None, parent_text=None, parent_id=None,
-          badge=False, message_id="trigger-id", sent=None, sent_id=None):
+          badge=False, message_id="trigger-id", sent=True, sent_id=None):
     return SimpleNamespace(
         id=message_id, text=text, respond=AsyncMock(),
-        broadcaster=SimpleNamespace(id=channel, name="channel",
+        broadcaster=SimpleNamespace(id=channel, name="channel", display_name="Стрімер",
                                     send_message=AsyncMock(return_value=SimpleNamespace(sent=sent, id=sent_id))),
         chatter=SimpleNamespace(id=user, name=login, display_name="Display", subscriber=False, vip=False, moderator=False,
                                 broadcaster=False, badges=[SimpleNamespace(set_id="bot")] if badge else []),
@@ -87,19 +88,21 @@ def chat():
     ("@cohost cool game", "1", "replies"),
     ("@CoHost cool game", "2", "mentions"),
     ("cohost!", "2", "mentions"),
-    ("something", None, "replies"),
-    ("a@cohost.example cohost_2", "2", "random"),
+    ("something", "", "replies"),
+    ("a@cohost.example cohost_2", "2", None),
+    ("a@cohost.example cohost_2", None, "random"),
     ("(КРУТО   граєш!)", "2", "keywords"),
-    ("граєшкруто граєш", "2", "random"),
+    ("граєшкруто граєш", None, "random"),
     ("C++?", "2", "keywords"),
-    ("C", "2", "random"),
+    ("C", None, "random"),
 ])
 def test_first_enabled_match_uses_direct_parent_literal_edges_and_one_draw(text, parent, expected, monkeypatch):
     draw = Mock(return_value=0.009)
     monkeypatch.setattr("app.auto_replies.random.random", draw)
     rules = AutoReplySettings(replies=True, mentions=True, keywords_enabled=True, random_enabled=True,
                               keywords=["cool game", "круто граєш", "c++"])
-    message = to_incoming_chat_message(event(text, parent=SimpleNamespace(id=parent, name="CoHost")))
+    author = SimpleNamespace(id=parent, name="CoHost") if parent is not None else None
+    message = to_incoming_chat_message(event(text, parent=author))
     assert rules.match(message, "1", "cohost") == expected
     assert draw.call_count == int(expected == "random")
 
@@ -116,8 +119,10 @@ async def test_ingress_and_single_threaded_delivery(chat, settings, expected):
     message = await chat.send(" @cohost news ", parent=SimpleNamespace(id="1", name="renamed"))
     assert chat.generate.await_count == int(expected)
     if expected:
+        random = settings.get("random_enabled", False)
         chat.generate.assert_awaited_once_with(prompt="@cohost news", user_id="7", chat_login="viewer", chat_context=(),
-                                              web_search=settings.get("web_search", False))
+                                              web_search=settings.get("web_search", False),
+                                              **({"addressed_to_streamer": True} if random else {}))
         message.broadcaster.send_message.assert_awaited_once_with(sender="1", message="Hello!", reply_to_message_id="trigger-id")
         chat.limiter.try_acquire.assert_called_once()
     message.respond.assert_not_awaited()
@@ -132,9 +137,46 @@ async def test_random_miss_is_context_and_missing_id_uses_plain_send(chat, monke
     await chat.send("earlier", user="8", login="Other")
     message = await chat.send("now", message_id=None)
     chat.generate.assert_awaited_once_with(prompt="now", user_id="7", chat_login="viewer",
-                                          chat_context=(ChatLine("other", "earlier"),), web_search=False)
+                                          chat_context=(ChatLine("other", "earlier"),), web_search=False,
+                                          addressed_to_streamer=True)
     message.respond.assert_awaited_once_with("Hello!")
     message.broadcaster.send_message.assert_not_awaited()
+
+
+@pytest.mark.parametrize("mode", ["skip", "answer"])
+async def test_random_exclusions_precede_draw_and_budget(chat, monkeypatch, mode):
+    draw = Mock(return_value=0)
+    monkeypatch.setattr("app.auto_replies.random.random", draw)
+    chat.controller.configure(AutoReplySettings(random_enabled=True, random_mode=mode, max_replies=1))
+    await chat.send("great move", parent=SimpleNamespace(id="8", name="other"))
+    await chat.send("great move", parent=SimpleNamespace(id=None, name="other"))
+    await chat.send("@cohost thanks @Other_2!")
+    if mode == "skip":
+        for text in ("next game?", "YOUR best run", "how are you", "тебя ждут", "Ти молодець",
+                     "твій хід", "ТЫ лучший", "Channel, hi", "Стрімер, привіт"):
+            await chat.send(text)
+    draw.assert_not_called()
+    chat.generate.assert_not_awaited()
+    await chat.send("young talent")
+    draw.assert_called_once_with()
+    chat.generate.assert_awaited_once()
+    assert chat.generate.await_args.kwargs["prompt"] == "young talent"
+
+
+async def test_random_streamer_context_is_only_for_random_picks(chat):
+    lookup = AsyncMock(return_value=StreamInfo("Final run", "Chess"))
+    chat.services.twitch = SimpleNamespace(get_stream_info=lookup, record_human_message=Mock())
+    chat.controller.configure(AutoReplySettings(random_enabled=True, random_mode="answer", chance_percent=100,
+                                                mentions=True, replies=True, keywords_enabled=True, keywords=["news"]))
+    for second, (text, parent) in enumerate([("@cohost you?", None), ("you?", SimpleNamespace(id="1", name="cohost")),
+                                             ("news?", None), ("What are you playing?", None)]):
+        chat.now[0] = second * 120
+        await chat.send(text, parent=parent)
+    lookup.assert_awaited_once()
+    *direct, picked = chat.generate.await_args_list
+    assert len(direct) == 3 and all(not call.kwargs.get("addressed_to_streamer") for call in direct)
+    assert picked.kwargs["addressed_to_streamer"]
+    assert picked.kwargs["stream_title"] == "Final run" and picked.kwargs["stream_category"] == "Chess"
 
 
 @pytest.mark.parametrize("sent", [True, False, None])
@@ -202,12 +244,12 @@ async def test_direct_parent_is_marked_once_and_only_for_this_request(chat):
     chat.controller.configure(AutoReplySettings(replies=True, mentions=True))
     await chat.send("cohost start", sent=True)
     chat.now[0] = 60
-    await chat.send("really?", parent=SimpleNamespace(id="1", name="CoHost"), parent_text="Hello!")
+    await chat.send("really?", parent=SimpleNamespace(id="1", name="CoHost"), parent_text="Hello!", sent=None)
     previous = chat.generate.await_args.kwargs["chat_context"]
     assert previous == (ChatLine("viewer", "cohost start"), ChatLine("cohost", "Hello!", is_parent=True))
     chat.now[0] = 120
     parent = SimpleNamespace(id="8", name="other", display_name="Display")
-    await chat.send("cohost now", parent=parent, parent_text="x" * 400)
+    await chat.send("cohost now", parent=parent, parent_text="x" * 400, sent=None)
     previous = chat.generate.await_args.kwargs["chat_context"]
     assert not previous[1].is_parent
     assert previous[-1] == ChatLine("other", "x" * 300, is_parent=True)
@@ -322,7 +364,7 @@ async def test_reply_cap_uses_the_configured_period(chat):
 async def test_sent_ask_answer_shares_the_budget_and_joins_context_without_being_blocked(chat):
     chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
     chat.state.apply_command_settings("ask", send_as="reply")
-    await chat.send("cohost hello", user="8", login="other")
+    await chat.send("cohost hello", user="8", login="other", sent=None)
     chat.generate.return_value = AIReply("Forty-two.", True)
     await chat.send("!ask meaning of life?", sent=True)
     assert chat.generate.await_count == 2
@@ -472,7 +514,7 @@ async def test_opt_out_purges_only_that_viewer(chat, database):
 
 
 @pytest.mark.parametrize("stop", ["session", "disable", "failure", "cancel"])
-async def test_busy_events_drop_and_completion_always_consumes_budget(chat, stop):
+async def test_busy_events_drop_and_only_sent_replies_consume_budget(chat, stop):
     settings = AutoReplySettings(mentions=True, max_replies=1, period_seconds=60)
     chat.controller.configure(settings)
     started, release = asyncio.Event(), asyncio.Event()
@@ -502,8 +544,30 @@ async def test_busy_events_drop_and_completion_always_consumes_budget(chat, stop
         (await task).broadcaster.send_message.assert_not_awaited()
     chat.now[0] += 30
     await chat.send("cohost", user="9")
-    chat.generate.assert_awaited_once()
-    if stop != "session":
-        chat.now[0] += 30
-        await chat.send("cohost", user="9")
-        assert chat.generate.await_count == 2
+    if stop == "session":
+        chat.generate.assert_awaited_once()
+    else:
+        # Nothing was sent, so the channel is not paused.
+        assert chat.generate.await_count >= 2
+
+
+async def test_failed_or_slow_generation_does_not_pause_the_channel(chat, monkeypatch):
+    monkeypatch.setattr("app.auto_replies._AI_TIMEOUT_SECONDS", 0.01)
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+    chat.generate.return_value = AIReply("", False, "api_error")
+    await chat.send("cohost one")
+
+    async def slow(**kwargs):
+        await asyncio.sleep(1)
+        return AIReply("late", True)
+
+    chat.generate.side_effect = slow
+    message = await chat.send("cohost two", user="8")
+    message.broadcaster.send_message.assert_not_awaited()
+    chat.generate.side_effect = None
+    chat.generate.return_value = AIReply("Hi!", True)
+    await chat.send("cohost three", user="9")
+    assert chat.generate.await_count == 3
+    chat.now[0] = 1
+    await chat.send("cohost four", user="10")
+    assert chat.generate.await_count == 3

@@ -5,7 +5,7 @@ import random
 import re
 from collections import defaultdict, deque
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictInt, field_validator
 
@@ -13,6 +13,7 @@ from app.ai_user_blocks import Username
 from app.config.ai_setup import effective_ai_setup
 from app.services.ai_request_policy import PolicyDecision
 from app.services.contracts import ChatLine
+from app.services.twitch import stream_values
 from app.settings_models import SettingsModel, SingleLine
 from app.twitch.events import IncomingChatMessage
 from app.twitch.permissions import has_permission
@@ -24,6 +25,9 @@ if TYPE_CHECKING:
 
 
 _PENDING_SECONDS = 30
+# A short chat reply that arrives later than this is stale; !ask keeps the longer provider timeout.
+_AI_TIMEOUT_SECONDS = 15
+AUTO_REPLY_VERSIONS = (1, 2)
 _BufferedLine = tuple[float, str, ChatLine]
 
 
@@ -35,6 +39,15 @@ def _sent_by_bot(sent, message_id: str | None, text: str | None) -> bool:
     return any(message_id == sent_id if message_id and sent_id else text == body for sent_id, body in sent)
 
 
+def _addresses_streamer(message: IncomingChatMessage, text: str) -> bool:
+    # Local heuristic: question marks, whole second-person words in en/uk/ru, or a channel name.
+    return ("?" in text or re.search(
+        r"\b(you|your|yours|yourself|ти|ты|ви|вы|тебе|тебя|тобі|тобою|тобой|твій|твой|твоя|твоє|твое|твоё|"
+        r"твої|твои|вас|вам|вами|ваш|ваша|ваше|ваші|ваши)\b", text) is not None
+        or any(name and re.search(rf"(?<!\w){re.escape(_fold(name))}(?!\w)", text)
+               for name in (message.channel, message.channel_display_name)))
+
+
 class AutoReplySettings(SettingsModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -42,6 +55,7 @@ class AutoReplySettings(SettingsModel):
     replies: StrictBool = False
     keywords_enabled: StrictBool = False
     random_enabled: StrictBool = False
+    random_mode: Literal["skip", "answer"] = "skip"
     web_search: StrictBool = False
     keywords: list[Annotated[SingleLine, Field(max_length=80)]] = Field(default_factory=list, max_length=50)
     chance_percent: StrictInt = Field(1, ge=0, le=100)
@@ -66,25 +80,31 @@ class AutoReplySettings(SettingsModel):
                 or (self.random_enabled and self.chance_percent > 0))
 
     def payload(self) -> dict:
-        return {"version": 1, **self.model_dump()}
+        return {"version": AUTO_REPLY_VERSIONS[-1], **self.model_dump()}
 
     def match(self, message: IncomingChatMessage, bot_id: str, login: str, sent=()) -> str | None:
         streamer = bot_id == message.channel_id
-        if self.replies:
-            parent_is_bot = (message.parent_user_id == bot_id if message.parent_user_id
-                             else (message.parent_user_login or "").casefold() == login)
-            if parent_is_bot and (not streamer or _sent_by_bot(
-                    sent, message.parent_message_id, message.parent_message_body)):
-                return "replies"
+        parent_is_bot = (message.parent_user_id == bot_id if message.parent_user_id
+                         else (message.parent_user_login or "").casefold() == login)
+        if parent_is_bot and streamer:
+            parent_is_bot = _sent_by_bot(sent, message.parent_message_id, message.parent_message_body)
+        if self.replies and parent_is_bot:
+            return "replies"
         text = _fold(message.content)
         if self.mentions and not streamer and re.search(rf"(?<![\w@])@?{re.escape(login)}(?![\w@])", text):
             return "mentions"
         if self.keywords_enabled and any(re.search(rf"(?<!\w){re.escape(_fold(word))}(?!\w)", text)
                                          for word in self.keywords):
             return "keywords"
-        if self.random_enabled and random.random() < self.chance_percent / 100:
-            return "random"
-        return None
+        if not self.random_enabled or not self.chance_percent:
+            return None
+        if (message.parent_user_id or message.parent_user_login or message.parent_message_id) and not parent_is_bot:
+            return None
+        if any(target != login for target in re.findall(r"(?<!\w)@([a-z0-9_]+)", text)):
+            return None
+        if self.random_mode == "skip" and _addresses_streamer(message, text):
+            return None
+        return "random" if random.random() < self.chance_percent / 100 else None
 
 
 class AutoReplies:
@@ -300,14 +320,26 @@ class AutoReplies:
 
         self._busy[channel] = asyncio.Event()
         disabled = self._disabled
+        delivered = False
         try:
             with privacy_log_scope(True):
+                stream = {}
+                if trigger == "random":
+                    stream["addressed_to_streamer"] = True
+                    if settings.random_mode == "answer":
+                        values = await stream_values(services)
+                        stream.update(stream_title=values["title"], stream_category=values["game"])
                 chat_context = await self._chat_context(context, previous, limit)
                 if (not session.active or disabled != self._disabled or not state.ai_enabled
                         or settings is not self.settings or self._excluded(context, user_id, login)):
                     return True
-                reply = await services.ai.generate_reply(prompt=prompt, user_id=user_id, chat_context=chat_context,
-                                                         chat_login=login, web_search=settings.web_search)
+                try:
+                    async with asyncio.timeout(_AI_TIMEOUT_SECONDS):
+                        reply = await services.ai.generate_reply(
+                            prompt=prompt, user_id=user_id, chat_context=chat_context, chat_login=login,
+                            web_search=settings.web_search, **stream)
+                except TimeoutError:
+                    return True
                 if (session.active and disabled == self._disabled and state.ai_enabled
                         and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
                     if pending is not None:
@@ -315,13 +347,16 @@ class AutoReplies:
                             return True
                         self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
                     sender = context.reply_sender()
-                    if await sender.reply(reply.text) and disabled == self._disabled and channel in self._lines:
+                    delivered = await sender.reply(reply.text)
+                    if delivered and disabled == self._disabled and channel in self._lines:
                         self._lines[channel].append((self._clock(), bot_id, ChatLine(bot_login, reply.text)))
                         if bot_id == channel:
                             sent = self._sent.setdefault(channel, deque(maxlen=20))
                             sent.append((sender.last_message_id, reply.text.strip()))
         finally:
-            self._cooldowns.record_global(key, policy)
-            self._completed[channel].append(self._clock())
+            # Only a sent reply starts the channel pause and counts toward the limit.
+            if delivered:
+                self._cooldowns.record_global(key, policy)
+                self._completed[channel].append(self._clock())
             self._busy.pop(channel).set()
         return True

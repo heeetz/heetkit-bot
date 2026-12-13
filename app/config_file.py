@@ -19,6 +19,8 @@ from threading import Lock, RLock
 from app.errors import UserError
 from app.settings_recovery import _is_recovered, _unique_object
 
+SectionVersion = int | tuple[int, ...]
+
 CONFIG_VERSION = 1
 CONFIG_NAME = "config.json"
 # Section name -> the 1.6 file it replaces.
@@ -87,7 +89,7 @@ class ConfigFile:
         return document[name]
 
     def save(self, sections: dict[str, object], *, recovered: dict[str, object | None],
-             versions: dict[str, int] | None = None, drop: tuple[str, ...] = ()) -> None:
+             versions: dict[str, SectionVersion] | None = None, drop: tuple[str, ...] = ()) -> None:
         """Replace sections atomically; refuse unreadable or future files.
 
         ``recovered`` holds what each store loaded. When the stored section holds
@@ -108,7 +110,7 @@ class ConfigFile:
             write_atomic(self.path, encode({**{key: value for key, value in document.items() if key not in drop},
                                             **sections}))
 
-    def checked(self, original: bytes | None, versions: dict[str, int | None]) -> dict:
+    def checked(self, original: bytes | None, versions: dict[str, SectionVersion | None]) -> dict:
         """The stored document, refusing what a save must not overwrite.
 
         Unreadable or future files and sections with another ``version`` are refused.
@@ -125,9 +127,10 @@ class ConfigFile:
             raise repair
         for name, version in versions.items():
             current = document.get(name)
+            accepted = version if isinstance(version, tuple) else (version,)
             if version is not None and name in document and (
                     not isinstance(current, dict) or type(current.get("version")) is not int
-                    or current["version"] != version):
+                    or current["version"] not in accepted):
                 raise repair
         return document
 
@@ -160,7 +163,7 @@ class ConfigSection:
     def load(self) -> object:
         return self.file.load(self.name)
 
-    def save(self, payload: object, *, recovered: object | None, version: int | None = None) -> None:
+    def save(self, payload: object, *, recovered: object | None, version: SectionVersion | None = None) -> None:
         self.file.save({self.name: payload}, recovered={self.name: recovered},
                        versions=None if version is None else {self.name: version})
 

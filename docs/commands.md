@@ -68,7 +68,9 @@ from an allowed account. Check that the bot replies with your Twitch name.
 - Use **Aliases** for alternate names. See [command name rules](#command-name-rules).
 - Use **Per-user cooldown (seconds)** to limit repeats from one account. Use
   **Global cooldown (seconds)** to limit repeats across all accounts in the
-  channel. Both start at 0 for a new custom command.
+  channel. Both start at 0 for a new custom command. The global cooldown of
+  `!ask` and `!weather` starts only after a reply is sent, so a failed answer
+  does not block others; one `!ask` per channel is answered at a time.
 - On Server, use **Stream availability** to limit when the command runs.
   See [Server command availability](#server-command-availability).
 
@@ -510,10 +512,10 @@ a place. The next place skips the tied positions, as in 1, 1, 3. Account ID keep
 order stable when a tie reaches the entry limit.
 
 HeetKit counts ordinary messages that pass its content filters, including Shared Chat
-copies delivered to the connected channel. Command invocations, the sending account,
-matched outgoing echoes, duplicate events, opted-out accounts and configured exclusions
-are excluded. When the bot runs on the streamer's own account, the streamer's typed
-messages count; the bot's own replies still do not. Monthly collection includes offline chat while
+copies delivered to the connected channel. Command invocations, the bot's own
+replies (matched outgoing echoes), duplicate events, opted-out accounts and configured
+exclusions are excluded. Messages typed by hand on the bot's account count in any
+channel; exclude that account by name to keep it out. Monthly collection includes offline chat while
 HeetKit is connected. It continues even when the leaderboard commands are disabled.
 
 Edit either command in **Commands** to set its own trigger, aliases, access, cooldowns,

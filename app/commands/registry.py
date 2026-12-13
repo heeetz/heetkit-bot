@@ -282,6 +282,7 @@ class CommandDispatcher:
         self._message_triggers = message_triggers
         self.auto_replies = AutoReplies(cooldowns)
         self._weather_in_flight: set[str] = set()
+        self._ask_in_flight: set[str] = set()
 
     def event_scope(self, message: IncomingChatMessage):
         parsed = parse_command(message.content, self._command_prefix)
@@ -544,6 +545,8 @@ class CommandDispatcher:
                 )
             cooldown_key = f"custom:{custom.id}" if custom is not None else definition.name
             is_weather = custom is None and definition.name == "weather"
+            # A failed AI answer must not silence !ask for everyone: start its global window only once it sends.
+            is_ask = custom is None and definition.name == "ask"
             # Recheck the captured identity, even if a native namespace edit raced
             # the early ingress/dispatch lookup. Never gate by a mutable trigger.
             if self._command_id_restricted(message, services, cooldown_key):
@@ -644,6 +647,12 @@ class CommandDispatcher:
                     should_skip_cooldown = True
 
             weather_channel = None
+            ask_channel = None
+            if is_ask:
+                ask_channel = message.channel_id or message.channel.casefold()
+                if ask_channel in self._ask_in_flight:
+                    skip_outcome("cooldown")
+                    return True
             if is_weather:
                 weather_channel = message.channel_id or message.channel.casefold()
                 if weather_channel in self._weather_in_flight:
@@ -657,13 +666,13 @@ class CommandDispatcher:
                 roles = priority.roles_for(message.author) if priority is not None else ()
                 if roles:
                     cooldown = self._cooldowns.check_and_record_role(
-                        cooldown_key, roles, settings.cooldown, defer_global=is_weather)
+                        cooldown_key, roles, settings.cooldown, defer_global=is_weather or is_ask)
                 else:
                     cooldown = self._cooldowns.check_and_record(
                         command_name=cooldown_key,
                         user_id=message.author.twitch_user_id,
                         policy=settings.cooldown,
-                        defer_global=is_weather,
+                        defer_global=is_weather or is_ask,
                     )
                 if not cooldown.allowed:
                     skip_outcome("cooldown")
@@ -687,6 +696,8 @@ class CommandDispatcher:
             )
             if weather_channel is not None:
                 self._weather_in_flight.add(weather_channel)
+            if ask_channel is not None:
+                self._ask_in_flight.add(ask_channel)
             try:
                 if prepared is not None:
                     await context.send_reply(prepared)
@@ -697,6 +708,12 @@ class CommandDispatcher:
                     self._weather_in_flight.remove(weather_channel)
                     outcome = current_outcome()
                     if outcome is not None and outcome.confirmed:
+                        self._cooldowns.record_global(cooldown_key, settings.cooldown)
+                if ask_channel is not None:
+                    self._ask_in_flight.remove(ask_channel)
+                    outcome = current_outcome()
+                    # Any send attempt counts: an uncertain delivery must not let !ask be spammed.
+                    if outcome is not None and outcome.attempted and not should_skip_cooldown:
                         self._cooldowns.record_global(cooldown_key, settings.cooldown)
             operator_event(self._logger, "command.complete", "handler_completed")
             return True
