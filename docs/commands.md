@@ -68,7 +68,9 @@ from an allowed account. Check that the bot replies with your Twitch name.
 - Use **Aliases** for alternate names. See [command name rules](#command-name-rules).
 - Use **Per-user cooldown (seconds)** to limit repeats from one account. Use
   **Global cooldown (seconds)** to limit repeats across all accounts in the
-  channel. Both start at 0 for a new custom command.
+  channel. Both start at 0 for a new custom command. The global cooldown of
+  `!ask` and `!weather` starts only after a reply is sent, so a failed answer
+  does not block others; one `!ask` per channel is answered at a time.
 - On Server, use **Stream availability** to limit when the command runs.
   See [Server command availability](#server-command-availability).
 

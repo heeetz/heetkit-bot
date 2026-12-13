@@ -872,6 +872,52 @@ async def test_ask_cooldown_is_charged_only_for_a_valid_request():
     assert len(ai.calls) == 1 and limited.replies == []
 
 
+async def test_failed_ask_answer_does_not_start_the_global_cooldown():
+    registry = CommandRegistry()
+    register_ai_commands(registry)
+    ai = FakeAIService("Valid answer")
+    generate = ai.generate_reply
+    replies = iter([AIReply("", True, "api_error")])
+
+    async def flaky(*args, **kwargs):
+        reply = await generate(*args, **kwargs)
+        return next(replies, reply)
+
+    ai.generate_reply = flaky
+    services = cast(ApplicationServices, SimpleNamespace(ai=ai, ai_request_policy=AIRequestPolicy()))
+    dispatcher = build_dispatcher(registry, cooldowns=CooldownManager(clock=lambda: 100.0))
+
+    failed = FakeChatTransport("!ask what is Python?")
+    await dispatcher.dispatch(failed.message, services)
+    assert len(ai.calls) == 1 and not any("Valid" in reply for reply in failed.replies)
+    retry = weather_viewer("!ask what is asyncio?", "other")  # The asker keeps the per-user cooldown.
+    await dispatcher.dispatch(retry.message, services)
+    assert len(ai.calls) == 2 and retry.replies == ["@other Valid answer"]
+
+
+async def test_ask_while_another_answer_is_generating_is_skipped():
+    registry = CommandRegistry()
+    register_ai_commands(registry)
+    release = asyncio.Event()
+    ai = FakeAIService("Valid answer")
+    generate = ai.generate_reply
+
+    async def slow(*args, **kwargs):
+        await release.wait()
+        return await generate(*args, **kwargs)
+
+    ai.generate_reply = slow
+    services = cast(ApplicationServices, SimpleNamespace(ai=ai, ai_request_policy=AIRequestPolicy()))
+    dispatcher = build_dispatcher(registry, cooldowns=CooldownManager(clock=lambda: 100.0))
+    first = asyncio.create_task(dispatcher.dispatch(FakeChatTransport("!ask one?").message, services))
+    await asyncio.sleep(0)
+    second = FakeChatTransport("!ask two?")
+    await dispatcher.dispatch(second.message, services)
+    release.set()
+    await first
+    assert len(ai.calls) == 1 and second.replies == []
+
+
 async def test_bypass_user_bypasses_only_ask_cooldown() -> None:
     registry = CommandRegistry()
     register_ai_commands(registry)

@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
 
 _PENDING_SECONDS = 30
+# A short chat reply that arrives later than this is stale; !ask keeps the longer provider timeout.
+_AI_TIMEOUT_SECONDS = 15
 AUTO_REPLY_VERSIONS = (1, 2)
 _BufferedLine = tuple[float, str, ChatLine]
 
@@ -318,6 +320,7 @@ class AutoReplies:
 
         self._busy[channel] = asyncio.Event()
         disabled = self._disabled
+        delivered = False
         try:
             with privacy_log_scope(True):
                 stream = {}
@@ -330,8 +333,13 @@ class AutoReplies:
                 if (not session.active or disabled != self._disabled or not state.ai_enabled
                         or settings is not self.settings or self._excluded(context, user_id, login)):
                     return True
-                reply = await services.ai.generate_reply(prompt=prompt, user_id=user_id, chat_context=chat_context,
-                                                         chat_login=login, web_search=settings.web_search, **stream)
+                try:
+                    async with asyncio.timeout(_AI_TIMEOUT_SECONDS):
+                        reply = await services.ai.generate_reply(
+                            prompt=prompt, user_id=user_id, chat_context=chat_context, chat_login=login,
+                            web_search=settings.web_search, **stream)
+                except TimeoutError:
+                    return True
                 if (session.active and disabled == self._disabled and state.ai_enabled
                         and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
                     if pending is not None:
@@ -339,13 +347,16 @@ class AutoReplies:
                             return True
                         self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
                     sender = context.reply_sender()
-                    if await sender.reply(reply.text) and disabled == self._disabled and channel in self._lines:
+                    delivered = await sender.reply(reply.text)
+                    if delivered and disabled == self._disabled and channel in self._lines:
                         self._lines[channel].append((self._clock(), bot_id, ChatLine(bot_login, reply.text)))
                         if bot_id == channel:
                             sent = self._sent.setdefault(channel, deque(maxlen=20))
                             sent.append((sender.last_message_id, reply.text.strip()))
         finally:
-            self._cooldowns.record_global(key, policy)
-            self._completed[channel].append(self._clock())
+            # Only a sent reply starts the channel pause and counts toward the limit.
+            if delivered:
+                self._cooldowns.record_global(key, policy)
+                self._completed[channel].append(self._clock())
             self._busy.pop(channel).set()
         return True

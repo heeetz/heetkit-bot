@@ -171,8 +171,10 @@ Each eligible message gets one draw (1% by default). Skips use no reply budget.
 | Normal (default) | 20 s | 3 per 120 s | 60 s |
 | Often | 10 s | 6 per 120 s | 30 s |
 
-Choose **Custom** to edit these numbers under **Advanced**. Failed attempts
-count. Sent `!ask` answers count toward the channel limits. Only the latest
+Choose **Custom** to edit these numbers under **Advanced**. Only sent replies
+start the channel pause and count toward the limit; an AI error, a filtered
+answer or a generation that takes longer than 15 seconds does not. The viewer
+pause starts with every attempt. Sent `!ask` answers count toward the channel limits. Only the latest
 mention or reply to the bot can wait for a busy channel, for up to 30 seconds.
 
 **Advanced** also controls ignored bots, web search (off by default) and
