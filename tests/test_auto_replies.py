@@ -24,7 +24,7 @@ from app.utils.cooldown import CooldownManager
 
 
 def event(text, *, user="7", login="viewer", channel="20", parent=None, parent_text=None, parent_id=None,
-          badge=False, message_id="trigger-id", sent=None, sent_id=None):
+          badge=False, message_id="trigger-id", sent=True, sent_id=None):
     return SimpleNamespace(
         id=message_id, text=text, respond=AsyncMock(),
         broadcaster=SimpleNamespace(id=channel, name="channel", display_name="Стрімер",
@@ -244,12 +244,12 @@ async def test_direct_parent_is_marked_once_and_only_for_this_request(chat):
     chat.controller.configure(AutoReplySettings(replies=True, mentions=True))
     await chat.send("cohost start", sent=True)
     chat.now[0] = 60
-    await chat.send("really?", parent=SimpleNamespace(id="1", name="CoHost"), parent_text="Hello!")
+    await chat.send("really?", parent=SimpleNamespace(id="1", name="CoHost"), parent_text="Hello!", sent=None)
     previous = chat.generate.await_args.kwargs["chat_context"]
     assert previous == (ChatLine("viewer", "cohost start"), ChatLine("cohost", "Hello!", is_parent=True))
     chat.now[0] = 120
     parent = SimpleNamespace(id="8", name="other", display_name="Display")
-    await chat.send("cohost now", parent=parent, parent_text="x" * 400)
+    await chat.send("cohost now", parent=parent, parent_text="x" * 400, sent=None)
     previous = chat.generate.await_args.kwargs["chat_context"]
     assert not previous[1].is_parent
     assert previous[-1] == ChatLine("other", "x" * 300, is_parent=True)
@@ -364,7 +364,7 @@ async def test_reply_cap_uses_the_configured_period(chat):
 async def test_sent_ask_answer_shares_the_budget_and_joins_context_without_being_blocked(chat):
     chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
     chat.state.apply_command_settings("ask", send_as="reply")
-    await chat.send("cohost hello", user="8", login="other")
+    await chat.send("cohost hello", user="8", login="other", sent=None)
     chat.generate.return_value = AIReply("Forty-two.", True)
     await chat.send("!ask meaning of life?", sent=True)
     assert chat.generate.await_count == 2
@@ -514,7 +514,7 @@ async def test_opt_out_purges_only_that_viewer(chat, database):
 
 
 @pytest.mark.parametrize("stop", ["session", "disable", "failure", "cancel"])
-async def test_busy_events_drop_and_completion_always_consumes_budget(chat, stop):
+async def test_busy_events_drop_and_only_sent_replies_consume_budget(chat, stop):
     settings = AutoReplySettings(mentions=True, max_replies=1, period_seconds=60)
     chat.controller.configure(settings)
     started, release = asyncio.Event(), asyncio.Event()
@@ -544,8 +544,30 @@ async def test_busy_events_drop_and_completion_always_consumes_budget(chat, stop
         (await task).broadcaster.send_message.assert_not_awaited()
     chat.now[0] += 30
     await chat.send("cohost", user="9")
-    chat.generate.assert_awaited_once()
-    if stop != "session":
-        chat.now[0] += 30
-        await chat.send("cohost", user="9")
-        assert chat.generate.await_count == 2
+    if stop == "session":
+        chat.generate.assert_awaited_once()
+    else:
+        # Nothing was sent, so the channel is not paused.
+        assert chat.generate.await_count >= 2
+
+
+async def test_failed_or_slow_generation_does_not_pause_the_channel(chat, monkeypatch):
+    monkeypatch.setattr("app.auto_replies._AI_TIMEOUT_SECONDS", 0.01)
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+    chat.generate.return_value = AIReply("", False, "api_error")
+    await chat.send("cohost one")
+
+    async def slow(**kwargs):
+        await asyncio.sleep(1)
+        return AIReply("late", True)
+
+    chat.generate.side_effect = slow
+    message = await chat.send("cohost two", user="8")
+    message.broadcaster.send_message.assert_not_awaited()
+    chat.generate.side_effect = None
+    chat.generate.return_value = AIReply("Hi!", True)
+    await chat.send("cohost three", user="9")
+    assert chat.generate.await_count == 3
+    chat.now[0] = 1
+    await chat.send("cohost four", user="10")
+    assert chat.generate.await_count == 3
