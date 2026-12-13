@@ -545,7 +545,7 @@ class CommandDispatcher:
                 )
             cooldown_key = f"custom:{custom.id}" if custom is not None else definition.name
             is_weather = custom is None and definition.name == "weather"
-            # A failed AI answer must not silence !ask for everyone: start its global window only after a send.
+            # A failed AI answer must not silence !ask for everyone: start its global window only once it sends.
             is_ask = custom is None and definition.name == "ask"
             # Recheck the captured identity, even if a native namespace edit raced
             # the early ingress/dispatch lookup. Never gate by a mutable trigger.
@@ -712,7 +712,8 @@ class CommandDispatcher:
                 if ask_channel is not None:
                     self._ask_in_flight.remove(ask_channel)
                     outcome = current_outcome()
-                    if outcome is not None and outcome.confirmed and not should_skip_cooldown:
+                    # Any send attempt counts: an uncertain delivery must not let !ask be spammed.
+                    if outcome is not None and outcome.attempted and not should_skip_cooldown:
                         self._cooldowns.record_global(cooldown_key, settings.cooldown)
             operator_event(self._logger, "command.complete", "handler_completed")
             return True
