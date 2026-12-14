@@ -864,6 +864,11 @@ class DesktopOperations(ApplicationManagement):
     def _twitch_cleanup_requires_restart(self) -> bool:
         return self._twitch_setup.cleanup_requires_restart()
 
+    @operation(write=False, hosts=(DESKTOP,), failure="twitch_setup.lookup_failed",
+               timeout_failure="twitch_setup.lookup_failed")
+    async def lookup_twitch_user_ids(self, client_id: object, logins: object) -> dict[str, object]:
+        return await self._twitch_setup.lookup_user_ids(client_id=client_id, logins=logins)
+
     @operation(write=True, hosts=(DESKTOP,))
     def save_twitch_preset(
         self,

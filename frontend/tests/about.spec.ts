@@ -57,7 +57,7 @@ test('canceling an update restart preserves an unsaved Settings draft', async ({
   await page.goto('/tests/fixture.html')
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click()
-  const twitch = page.getByRole('main').getByRole('button', { name: 'Twitch connection', exact: true })
+  const twitch = page.getByRole('main').getByRole('button', { name: 'Connection settings', exact: true })
   await openSection(twitch)
   const channel = page.getByLabel('Target channel login')
   await channel.fill('unsaved_channel')

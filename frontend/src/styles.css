@@ -943,6 +943,11 @@ td { color: var(--text); }
 .accordion-caret { position: absolute; right: 16px; top: calc(50% - 10px); transform: rotate(0deg); transition: transform 140ms ease; }
 .accordion-trigger[aria-expanded="true"] .accordion-caret { transform: rotate(180deg); }
 .accordion-content { padding: var(--space-4); border-top: 1px solid var(--separator); }
+.accordion-static-header { padding-inline-end: var(--space-4); }
+.accordion-static-header > .accordion-title { flex: 1 1 0; min-width: 0; margin: 0; }
+.accordion-summary { padding: 0 var(--space-4) var(--space-4); }
+.accordion-summary + .accordion-header { padding-block: var(--space-3); border-top: 1px solid var(--separator); }
+.accordion-summary + .accordion-header .accordion-title { font-size: var(--font-md); font-weight: 600; }
 .help-trigger { position: relative; z-index: 3; pointer-events: auto; flex: 0 0 auto; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--separator); border-radius: 50%; color: var(--muted); background: transparent; font-size: var(--font-md); font-weight: 400; line-height: 1; cursor: help; }
 .help-trigger:hover, .help-trigger:focus-visible { color: var(--text); border-color: var(--input-border); background: var(--hover); }
 .help-tooltip ul { margin: 0; padding-inline-start: var(--space-4); }

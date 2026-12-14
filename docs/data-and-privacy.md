@@ -143,6 +143,7 @@ only; it neither removes presence nor prevents future storage.
 Playground makes real provider requests with applied instructions and filters, but
 without viewer memory, stream category or chat delivery. Results stay in memory.
 Filter Tester runs locally. Twitch receives authorization, account/channel lookups
+(including the Settings user ID lookup, whose app token stays in memory only)
 and outgoing replies. Weather sends place queries and coordinates to Open-Meteo.
 Desktop's manual update check uses GitHub's release API without profile credentials.
 Never include secrets or unnecessary personal information in chat or prompts.

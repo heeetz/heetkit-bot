@@ -190,8 +190,14 @@ class TwitchTargetModel(SettingsModel):
     channel_user_id: Annotated[TrimmedText, Field(pattern=r"^\d+$")]
 
 
+TwitchClientId = Annotated[TrimmedText, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+TwitchLogin = Annotated[StrictStr,
+    BeforeValidator(lambda value: value.strip().lower().removeprefix("@").removeprefix("#") if isinstance(value, str) else value),
+    Field(pattern=r"^[a-z0-9_]{1,25}$")]
+
+
 class TwitchIdentityModel(SettingsModel):
-    client_id: Annotated[TrimmedText, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+    client_id: TwitchClientId
     bot_username: Annotated[TrimmedText, Field(pattern=r"^[A-Za-z0-9_]{1,25}$")]
     bot_user_id: Annotated[TrimmedText, Field(pattern=r"^[0-9]{1,20}$")]
 
@@ -252,6 +258,16 @@ def _validate_preset_id(preset_id: object) -> str:
 def validate_twitch_identity(client_id: object, bot_username: object, bot_user_id: object) -> tuple[str, str, str]:
     item = parse(TwitchIdentityModel, dict(client_id=client_id, bot_username=bot_username, bot_user_id=bot_user_id))
     return item.client_id, item.bot_username.lower(), item.bot_user_id
+
+
+class TwitchLookupModel(SettingsModel):
+    client_id: TwitchClientId
+    logins: Annotated[list[TwitchLogin], Field(min_length=1, max_length=2)]
+
+
+def validate_twitch_lookup(client_id: object, logins: object) -> tuple[str, list[str]]:
+    item = parse(TwitchLookupModel, dict(client_id=client_id, logins=logins))
+    return item.client_id, list(dict.fromkeys(item.logins))
 
 
 def _validate_preset_name(display_name: object) -> str:

@@ -152,7 +152,7 @@ test('switching the Server language preserves a settings draft and persists acro
   await server(page)
   await signIn(page)
   await navigate(page, 'Settings')
-  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Twitch connection', exact: true }))
+  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Connection settings', exact: true }))
   await page.getByLabel('Target channel login', { exact: true }).fill('unsaved_channel')
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('combobox', { name: 'Interface language' }).click()
   await page.getByRole('option', { name: 'Українська', exact: true }).click()

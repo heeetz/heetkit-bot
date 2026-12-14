@@ -20,7 +20,7 @@
 .twitch-secret-field .credential-actions { margin-top: var(--space-1); gap: var(--space-2); }
 .twitch-secret-field .credential-actions > button { min-width: 0; min-height: 40px; white-space: normal; }
 .twitch-secret-field p { margin: 0; }
-.settings-application-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--separator); }
+.settings-application-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4) var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--separator); }
 .settings-application-footer > .secondary { max-width: 100%; min-height: 40px; text-align: center; white-space: normal; }
 .settings-callback { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .settings-callback > div { display: grid; gap: var(--space-1); min-width: 0; flex: 1; }
@@ -47,9 +47,11 @@
 .twitch-settings-list > .twitch-settings-group { grid-column: 1 / -1; }
 .twitch-settings-list > .twitch-connection-summary, .twitch-settings-list > .twitch-application-disclosure { grid-column: 1 / -1; }
 .twitch-settings-list > .twitch-settings-group + .twitch-settings-group { padding-top: 0; border-top: 0; }
-.twitch-settings-group[aria-labelledby$="target-heading"] { padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
-.twitch-settings-group[aria-labelledby$="bot-heading"] { padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
+.twitch-settings-list > .twitch-settings-group[aria-labelledby$="target-heading"] { padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
+.twitch-settings-list > .twitch-settings-group[aria-labelledby$="bot-heading"] { padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
 .twitch-application-disclosure .accordion-header { padding-block: var(--space-2); }
+.twitch-application-disclosure .accordion-title { font-size: var(--font-xl); }
+.twitch-application-disclosure .accordion-heading { min-width: min(100%, 220px); }
 .twitch-application-disclosure .accordion-content { padding: var(--space-4); }
 .twitch-target-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6) var(--space-4); align-items: start; }
 .target-preset-editor { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: var(--space-2); min-width: 0; }
@@ -65,12 +67,6 @@
 .target-switch-row > div { display: grid; gap: var(--space-1); min-width: 0; flex: 1 1 224px; }
 .target-switch-row > div > p { margin: 0; }
 .target-switch-row > button { flex: 0 0 auto; white-space: nowrap; }
-.secret-actions-menu { position: relative; display: grid; justify-items: end; min-width: 0; }
-.secret-actions-menu summary { display: inline-flex; align-items: center; min-height: var(--control-height); padding: 0 var(--space-6) 0 var(--space-3); border: 1px solid var(--separator); border-radius: var(--radius-md); cursor: pointer; color: var(--text); background: var(--hover); font-weight: 600; }
-.secret-actions-menu summary::after { right: var(--space-3); width: 8px; height: 8px; top: calc(50% - 5px); }
-.secret-actions-menu-items { position: static; display: grid; gap: var(--space-1); min-width: 0; max-width: 100%; margin-top: var(--space-2); padding: var(--space-1); border: 1px solid var(--separator); border-radius: var(--radius-md); background: var(--panel); }
-.secret-actions-menu:not([open]) > .secret-actions-menu-items { display: none; }
-.secret-actions-menu-items button { justify-content: flex-start; }
 .twitch-application-heading { justify-content: space-between; }
 .settings-application-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-3); }
 .settings-application-fields > .form-field:first-child { display: grid; grid-column: 1; grid-row: 1 / span 2; grid-template-rows: 30px 40px; align-content: start; }
@@ -79,8 +75,10 @@
 .settings-application-fields > .twitch-secret-field { display: contents; }
 .settings-application-fields > .twitch-secret-field .twitch-secret-label { grid-column: 2; grid-row: 1; }
 .settings-application-fields > .twitch-secret-field > input { grid-column: 2; grid-row: 2; }
-.settings-application-fields > .twitch-secret-field > .credential-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; margin-top: 0; }
+.settings-application-fields > .twitch-secret-field > .credential-actions { grid-column: 2; grid-row: 3; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; margin-top: 0; }
 .settings-application-fields > .twitch-secret-field > p { grid-column: 1 / -1; }
+/* The effect note sits right under Client ID, level with the secret buttons. */
+.settings-application-fields > .twitch-secret-field > p.settings-hint { grid-column: 1; grid-row: 3; align-self: center; }
 .twitch-save-section { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-4); }
 .twitch-save-section > h3 { grid-column: 1; grid-row: 1; }
 .twitch-save-section > .settings-actions { grid-column: 2; grid-row: 1; margin: 0; }
@@ -92,7 +90,7 @@
   .twitch-save-section > .settings-actions { grid-column: 1; grid-row: auto; }
   .twitch-settings-list > .twitch-settings-group[aria-labelledby$="application-heading"],
   .twitch-settings-list > .twitch-settings-group[aria-labelledby$="actions-heading"] { grid-column: auto; }
-  .twitch-settings-group[aria-labelledby$="bot-heading"], .twitch-settings-group[aria-labelledby$="target-heading"] { padding: var(--space-3); }
+  .twitch-settings-list > .twitch-settings-group[aria-labelledby$="bot-heading"], .twitch-settings-list > .twitch-settings-group[aria-labelledby$="target-heading"] { padding: var(--space-3); }
   .settings-application-fields > .twitch-secret-field > .credential-actions { justify-content: flex-start; }
 }
 @media (max-width: 720px) {
@@ -100,7 +98,8 @@
   .settings-application-fields > .form-field:first-child { grid-column: 1; grid-row: auto; }
   .settings-application-fields > .twitch-secret-field .twitch-secret-label,
   .settings-application-fields > .twitch-secret-field > input { grid-column: 1; grid-row: auto; }
-  .settings-application-fields > .twitch-secret-field > .credential-actions { grid-column: 1; }
+  .settings-application-fields > .twitch-secret-field > .credential-actions,
+  .settings-application-fields > .twitch-secret-field > p.settings-hint { grid-column: 1; grid-row: auto; }
   .settings-application-box { padding: 0; }
   .settings-application-footer > :last-child { justify-self: stretch; }
 }

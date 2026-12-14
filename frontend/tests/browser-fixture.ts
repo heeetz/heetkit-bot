@@ -174,6 +174,10 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       result = { ok: true }
     }
     if (path === '/v1/ops/discover_ai_models') result = { ok: true, provider_id: body?.provider, models: ['deepseek-flash'] }
+    if (path === '/v1/ops/lookup_twitch_user_ids') {
+      const known: Record<string, string> = { testbot: '100', testchannel: '200', newbot: '101', newchannel: '201', otherchannel: '301' }
+      result = { ok: true, user_ids: Object.fromEntries((body!.logins as string[]).filter((login) => known[login]).map((login) => [login, known[login]])) }
+    }
     if (path === '/v1/ops/update_server_twitch_settings') {
       Object.assign(twitch, {
         client_id: body!.client_id,
