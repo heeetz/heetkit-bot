@@ -115,6 +115,7 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   update_app_settings: (start_minimized, minimize_to_tray, close_to_tray, auto_start_bot) => call('update_app_settings', { start_minimized, minimize_to_tray, close_to_tray, auto_start_bot }),
   get_twitch_settings: () => call('get_twitch_settings'),
   update_twitch_settings: (target_channel, target_channel_user_id, selected_preset_id, client_id, bot_username, bot_user_id) => call('update_twitch_settings', { target_channel, target_channel_user_id, selected_preset_id, client_id, bot_username, bot_user_id }),
+  lookup_twitch_user_ids: (client_id, logins) => call('lookup_twitch_user_ids', { client_id, logins }),
   save_twitch_preset: (preset_id, display_name, target_channel, target_channel_user_id) => call('save_twitch_preset', { preset_id, display_name, target_channel, target_channel_user_id }),
   delete_twitch_preset: (preset_id) => call('delete_twitch_preset', { preset_id }),
   switch_server_twitch_preset: (preset_id) => call('switch_server_twitch_preset', { preset_id }),

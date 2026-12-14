@@ -94,7 +94,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const target = page.locator('#twitch-settings')
-      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
+      await openSection(target.getByRole('button', { name: 'Connection settings', exact: true }))
       await target.getByRole('combobox', { name: 'Saved channel', exact: true }).click()
       await page.getByRole('option', { name: 'New saved channel', exact: true }).click()
       await target.getByLabel('Target channel login', { exact: true }).fill('otherchannel')
@@ -126,7 +126,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       expect(await readFile(join(profile, 'auth', 'twitchio_tokens.json'), 'utf8')).toContain('synthetic-refresh')
       await page.reload()
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await openSection(target.getByRole('button', { name: 'Twitch connection', exact: true }))
+      await openSection(target.getByRole('button', { name: 'Connection settings', exact: true }))
       await expect(target.getByRole('combobox', { name: 'Saved channel', exact: true })).toContainText('Renamed channel (active)')
       await expect(target.getByLabel('Target channel login', { exact: true })).toHaveValue('otherchannel')
       await target.getByRole('button', { name: 'Delete saved channel', exact: true }).click()

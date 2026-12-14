@@ -3,9 +3,9 @@
 Connect HeetKit so it can read chat and reply in your channel. You need a target
 channel, a Twitch account to send as, and a Twitch Developer application. The bot
 can send as the broadcaster or as a separate account. A separate account needs
-the moderator role in the target channel. Have the login and numeric Twitch user
-ID for each account ready. The login is the account name without `@` or a URL.
-If you need an ID, use a Twitch user ID lookup that accepts the account login.
+the moderator role in the target channel. Have the login of each account ready:
+the account name without `@` or a URL. HeetKit finds the numeric Twitch user IDs
+from the logins once the application's Client ID and secret are saved.
 The account that registers the application needs two-factor authentication.
 
 On Desktop, start HeetKit. On Server, open and sign in to the
@@ -14,47 +14,46 @@ Desktop profile.
 
 ## Save the details in HeetKit
 
-Open **Settings > Twitch connection** on Desktop or Server.
+Open **Settings > Twitch connection** on Desktop or Server. The connection status
+stays on top of the card; **Connection settings** below it opens the fields. The
+sections are numbered in the order you fill them in.
 
-1. Open **Settings**.
-2. Expand **Twitch connection**, then **Twitch application**.
-3. Copy **OAuth callback URL**. **Setup guide**
+1. Open **Settings** and expand **Connection settings**, then **1. Twitch application**.
+2. Copy **OAuth callback URL**. **Setup guide**
    opens the same flow in HeetKit, including the callback URL for this installation.
-4. Select **Open Twitch Developer Console**.
-5. Start registering a **Confidential** application. Follow
+3. Select **Open Twitch Developer Console**.
+4. Start registering a **Confidential** application. Follow
    [Twitch's registration guide](https://dev.twitch.tv/docs/authentication/register-app/).
-6. Add the copied URL under **OAuth Redirect URLs**. Desktop uses
+5. Add the copied URL under **OAuth Redirect URLs**. Desktop uses
    `http://localhost:4343/oauth/callback`. Server uses the URL shown in Settings.
    If you use both, register both. The scheme, host, port and path must match.
-7. Copy the Client ID after you create the application.
-8. Paste the ID into **Client ID** in **Twitch application**.
-9. Enter **Bot account login**.
-10. Enter the matching **Bot account user ID**.
-11. Enter **Target channel login**.
-12. Enter the broadcaster's numeric ID in **Target channel user ID**.
-13. In **Save and authorize**, save the fields.
+6. Copy the Client ID after you create the application and paste it into **Client ID**.
+7. Select **New Secret** on the application's **Manage** page in Twitch.
+   Generating a replacement invalidates the previous secret. Treat it like a password.
+8. Paste the secret into **Twitch client secret**.
+   - **Desktop:** select **Add secret & restart** or **Replace secret & restart**
+     to save and apply the secret and any pending identity changes. Use **Add secret**
+     or **Replace secret** to defer applying it. **Restart now** in Settings or on
+     Dashboard applies saved pending changes. HeetKit asks before discarding drafts
+     in other editors and reopens with the bot's previous run intent.
+   - **Server:** select **Add secret** or **Replace secret**. The panel applies the
+     change immediately, stops the session and clears authorization.
+9. In **2. Bot account**, enter **Bot account login**. HeetKit fills
+   **Bot account user ID** shortly after you stop typing.
+10. In **3. Channel**, enter **Target channel login**; **Target channel user ID**
+    fills the same way. If a login is not found, HeetKit says so under the ID field.
+    You can still type an ID by hand.
+11. In **Save and authorize**, save the fields. Any ID still blank is looked up
+    first, so the logins alone are enough.
 
-    - **Desktop:** Select **Save for later** if you are also about to add the
-      secret. For an identity-only change, select **Save & restart** to apply it now.
-    - **Server:** Select **Save Twitch settings**. Changing the Client ID or bot
+    - **Desktop:** select **Save & restart** to apply a new Client ID or bot account.
+    - **Server:** select **Save Twitch settings**. Changing the Client ID or bot
       identity stops the current session and clears local authorization.
 
-14. Select **New Secret** on the application's **Manage** page in Twitch.
-    Generating a replacement invalidates the previous secret. Treat it like a password.
-15. Paste the secret into **Twitch client secret**.
-16. On Desktop, select **Add secret & restart** or **Replace secret & restart**
-    to save and apply the secret and any pending identity changes. Use **Add secret**
-    or **Replace secret** to defer applying it. **Restart now** in Settings or on
-    Dashboard applies saved pending changes. HeetKit asks before discarding drafts
-    in other editors and reopens with the bot's previous run intent.
-17. On Server, select **Add secret** or **Replace secret**. The panel applies the
-    change immediately, stops the session and clears authorization. Authorize the
-    account again through Settings.
-
-On either host, **Test saved secret** checks the saved application credentials.
-To remove a saved secret or remove it and restart on Desktop, open **Secret actions**.
-After applying the setup, check the bot account and target in **Twitch connection**,
-and the secret status in **Twitch application**. Then authorize the bot account.
+On either host, **Test saved secret** checks the saved application credentials and
+**Delete** removes a saved secret. After applying the setup, check the bot account
+and target in the status tiles, and the secret status in **1. Twitch application**.
+Then authorize the bot account.
 
 ## Give the bot channel access, then connect
 

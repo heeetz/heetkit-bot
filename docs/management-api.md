@@ -357,6 +357,7 @@ with `{}`.
 
 | Operation | Arguments | Notes |
 |---|---|---|
+| `lookup_twitch_user_ids` | `client_id`, `logins` (1-2 logins) | returns `user_ids` (login -> numeric ID; unknown logins left out) through an in-memory app token of that Client ID and the saved secret; Desktop has the same operation |
 | `save_twitch_preset` | `preset_id` (`null` creates), `display_name`, `channel`, `channel_user_id` | stores a unique named target without applying it |
 | `delete_twitch_preset` | `preset_id` | deletes the preset without changing target or connectivity |
 | `switch_server_twitch_preset` | `preset_id` | explicitly applies the stored target through controlled shutdown and mode reconciliation, retaining bot credentials and OAuth |

@@ -301,6 +301,10 @@ class ServerOperations:
         return await self.api.setup.save_twitch(client_id=client_id, bot_username=bot_username,
             bot_user_id=bot_user_id, channel=channel, channel_user_id=channel_user_id)
 
+    @operation(write=False, hosts=SERVER_ONLY, passthrough_errors=True)
+    async def lookup_twitch_user_ids(self, client_id, logins):
+        return await self.api.setup.lookup_user_ids(client_id=client_id, logins=logins)
+
     @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
     def save_twitch_preset(self, preset_id, display_name, channel, channel_user_id):
         return self.api.setup.save_preset(preset_id=preset_id, display_name=display_name,
