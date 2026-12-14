@@ -13,9 +13,11 @@ from pydantic import SecretStr
 from twitchio.exceptions import HTTPException
 
 from app.errors import UserError, error_result
-from app.app_settings import TwitchSettings, validate_twitch_identity, validate_twitch_settings
+from app.app_settings import (
+    TwitchSettings, validate_twitch_identity, validate_twitch_lookup, validate_twitch_settings,
+)
 from app.config.settings import TwitchConfigurationError
-from app.credentials import CredentialError, CredentialName
+from app.credentials import TWITCH_TOKEN_URL, CredentialError, CredentialName
 from app.runtime_paths import RuntimePaths
 from app.server_credentials import ServerCredentialManager, ServerCredentialStore
 from app.twitch.client import (
@@ -256,6 +258,7 @@ class TwitchSetup:
         self.secret_requires_restart = False
         self.authorized_account = None
         self.authorization_status = "missing"
+        self._lookup_token = None  # (client_id, secret, app token) of the last user lookup
         if isinstance(oauth, ServerOAuth):
             self.authorization_status = "not_verified" if self.token_path.is_file() else "missing"
             oauth.setup = self
@@ -283,6 +286,48 @@ class TwitchSetup:
         self.oauth._clear_timer()
         self.oauth.pending = None
         self.authorization_status, self.authorized_account = "missing", None
+
+    async def lookup_user_ids(self, *, client_id, logins):
+        """Twitch user IDs for logins through an app token of the draft Client ID and saved secret.
+
+        Logins Twitch does not know are left out of ``user_ids``.
+        """
+        try:
+            client_id, logins = validate_twitch_lookup(client_id, logins)
+        except UserError as error:
+            raise CredentialError(error.code, **error.params) from None
+        secret = self.credentials.effective_value(CredentialName.TWITCH_CLIENT_SECRET) if self.credentials else None
+        if not secret:
+            raise CredentialError("twitch_setup.lookup_needs_application")
+        http = self.runtime.application.http_client
+        for attempt in range(2):
+            cached = self._lookup_token
+            try:
+                if cached is None or cached[:2] != (client_id, secret):
+                    response = await http.post(TWITCH_TOKEN_URL, data={"client_id": client_id,
+                        "client_secret": secret, "grant_type": "client_credentials"})
+                    if response.status_code in {400, 401, 403}:
+                        raise CredentialError("twitch_setup.lookup_application_rejected")
+                    response.raise_for_status()
+                    cached = self._lookup_token = (client_id, secret, str(response.json()["access_token"]))
+                response = await http.get("https://api.twitch.tv/helix/users", params=[("login", login) for login in logins],
+                    headers={"Client-Id": client_id, "Authorization": "Bearer " + cached[2]})
+                if response.status_code == 401 and attempt == 0:
+                    self._lookup_token = None  # Expired or revoked app token: get a new one once.
+                    continue
+                response.raise_for_status()
+                users = response.json()["data"]
+            except CredentialError:
+                raise
+            except Exception as error:
+                # Only the error type is logged, never a response or the secret.
+                if self.logger:
+                    self.logger.warning("Twitch user lookup failed error_type=%s", type(error).__name__)
+                raise CredentialError("twitch_setup.lookup_failed") from None
+            found = {str(user.get("login", "")).lower(): str(user.get("id", "")) for user in users}
+            return {"ok": True, "user_ids": {login: found[login] for login in logins
+                                             if found.get(login, "").isdigit()}}
+        raise CredentialError("twitch_setup.lookup_application_rejected")
 
     def _save_preset(self, preset_id, display_name, channel, channel_user_id, *, update_target=True):
         return self.store.save_twitch_preset(preset_id=preset_id, display_name=display_name,

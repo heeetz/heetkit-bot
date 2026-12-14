@@ -86,15 +86,6 @@ export default function TwitchSetupInstructions({ headingId, host, callback, cal
       <div className="command-dialog-panels">
         <p tabIndex={-1} data-editor-focus>{text.intro}</p>
         <ol>
-          <li><strong>{text.accountsTitle}</strong>
-            <ul>
-              <li>{rich(text.botLogin, { field: s(all.twitch.botLogin) })}</li>
-              <li>{rich(text.targetLogin, { field: s(all.twitch.targetLogin) })}</li>
-              <li>{text.lookUp}</li>
-              <li>{rich(text.ids, { bot: s(all.twitch.botUserId), target: s(all.twitch.targetUserId) })}</li>
-            </ul>
-            <p>{text.noAt}</p>
-          </li>
           <li><strong>{text.registerTitle}</strong>
             <ul>
               <li>{text.register[0]}</li>
@@ -119,11 +110,6 @@ export default function TwitchSetupInstructions({ headingId, host, callback, cal
             <ul>
               <li>{rich(text.manage, { manage: s('Manage') })}</li>
               <li>{rich(text.clientId, { field: s(desktop ? all.twitch.clientIdAria : 'Client ID') })}</li>
-            </ul>
-          </li>
-          <li><strong>{text.secretTitle}</strong>
-            <ul>
-              <li>{rich(text.saveStep, { section: s(text.saveSection), button: s(desktop ? all.twitch.saveForLater : all.twitch.saveTwitch) })}</li>
               <li>{rich(text.newSecret, { manage: s('Manage'), newSecret: s('New Secret') })}</li>
               <li>{rich(text.paste, { field: s(all.secret.label) })}</li>
               {desktop ? <>
@@ -134,6 +120,15 @@ export default function TwitchSetupInstructions({ headingId, host, callback, cal
                 <li>{text.serverExternal}</li>
               </>}
             </ul>
+          </li>
+          <li><strong>{text.accountsTitle}</strong>
+            <ul>
+              <li>{rich(text.botLogin, { field: s(all.twitch.botLogin) })}</li>
+              <li>{rich(text.targetLogin, { field: s(all.twitch.targetLogin) })}</li>
+              <li>{rich(text.lookUp, { bot: s(all.twitch.botUserId), target: s(all.twitch.targetUserId) })}</li>
+              <li>{rich(text.saveStep, { section: s(text.saveSection), button: s(desktop ? all.twitch.saveRestart : all.twitch.saveTwitch) })}</li>
+            </ul>
+            <p>{text.noAt}</p>
           </li>
           <li><strong>{text.accessTitle}</strong>
             <ul>

@@ -56,9 +56,9 @@ Server management must remain private, for example over Tailscale or an SSH tunn
 ## Getting started
 
 1. Install HeetKit or extract the portable ZIP.
-2. In **Settings > Twitch connection**, enter the Twitch application, bot account
-   and target channel details. Save the client secret separately; restart Desktop
-   when prompted. Follow [Twitch setup](docs/twitch-setup.md) for registration and consent.
+2. In **Settings > Twitch connection**, fill in the numbered sections: the Twitch
+   application (Client ID and secret), then the bot account and channel logins.
+   HeetKit finds the user IDs itself; restart Desktop when prompted. Follow [Twitch setup](docs/twitch-setup.md) for registration and consent.
 3. Start/connect the bot and authorize the configured bot account. Wait for
    **Connected**: a running process alone does not prove chat is ready.
 4. Optionally open **AI > AI setup**, connect a provider key, choose a model and save.

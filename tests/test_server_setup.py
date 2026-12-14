@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import aiohttp
+import httpx
 import pytest
 from aiohttp import web
 from yarl import URL
@@ -286,6 +287,43 @@ async def test_credential_updates_persist_clear_validate_and_never_export(api, m
     assert (await call("/v1/ops/remove_credential", {"name": "gemini_api_key"}))[0] == 200
     assert server.runtime.application.settings.gemini_api_key is None
     assert credential_manager(Settings()).effective_value(CredentialName.GEMINI_API_KEY) is None
+
+
+async def test_user_id_lookup_needs_the_secret_and_reuses_one_app_token(api, monkeypatch):
+    server, call = api
+    lookup = {"client_id": "draft-client", "logins": ["@NewBot", "#newchannel"]}
+    status, result = await call("/v1/ops/lookup_twitch_user_ids", lookup)
+    assert status == 400 and result["error_code"] == "twitch_setup.lookup_needs_application"
+    assert (await call("/v1/ops/replace_credential", {"name": "twitch_client_secret", "value": "synthetic-secret"}))[0] == 200
+    http, requests, expired = server.runtime.application.http_client, [], [True]
+    async def post(url, **kwargs):
+        requests.append(("token", kwargs["data"]["client_id"], kwargs["data"]["client_secret"]))
+        return httpx.Response(200, json={"access_token": f"app-{len(requests)}"}, request=httpx.Request("POST", url))
+    async def get(url, **kwargs):
+        requests.append(("users", kwargs["headers"]["Client-Id"], kwargs["headers"]["Authorization"], kwargs["params"]))
+        if expired.pop() if expired else False:
+            return httpx.Response(401, request=httpx.Request("GET", url))
+        return httpx.Response(200, json={"data": [{"login": "newbot", "id": "101"}]}, request=httpx.Request("GET", url))
+    monkeypatch.setattr(http, "post", post)
+    monkeypatch.setattr(http, "get", get)
+    for _ in range(2):
+        status, result = await call("/v1/ops/lookup_twitch_user_ids", lookup)
+        # An unknown login is left out instead of failing the whole lookup.
+        assert status == 200 and result["user_ids"] == {"newbot": "101"}
+    # The draft Client ID is used; a rejected token is replaced once, then reused.
+    assert [request[:3] for request in requests] == [
+        ("token", "draft-client", "synthetic-secret"), ("users", "draft-client", "Bearer app-1"),
+        ("token", "draft-client", "synthetic-secret"), ("users", "draft-client", "Bearer app-3"),
+        ("users", "draft-client", "Bearer app-3")]
+    assert requests[1][3] == [("login", "newbot"), ("login", "newchannel")]
+    for invalid in ({"client_id": "draft-client", "logins": []}, {"client_id": "draft-client", "logins": ["not valid"]},
+                    {"client_id": "", "logins": ["newbot"]}):
+        assert (await call("/v1/ops/lookup_twitch_user_ids", invalid))[0] == 400
+    async def unreachable(url, **kwargs):
+        raise httpx.ConnectError("offline")
+    monkeypatch.setattr(http, "get", unreachable)
+    status, result = await call("/v1/ops/lookup_twitch_user_ids", lookup)
+    assert status == 400 and result["error_code"] == "twitch_setup.lookup_failed"
 
 
 @pytest.mark.parametrize("value", [None, 4, "", "x" * 8193, "line\nbreak", "key\x00secret", "ключ"])

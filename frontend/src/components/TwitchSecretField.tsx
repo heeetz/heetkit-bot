@@ -3,6 +3,7 @@ import type { CredentialInfo } from '../bridge'
 import HelpTip from './HelpTip'
 import { useCatalog } from '../i18n/core'
 import { settingsText } from '../i18n/settings'
+import { common as commonText } from '../i18n/common'
 
 interface TwitchSecretFieldProps {
   credential?: CredentialInfo
@@ -17,6 +18,7 @@ interface TwitchSecretFieldProps {
 export default function TwitchSecretField({ credential, value, busy, host, onChange, onAction }: TwitchSecretFieldProps) {
   const id = useId()
   const text = useCatalog(settingsText).secret
+  const common = useCatalog(commonText)
   const configured = Boolean(credential?.configured)
   const external = credential?.managed === false
   const disabled = Boolean(busy) || !credential
@@ -41,13 +43,7 @@ export default function TwitchSecretField({ credential, value, busy, host, onCha
       <button className="secondary" disabled={disabled || external || !value.trim()} onClick={() => onAction('replace')}>{busy === 'twitch_client_secret:replace' ? text.saving : configured ? text.replace : text.add}</button>
       {host === 'desktop' && value.trim() && <button className="primary" disabled={disabled || external} onClick={() => onAction('replace', true)}>{configured ? text.replaceRestart : text.addRestart}</button>}
       <button className="secondary" disabled={disabled || !configured} onClick={() => onAction('test')}>{busy === 'twitch_client_secret:test' ? text.testing : text.test}</button>
-      {removable && <details className="disclosure secret-actions-menu">
-        <summary>{text.actions}</summary>
-        <div className="secret-actions-menu-items">
-          <button className="ghost destructive" disabled={disabled} onClick={() => onAction('remove')}>{busy === 'twitch_client_secret:remove' ? text.removing : text.remove}</button>
-          {host === 'desktop' && <button className="ghost destructive" disabled={disabled} onClick={() => onAction('remove', true)}>{text.removeRestart}</button>}
-        </div>
-      </details>}
+      {removable && <button className="ghost destructive" aria-label={text.remove} disabled={disabled} onClick={() => onAction('remove')}>{busy === 'twitch_client_secret:remove' ? text.removing : common.delete}</button>}
     </div>
     {host === 'server' && <p className="settings-hint" id={`${id}-effect`}>{external
       ? text.serverExternal

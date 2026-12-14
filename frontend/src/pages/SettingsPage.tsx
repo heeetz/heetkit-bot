@@ -25,6 +25,7 @@ import { restartDesktop, useRestartDraft } from '../desktopRestart'
 import { common as commonText } from '../i18n/common'
 import { catalogFor, useCatalog, useI18n } from '../i18n/core'
 import { settingsText } from '../i18n/settings'
+import { resolveTwitchIds, useTwitchIdAutofill, type TwitchIdLookup } from '../useTwitchUserIds'
 
 interface SettingsPageProps {
   active: boolean
@@ -131,6 +132,16 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     setError('')
     setNotice('')
   }
+  const updateLogin = (field: 'botUsername' | 'channel', idField: 'botUserId' | 'channelUserId', value: string) => {
+    updateDraft(field, value)
+    updateDraft(idField, '')  // The old ID belongs to the old login; the lookup fills the new one.
+  }
+  const lookupClientId = twitchDraft.clientId || setup?.twitch.client_id || ''
+  const botLookup = useTwitchIdAutofill(lookupClientId, twitchDraft.botUsername, twitchDraft.botUserId,
+    (botUserId) => setTwitchDraft((current) => ({ ...current, botUserId })))
+  const channelLookup = useTwitchIdAutofill(lookupClientId, twitchDraft.channel, twitchDraft.channelUserId,
+    (channelUserId) => setTwitchDraft((current) => ({ ...current, channelUserId })))
+  const notFound = (login: string) => fmt(tw.idNotFound, { login })
   const run = async (label: string, action: () => Promise<void>) => {
     setBusy(label)
     setError('')
@@ -167,7 +178,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
   }
   const saveTwitchSettings = () => run('twitch:save', async () => {
     const channel = twitchDraft.channel.trim().replace(/^#/, '')
-    const values = { ...twitchDraft, channel }
+    const [botUserId, channelUserId] = await resolveTwitchIds(lookupClientId,
+      [[twitchDraft.botUsername, twitchDraft.botUserId], [channel, twitchDraft.channelUserId]], notFound)
+    const values = { ...twitchDraft, channel, botUserId, channelUserId }
     if (!values.clientId.trim() || !values.botUsername.trim() || !values.botUserId.trim() || !channel || !values.channelUserId.trim()) {
       throw new Error(text.enterSetup)
     }
@@ -194,7 +207,8 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     setNotice(text.selectionOnly)
   }
   const savePreset = (update: boolean) => run('preset:save', async () => {
-    const result = await (await waitForBridge()).save_twitch_preset(update ? selectedPresetId : null, presetName.trim(), twitchDraft.channel.trim(), twitchDraft.channelUserId.trim())
+    const [channelUserId] = await resolveTwitchIds(lookupClientId, [[twitchDraft.channel, twitchDraft.channelUserId]], notFound)
+    const result = await (await waitForBridge()).save_twitch_preset(update ? selectedPresetId : null, presetName.trim(), twitchDraft.channel.trim(), channelUserId)
     if (!result.ok) throw new Error(result.error ?? all.desktop.presetSaveFailed)
     await refresh(false)
     setSelectedPresetId(result.preset_id ?? '')
@@ -285,9 +299,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
 
   return <div className="settings-layout">
     <FeedbackToast error={error} notice={notice} onDismiss={() => { setError(''); setNotice('') }} />
-    <Accordion id="twitch-settings" title={tw.title} helpLabel={tw.helpLabel} description={<ul>{tw.serverHelp.map((item) => <li key={item}>{item}</li>)}</ul>} className="settings-page server-settings-page">
-      {!setup ? <><p className="muted">{text.loading}</p>{error && <button className="secondary" onClick={() => setRetry((current) => current + 1)}>{text.retry}</button>}</> : <div className="settings-list twitch-settings-list">
-        <section className="twitch-connection-summary" aria-label={tw.statusLabel}>
+    <Accordion id="twitch-settings" title={tw.title} helpLabel={tw.helpLabel} description={<ul>{tw.serverHelp.map((item) => <li key={item}>{item}</li>)}</ul>} className="settings-page server-settings-page"
+      toggleLabel={tw.settingsToggle} summary={!setup ? <><p className="muted">{text.loading}</p>{error && <button className="secondary" onClick={() => setRetry((current) => current + 1)}>{text.retry}</button>}</>
+        : <section className="twitch-connection-summary" aria-label={tw.statusLabel}>
           <TwitchSetupInstructions compact headingId="server-twitch-setup" host="server" callback={setup.twitch.oauth_callback_url} callbackMode={setup.twitch.authorization_mode} />
           <div className="twitch-status-grid">
             <div><span>{tw.connection}</span><strong className={status?.twitch_connected ? 'status-good' : ''}>{status ? twitchConnectionLabel(status.twitch_connection_state) : setup.twitch.connected ? common.connection.connected : setup.twitch.running ? common.connection.connecting : common.connection.stopped}</strong></div>
@@ -295,40 +309,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
             <div><span>{tw.authorizedAccount}</span><strong>{setup.twitch.authorized_account || tw.notAuthorized}</strong></div>
             <div><span>{tw.targetChannel}</span><strong>{setup.twitch.active_channel || common.notConfigured}</strong></div>
           </div>
-        </section>
-        <section className="twitch-settings-group" aria-labelledby="server-twitch-bot-heading">
-          <h3 id="server-twitch-bot-heading">{tw.botAccount}</h3>
-          <div className="twitch-field-pair">
-            <label className="form-field">{tw.botLogin}<input disabled={Boolean(busy)} value={twitchDraft.botUsername} maxLength={25} onChange={(event) => updateDraft('botUsername', event.target.value)} /></label>
-            <label className="form-field">{tw.botUserId}<input disabled={Boolean(busy)} inputMode="numeric" value={twitchDraft.botUserId} maxLength={20} onChange={(event) => updateDraft('botUserId', event.target.value)} /></label>
-          </div>
-        </section>
-        <section className="twitch-settings-group" aria-labelledby="server-twitch-target-heading">
-          <h3 id="server-twitch-target-heading">{tw.targetChannel}</h3>
-          <div className="twitch-target-fields">
-            <label className="form-field target-saved-channel">{tw.savedChannel}<Select aria-label={tw.savedChannel} value={selectedPresetId} disabled={Boolean(busy)} onChange={selectPreset} options={[{ value: '', label: tw.newSavedChannel }, ...(setup.twitch.presets ?? []).map((preset) => ({ value: preset.id, label: preset.id === setup.twitch.active_preset_id ? fmt(tw.activePreset, { name: preset.display_name }) : preset.display_name }))]} /></label>
-            <div className="target-preset-editor">
-              <label className="form-field">{tw.savedChannelName}<input value={presetName} maxLength={80} disabled={Boolean(busy)} onChange={(event) => { draftDirty.current = true; setPresetName(event.target.value) }} /></label>
-              <div className="preset-actions">
-                <button className="secondary" aria-label={selectedPreset ? tw.updateSavedChannel : tw.saveNewChannel} disabled={Boolean(busy) || !presetName.trim()} onClick={() => void savePreset(Boolean(selectedPreset))}>{selectedPreset ? tw.update : common.save}</button>
-                <button className="ghost destructive" aria-label={tw.deleteSavedChannel} disabled={Boolean(busy) || !selectedPreset} onClick={deletePreset}>{common.delete}</button>
-              </div>
-            </div>
-            <label className="form-field target-channel-login">{tw.targetLogin}<input disabled={Boolean(busy)} value={twitchDraft.channel} maxLength={25} onChange={(event) => updateDraft('channel', event.target.value)} /></label>
-            <label className="form-field target-channel-id">{tw.targetUserId}<input disabled={Boolean(busy)} inputMode="numeric" value={twitchDraft.channelUserId} maxLength={20} onChange={(event) => updateDraft('channelUserId', event.target.value)} /></label>
-          </div>
-          <div className="target-switch-row">
-            <div>
-              <p className="settings-hint">{tw.selectionHint}</p>
-              <p className="target-channel-state"><span>{tw.activeChannel}</span><strong>{setup.twitch.active_channel || common.notConfigured}</strong>{targetChanged && <><span>{tw.draftTarget}</span><strong>{twitchDraft.channel || common.notConfigured}</strong></>}</p>
-            </div>
-            <button className="primary" disabled={Boolean(busy) || !selectedPreset || identityChanged || presetEdited || !targetChanged} onClick={switchPreset}>{tw.switchPreset}</button>
-          </div>
-          {identityChanged && <p className="settings-hint">{tw.identityChangedHint}</p>}
-          {presetEdited && <p className="settings-hint">{tw.presetEditedHint}</p>}
-          {(targetChanged || identityChanged || presetEdited) && <button className="secondary" disabled={Boolean(busy)} onClick={() => void confirmDiscardPreset().then((yes) => { if (yes) void run('twitch:discard', () => refresh()) })}>{tw.discardEdits}</button>}
-        </section>
-        <Accordion id="twitch-application" title={tw.application} badges={<span className={`state-pill ${twitchCredential?.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential?.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
+        </section>}>
+      {setup && <div className="settings-list twitch-settings-list">
+        <Accordion id="twitch-application" title={`1. ${tw.application}`} badges={<span className={`state-pill ${twitchCredential?.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential?.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
           <div className="settings-application-box">
             <div className="settings-application-fields">
               <label className="form-field"><span className="application-field-label">Client ID</span><input disabled={Boolean(busy)} value={twitchDraft.clientId} maxLength={128} onChange={(event) => updateDraft('clientId', event.target.value)} /></label>
@@ -341,6 +324,38 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
           </div>
           {setup.twitch.management_url && <div className="oauth-callback"><span>{tw.managementUrl}</span><code>{setup.twitch.management_url}</code></div>}
         </Accordion>
+        <section className="twitch-settings-group" aria-labelledby="server-twitch-bot-heading">
+          <h3 id="server-twitch-bot-heading">2. {tw.botAccount}</h3>
+          <div className="twitch-field-pair">
+            <label className="form-field">{tw.botLogin}<input disabled={Boolean(busy)} value={twitchDraft.botUsername} maxLength={25} onChange={(event) => updateLogin('botUsername', 'botUserId', event.target.value)} /></label>
+            <label className="form-field">{tw.botUserId}<input disabled={Boolean(busy)} inputMode="numeric" value={twitchDraft.botUserId} maxLength={20} placeholder={tw.idAutomatic} onChange={(event) => updateDraft('botUserId', event.target.value)} /><IdLookupHint lookup={botLookup} /></label>
+          </div>
+        </section>
+        <section className="twitch-settings-group" aria-labelledby="server-twitch-target-heading">
+          <h3 id="server-twitch-target-heading">3. {tw.targetChannel}</h3>
+          <div className="twitch-target-fields">
+            <label className="form-field target-saved-channel">{tw.savedChannel}<Select aria-label={tw.savedChannel} value={selectedPresetId} disabled={Boolean(busy)} onChange={selectPreset} options={[{ value: '', label: tw.newSavedChannel }, ...(setup.twitch.presets ?? []).map((preset) => ({ value: preset.id, label: preset.id === setup.twitch.active_preset_id ? fmt(tw.activePreset, { name: preset.display_name }) : preset.display_name }))]} /></label>
+            <div className="target-preset-editor">
+              <label className="form-field">{tw.savedChannelName}<input value={presetName} maxLength={80} disabled={Boolean(busy)} onChange={(event) => { draftDirty.current = true; setPresetName(event.target.value) }} /></label>
+              <div className="preset-actions">
+                <button className="secondary" aria-label={selectedPreset ? tw.updateSavedChannel : tw.saveNewChannel} disabled={Boolean(busy) || !presetName.trim()} onClick={() => void savePreset(Boolean(selectedPreset))}>{selectedPreset ? tw.update : common.save}</button>
+                <button className="ghost destructive" aria-label={tw.deleteSavedChannel} disabled={Boolean(busy) || !selectedPreset} onClick={deletePreset}>{common.delete}</button>
+              </div>
+            </div>
+            <label className="form-field target-channel-login">{tw.targetLogin}<input disabled={Boolean(busy)} value={twitchDraft.channel} maxLength={25} onChange={(event) => updateLogin('channel', 'channelUserId', event.target.value)} /></label>
+            <label className="form-field target-channel-id">{tw.targetUserId}<input disabled={Boolean(busy)} inputMode="numeric" value={twitchDraft.channelUserId} maxLength={20} placeholder={tw.idAutomatic} onChange={(event) => updateDraft('channelUserId', event.target.value)} /><IdLookupHint lookup={channelLookup} /></label>
+          </div>
+          <div className="target-switch-row">
+            <div>
+              <p className="settings-hint">{tw.selectionHint}</p>
+              <p className="target-channel-state"><span>{tw.activeChannel}</span><strong>{setup.twitch.active_channel || common.notConfigured}</strong>{targetChanged && <><span>{tw.draftTarget}</span><strong>{twitchDraft.channel || common.notConfigured}</strong></>}</p>
+            </div>
+            <button className="primary" disabled={Boolean(busy) || !selectedPreset || identityChanged || presetEdited || !targetChanged} onClick={switchPreset}>{tw.switchPreset}</button>
+          </div>
+          {identityChanged && <p className="settings-hint">{tw.identityChangedHint}</p>}
+          {presetEdited && <p className="settings-hint">{tw.presetEditedHint}</p>}
+          {(targetChanged || identityChanged || presetEdited) && <button className="secondary" disabled={Boolean(busy)} onClick={() => void confirmDiscardPreset().then((yes) => { if (yes) void run('twitch:discard', () => refresh()) })}>{tw.discardEdits}</button>}
+        </section>
         <section className="twitch-settings-group twitch-save-section">
           <h3>{tw.saveAndAuthorize}</h3>
 
@@ -511,6 +526,12 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
     setError('')
     setNotice('')
   }
+  const lookupClientId = twitchDraft?.client_id || twitchSaved?.client_id || ''
+  const botLookup = useTwitchIdAutofill(lookupClientId, twitchDraft?.bot_username ?? '', twitchDraft?.bot_user_id ?? '',
+    (bot_user_id) => setTwitchDraft((current) => current && { ...current, bot_user_id }))
+  const channelLookup = useTwitchIdAutofill(lookupClientId, twitchDraft?.target_channel ?? '', twitchDraft?.target_channel_user_id ?? '',
+    (target_channel_user_id) => setTwitchDraft((current) => current && { ...current, target_channel_user_id }))
+  const notFound = (login: string) => fmt(tw.idNotFound, { login })
 
   const openTwitchLink = async (destination: 'twitch_developer_console' | 'twitch_authorization') => {
     setBusy(`external:${destination}`)
@@ -616,7 +637,14 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
       return
     }
     const channel = twitchDraft.target_channel.trim().replace(/^#/, '')
-    const channelUserId = twitchDraft.target_channel_user_id.trim()
+    let botUserId: string, channelUserId: string
+    try {
+      [botUserId, channelUserId] = await resolveTwitchIds(lookupClientId,
+        [[twitchDraft.bot_username, twitchDraft.bot_user_id], [channel, twitchDraft.target_channel_user_id]], notFound)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : text.twitchSaveFailed)
+      return
+    }
     if (!channel || /\s/.test(channel)) {
       setError(text.channelInvalid)
       return
@@ -645,7 +673,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
         selectedPresetId,
         twitchDraft.client_id,
         twitchDraft.bot_username,
-        twitchDraft.bot_user_id,
+        botUserId,
       )
       if (!savedResult.ok) {
         throw new Error(savedResult.error ?? text.twitchSaveFailed)
@@ -708,11 +736,13 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
     setNotice('')
     try {
       const api = await waitForBridge()
+      const [channelUserId] = await resolveTwitchIds(lookupClientId,
+        [[twitchDraft.target_channel, twitchDraft.target_channel_user_id]], notFound)
       const result = await api.save_twitch_preset(
         twitchDraft.selected_preset_id,
         name,
         twitchDraft.target_channel,
-        twitchDraft.target_channel_user_id,
+        channelUserId,
       )
       if (!result.ok) {
         throw new Error(result.error ?? text.presetSaveFailed)
@@ -777,8 +807,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
   }
 
   const runSecretAction = async (action: 'replace' | 'remove' | 'test', restart = false) => {
-    if (action === 'remove' && !await confirm({ ...(restart ? text.confirmRemoveRestart : text.confirmRemoveLater),
-      confirmLabel: restart ? all.secret.removeRestart : common.remove, danger: true })) return
+    if (action === 'remove' && !await confirm({ ...text.confirmRemoveLater, confirmLabel: common.remove, danger: true })) return
     setBusy(`twitch_client_secret:${action}`)
     setError(''); setNotice('')
     let restarting = false
@@ -890,48 +919,21 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
         description={<ul>{tw.desktopHelp.map((item) => <li key={item}>{item}</li>)}</ul>}
         badges={twitchDirty && <span className="mini-badge dirty-badge">{tw.edited}</span>}
         className="settings-page"
+        toggleLabel={tw.settingsToggle}
+        summary={!twitchDraft ? <p className="muted">{text.loadingTwitch}</p>
+          : <section className="twitch-connection-summary" aria-label={tw.statusLabel}>
+          <TwitchSetupInstructions compact headingId="desktop-twitch-setup" host="desktop" callback={twitchDraft.oauth_callback_url} />
+          <div className="twitch-status-grid">
+            <div><span>{tw.connection}</span><strong className={status?.twitch_connected ? 'status-good' : ''}>{status ? twitchConnectionLabel(status.twitch_connection_state) : twitchDraft.connected ? common.connection.connected : twitchDraft.running ? common.connection.connecting : common.connection.stopped}</strong></div>
+            <div><span>{tw.authorization}</span><strong>{twitchAuthorizationStatus}</strong></div>
+            <div><span>{tw.activeBotAccount}</span><strong>{status?.account || common.notConfigured}</strong></div>
+            <div><span>{tw.activeChannel}</span><strong title={twitchDraft.active_channel}>{twitchDraft.active_channel || common.notConfigured}</strong></div>
+          </div>
+        </section>}
       >
-        {!twitchDraft ? <p className="muted">{text.loadingTwitch}</p> : (
+        {twitchDraft && (
           <div className="settings-list twitch-settings-list">
-            <section className="twitch-connection-summary" aria-label={tw.statusLabel}>
-              <TwitchSetupInstructions compact headingId="desktop-twitch-setup" host="desktop" callback={twitchDraft.oauth_callback_url} />
-              <div className="twitch-status-grid">
-                <div><span>{tw.connection}</span><strong className={status?.twitch_connected ? 'status-good' : ''}>{status ? twitchConnectionLabel(status.twitch_connection_state) : twitchDraft.connected ? common.connection.connected : twitchDraft.running ? common.connection.connecting : common.connection.stopped}</strong></div>
-                <div><span>{tw.authorization}</span><strong>{twitchAuthorizationStatus}</strong></div>
-                <div><span>{tw.activeBotAccount}</span><strong>{status?.account || common.notConfigured}</strong></div>
-                <div><span>{tw.activeChannel}</span><strong title={twitchDraft.active_channel}>{twitchDraft.active_channel || common.notConfigured}</strong></div>
-              </div>
-            </section>
-            <section className="twitch-settings-group" aria-labelledby="twitch-bot-heading">
-              <h3 id="twitch-bot-heading">{tw.botAccount}</h3>
-              <div className="twitch-field-pair">
-                <label className="form-field">
-                  <span>{tw.botLogin}</span>
-                  <input value={twitchDraft.bot_username} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ bot_username: event.target.value })} placeholder="bot_name" />
-                </label>
-                <label className="form-field">
-                  <span>{tw.botUserId}</span>
-                  <input inputMode="numeric" value={twitchDraft.bot_user_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ bot_user_id: event.target.value })} placeholder="123456789" />
-                </label>
-              </div>
-            </section>
-            <section className="twitch-settings-group" aria-labelledby="twitch-target-heading">
-              <h3 id="twitch-target-heading">{tw.targetChannel}</h3>
-              <div className="twitch-target-fields">
-                <label className="form-field target-saved-channel">{tw.savedChannel}<Select aria-label={tw.savedChannel} value={twitchDraft.selected_preset_id ?? ''} onChange={selectTwitchPreset} disabled={Boolean(busy)} options={[{ value: '', label: tw.unsavedTarget }, ...twitchDraft.presets.map((preset) => ({ value: preset.id, label: preset.id === twitchDraft.active_preset_id ? fmt(tw.activePreset, { name: preset.display_name }) : preset.display_name }))]} /></label>
-                <div className="target-preset-editor">
-                  <label className="form-field">{tw.savedChannelName}<input value={presetName} onChange={(event) => { setPresetName(event.target.value); setError(''); setNotice('') }} placeholder={tw.presetPlaceholder} disabled={Boolean(busy)} /></label>
-                  <div className="preset-actions">
-                    <button className="secondary" aria-label={twitchDraft.selected_preset_id ? tw.updateSavedChannel : tw.saveChannel} disabled={Boolean(busy) || !presetName.trim()} onClick={() => void saveTwitchPreset()}>{busy === 'twitch:preset-save' ? tw.savingDots : twitchDraft.selected_preset_id ? tw.update : common.save}</button>
-                    <button className="ghost destructive" aria-label={tw.deleteSavedChannel} disabled={Boolean(busy) || !twitchDraft.selected_preset_id} onClick={() => void deleteTwitchPreset()}>{busy === 'twitch:preset-delete' ? tw.deletingDots : common.delete}</button>
-                  </div>
-                </div>
-                <label className="form-field target-channel-login">{tw.targetLogin}<input value={twitchDraft.target_channel} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ target_channel: event.target.value })} placeholder="channel_name" /></label>
-                <label className="form-field target-channel-id">{tw.targetUserId}<input inputMode="numeric" value={twitchDraft.target_channel_user_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ target_channel_user_id: event.target.value })} placeholder="123456789" /></label>
-              </div>
-              <p className="target-channel-state"><span>{tw.activeChannel}</span><strong>{twitchDraft.active_channel || common.notConfigured}</strong>{draftRequiresReconnect && <><span>{tw.draftTarget}</span><strong>{twitchDraft.target_channel || common.notConfigured}</strong></>}</p>
-            </section>
-            <Accordion id="twitch-application" title={tw.application} badges={twitchCredential && <span className={`state-pill ${twitchCredential.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
+            <Accordion id="twitch-application" title={`1. ${tw.application}`} badges={twitchCredential && <span className={`state-pill ${twitchCredential.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
               <div className="settings-application-box">
                 <div className="settings-application-fields">
                   <label className="form-field"><span className="application-field-label">Client ID</span><input aria-label={tw.clientIdAria} value={twitchDraft.client_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ client_id: event.target.value })} placeholder={tw.clientIdPlaceholder} /></label>
@@ -943,6 +945,36 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
                 </div>
               </div>
             </Accordion>
+            <section className="twitch-settings-group" aria-labelledby="twitch-bot-heading">
+              <h3 id="twitch-bot-heading">2. {tw.botAccount}</h3>
+              <div className="twitch-field-pair">
+                <label className="form-field">
+                  <span>{tw.botLogin}</span>
+                  <input value={twitchDraft.bot_username} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ bot_username: event.target.value, bot_user_id: '' })} placeholder="bot_name" />
+                </label>
+                <label className="form-field">
+                  <span>{tw.botUserId}</span>
+                  <input inputMode="numeric" value={twitchDraft.bot_user_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ bot_user_id: event.target.value })} placeholder={tw.idAutomatic} />
+                  <IdLookupHint lookup={botLookup} />
+                </label>
+              </div>
+            </section>
+            <section className="twitch-settings-group" aria-labelledby="twitch-target-heading">
+              <h3 id="twitch-target-heading">3. {tw.targetChannel}</h3>
+              <div className="twitch-target-fields">
+                <label className="form-field target-saved-channel">{tw.savedChannel}<Select aria-label={tw.savedChannel} value={twitchDraft.selected_preset_id ?? ''} onChange={selectTwitchPreset} disabled={Boolean(busy)} options={[{ value: '', label: tw.unsavedTarget }, ...twitchDraft.presets.map((preset) => ({ value: preset.id, label: preset.id === twitchDraft.active_preset_id ? fmt(tw.activePreset, { name: preset.display_name }) : preset.display_name }))]} /></label>
+                <div className="target-preset-editor">
+                  <label className="form-field">{tw.savedChannelName}<input value={presetName} onChange={(event) => { setPresetName(event.target.value); setError(''); setNotice('') }} placeholder={tw.presetPlaceholder} disabled={Boolean(busy)} /></label>
+                  <div className="preset-actions">
+                    <button className="secondary" aria-label={twitchDraft.selected_preset_id ? tw.updateSavedChannel : tw.saveChannel} disabled={Boolean(busy) || !presetName.trim()} onClick={() => void saveTwitchPreset()}>{busy === 'twitch:preset-save' ? tw.savingDots : twitchDraft.selected_preset_id ? tw.update : common.save}</button>
+                    <button className="ghost destructive" aria-label={tw.deleteSavedChannel} disabled={Boolean(busy) || !twitchDraft.selected_preset_id} onClick={() => void deleteTwitchPreset()}>{busy === 'twitch:preset-delete' ? tw.deletingDots : common.delete}</button>
+                  </div>
+                </div>
+                <label className="form-field target-channel-login">{tw.targetLogin}<input value={twitchDraft.target_channel} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ target_channel: event.target.value, target_channel_user_id: '' })} placeholder="channel_name" /></label>
+                <label className="form-field target-channel-id">{tw.targetUserId}<input inputMode="numeric" value={twitchDraft.target_channel_user_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ target_channel_user_id: event.target.value })} placeholder={tw.idAutomatic} /><IdLookupHint lookup={channelLookup} /></label>
+              </div>
+              <p className="target-channel-state"><span>{tw.activeChannel}</span><strong>{twitchDraft.active_channel || common.notConfigured}</strong>{draftRequiresReconnect && <><span>{tw.draftTarget}</span><strong>{twitchDraft.target_channel || common.notConfigured}</strong></>}</p>
+            </section>
             <section className="twitch-settings-group twitch-save-section" aria-labelledby="twitch-actions-heading">
               <h3 id="twitch-actions-heading">{tw.saveAndAuthorize}</h3>
               {pendingRestart && <div className="setup-callout">
@@ -1009,4 +1041,13 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
       {confirmation}
     </div>
   )
+}
+
+function IdLookupHint({ lookup }: { lookup: TwitchIdLookup }) {
+  const tw = useCatalog(settingsText).twitch
+  const { fmt } = useI18n()
+  const message = lookup.state === 'searching' ? tw.idSearching
+    : lookup.state === 'not_found' ? fmt(tw.idNotFound, { login: lookup.login })
+    : lookup.state === 'failed' ? lookup.error : ''
+  return message ? <span className={lookup.state === 'searching' ? 'settings-hint' : 'inline-error'} role="status">{message}</span> : null
 }

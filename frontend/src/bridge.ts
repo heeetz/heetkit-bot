@@ -786,6 +786,7 @@ export interface PythonApi {
   update_app_settings(startMinimized: boolean, minimizeToTray: boolean, closeToTray: boolean, autoStartBot: boolean): Promise<ActionResult>
   get_twitch_settings(): Promise<TwitchSettingsResponse>
   update_twitch_settings(targetChannel: string, targetChannelUserId: string, selectedPresetId?: string | null, clientId?: string, botUsername?: string, botUserId?: string): Promise<ActionResult>
+  lookup_twitch_user_ids(clientId: string, logins: string[]): Promise<TwitchUserLookupResult>
   save_twitch_preset(presetId: string | null, displayName: string, targetChannel: string, targetChannelUserId: string): Promise<TwitchPresetActionResult>
   delete_twitch_preset(presetId: string): Promise<ActionResult>
   reconnect_twitch(): Promise<ActionResult>
@@ -831,6 +832,11 @@ export interface ActionResult {
   /** Stable code of a known backend message; the UI shows it in the selected language. */
   error_code?: string
   error_params?: Record<string, string>
+}
+
+export interface TwitchUserLookupResult extends ActionResult {
+  /** Lowercase login -> numeric user ID; unknown logins are left out. */
+  user_ids?: Record<string, string>
 }
 
 export interface TwitchPresetActionResult extends ActionResult {
