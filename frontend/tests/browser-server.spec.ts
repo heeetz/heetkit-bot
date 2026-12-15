@@ -179,7 +179,7 @@ for (const host of ['127.0.0.1', '127.0.0.2']) {
       await expect(page.locator('#filters-words textarea')).toHaveValue('real browser saved rule')
       await page.getByRole('dialog', { name: 'Edit filters', exact: true }).getByRole('button', { name: 'Close editor' }).click()
       expect(errors).toEqual([])
-      const ended = page.waitForResponse('**/v1/session/logout')
+      const ended = page.waitForResponse('**/v1/session/logout_all')
       await page.getByRole('button', { name: 'Sign out on all devices', exact: true }).click()
       expect((await ended).ok()).toBe(true)
       await expect(page.getByRole('heading', { name: 'Sign in to server' })).toBeVisible()
