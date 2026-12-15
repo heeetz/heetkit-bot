@@ -250,6 +250,7 @@ export interface AnnouncementInfo extends AnnouncementInput {
 export interface AnnouncementsResponse {
   ok: boolean
   announcements: AnnouncementInfo[]
+  revision?: string
   error?: string
 }
 
@@ -733,7 +734,7 @@ export interface PythonApi {
   get_message_triggers(): Promise<ChatReactionsResponse>
   save_message_triggers(triggers: ChatReaction[], revision: string): Promise<ChatReactionsResponse>
   get_announcements(): Promise<AnnouncementsResponse>
-  save_announcements(announcements: AnnouncementInput[]): Promise<ActionResult>
+  save_announcements(announcements: AnnouncementInput[], revision?: string): Promise<ActionResult>
   get_filters(): Promise<FiltersResponse>
   get_ai_status(): Promise<AIStatus>
   get_analytics(days?: number): Promise<AnalyticsResponse>
@@ -795,13 +796,14 @@ export interface PythonApi {
   get_ai_provider_settings(): Promise<AIProviderSettingsResponse>
   get_ai_setup(): Promise<AISetupResponse>
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
+  save_ai_shared_instructions(text: string | null): Promise<ActionResult>
   get_auto_replies(): Promise<AutoReplyResponse>
   save_auto_replies(settings: AutoReplySettings): Promise<AutoReplyResponse>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>
   set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
   get_command_sets(): Promise<CommandSetsResponse>
   select_command_set(key: string): Promise<CommandSetsResponse>
-  copy_command_set(target: string, confirmed: boolean): Promise<CommandSetsResponse>
+  copy_command_set(target: string, confirmed: boolean, source?: string): Promise<CommandSetsResponse>
   get_cooldown_priority(): Promise<ActionResult & { roles?: CooldownPriority }>
   set_cooldown_priority(roles: CooldownPriority): Promise<ActionResult & { roles?: CooldownPriority }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>

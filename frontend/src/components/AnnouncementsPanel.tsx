@@ -97,6 +97,8 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
   const availabilityOptions = availabilityValues.map((value) => ({ value, label: text.availability[value] }))
   const availabilityInline: Labels = text.availabilityInline
   const [saved, setSaved] = useState<AnnouncementInfo[] | null>(null)
+  // The list revision this panel last loaded; a save based on an older one is refused.
+  const savedRevision = useRef<string | undefined>(undefined)
   const [draft, setDraft] = useState<Draft | null>(null)
   const baseline = useRef('')
   const revision = useRef(0)
@@ -121,6 +123,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
         const result = await api.get_announcements()
         if (!mounted || started !== revision.current || writing.current) return
         if (!result.ok || !Array.isArray(result.announcements)) throw new Error(catalogFor(commandsText).announcements.loadFailed)
+        savedRevision.current = result.revision
         setSaved(result.announcements)
         setLoadError('')
       } catch {
@@ -153,7 +156,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     setNotice('')
     try {
       const api = await waitForBridge()
-      const result = await api.save_announcements(payload)
+      const result = await api.save_announcements(payload, savedRevision.current)
       if (!result.ok) throw new Error(result.error || text.saveFailed)
       // The write has committed. Until fresh IDs load, prevent a retry or a new
       // collection write based on stale rows from duplicating/removing that save.
@@ -161,6 +164,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
       setSaved(null)
       const refreshed = await api.get_announcements()
       if (!refreshed.ok) throw new Error(text.statusFailed)
+      savedRevision.current = refreshed.revision
       setSaved(refreshed.announcements)
       setDraft(null)
       setNotice(success)

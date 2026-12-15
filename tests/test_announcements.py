@@ -41,6 +41,17 @@ def test_announcement_constraints_report_fields_without_writing(tmp_path, change
     assert not path.exists()
 
 
+def test_save_based_on_an_older_list_is_refused(tmp_path):
+    from app.errors import UserError
+    store = AnnouncementStore(ConfigFile(tmp_path / "announcements.json"))
+    store.save([entry()])
+    loaded = store.revision()
+    store.save([{**store.list()[0].to_json(), "enabled": False}], revision=loaded)
+    with pytest.raises(UserError, match="Announcements changed"):
+        store.save([entry()], revision=loaded)
+    assert store.list()[0].enabled is False
+
+
 @pytest.fixture
 async def rig(tmp_path):
     now = [0.0]

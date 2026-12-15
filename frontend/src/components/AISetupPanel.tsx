@@ -237,7 +237,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   }
   const saveInstructions = () => void run('instructions', async () => {
     if (!saved) return
-    const result = await (await waitForBridge()).save_ai_setup({ ...saved, shared_instructions: instructions })
+    const result = await (await waitForBridge()).save_ai_shared_instructions(instructions)
     if (!result.ok) throw new Error(result.error || text.sharedFailed)
     const settings = await load()
     if (!settings) return

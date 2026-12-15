@@ -111,7 +111,8 @@ async def test_announcements_authenticated_settings_status_and_shared_monitor(ap
     from uuid import uuid4
     server, call = api
     assert (await call("POST", "/v1/ops/get_announcements", headers={"Authorization": ""}))[0] == 401
-    assert (await call("POST", "/v1/ops/get_announcements"))[1] == {"ok": True, "announcements": []}
+    loaded = (await call("POST", "/v1/ops/get_announcements"))[1]
+    assert loaded["ok"] and loaded["announcements"] == [] and len(loaded["revision"]) == 64
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 60, "min_messages": 1,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
@@ -436,6 +437,12 @@ async def test_ai_setup_save_reload_validation_and_guide_use_authenticated_share
     settings["shared_instructions"] = "🙂" * 20000
     assert (await call("POST", "/v1/ops/save_ai_setup", json={"settings": settings}))[1]["ok"]
     assert (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]["shared_instructions"] == "🙂" * 20000
+    # Saving only the instructions keeps a model another editor saved meanwhile.
+    settings["max_answer_length"] = 150
+    assert (await call("POST", "/v1/ops/save_ai_setup", json={"settings": settings}))[1]["ok"]
+    assert (await call("POST", "/v1/ops/save_ai_shared_instructions", json={"text": "Only text"}))[1]["ok"]
+    saved = (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]
+    assert (saved["shared_instructions"], saved["max_answer_length"]) == ("Only text", 150)
 
 
 async def test_auto_reply_settings_follow_the_loaded_channel(api):

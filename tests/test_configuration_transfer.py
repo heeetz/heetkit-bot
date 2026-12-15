@@ -1070,6 +1070,8 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
 
     assert management.copy_command_set("200", False)["ok"] is False
     assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    # The confirmed source must still be the loaded set.
+    assert management.copy_command_set("200", True, "200")["error_code"] == "management.command_set_changed_review_copy"
     restrictions = transfer.restrictions
     restrictions.save({"username": "guestviewer", "command_ids": [], "expires_at": None, "note": "", "scope": "channel"},
                       channel_id="300", user_id="555", valid_command_ids=set())
