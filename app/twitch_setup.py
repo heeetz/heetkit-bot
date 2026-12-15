@@ -74,7 +74,6 @@ class ServerOAuth:
             self.outcome = (self.pending[0], "expired")
             self.pending = None
             self._clear_timer()
-            self.setup.policy.resume_after_setup()
 
     def _clear_timer(self):
         if self._expiry_timer is not None:
@@ -98,7 +97,6 @@ class ServerOAuth:
             self.pending = None
             self.outcome = (owner, "cancelled")
             self._clear_timer()
-            self.setup.policy.resume_after_setup()
         return {"ok": True}
 
     async def begin(self, owner):
@@ -106,27 +104,23 @@ class ServerOAuth:
         if self.pending is not None and self.pending[0] != owner:
             raise CredentialError("server_setup.another_administrator_authorizing_twitch_wait_completion")
         self.setup.settings.validate_twitch_configuration()
-        await self.setup.policy.suspend_for_setup()
         self._clear_timer()
         self.pending = None
         self.outcome = None
+        # The running bot and its token stay untouched until Twitch returns a code:
+        # an abandoned or refused attempt changes nothing.
+        # Surface an invalid application secret before sending the user to
+        # Twitch. This uses the existing bounded provider credential test.
+        await self.setup.test_credential(CredentialName.TWITCH_CLIENT_SECRET)
+        bot = self.setup._bot()
         try:
-            # Surface an invalid application secret before sending the user to
-            # Twitch. This uses the existing bounded provider credential test.
-            await self.setup.test_credential(CredentialName.TWITCH_CLIENT_SECRET)
-            self.setup._invalidate_authorization()
-            bot = self.setup._bot()
-            try:
-                state = secrets.token_urlsafe(32)
-                url = bot.http.get_authorization_url(scopes=OAUTH_SCOPES, state=state,
-                    redirect_uri=self.redirect_uri, force_verify=True)["url"]
-            finally:
-                await bot.close(save_tokens=False)
-            self.pending = (owner, state, monotonic() + OAUTH_STATE_TTL_SECONDS)
-            self._expiry_timer = asyncio.get_running_loop().call_later(OAUTH_STATE_TTL_SECONDS, self._expire)
-        except BaseException:
-            self.setup.policy.resume_after_setup()
-            raise
+            state = secrets.token_urlsafe(32)
+            url = bot.http.get_authorization_url(scopes=OAUTH_SCOPES, state=state,
+                redirect_uri=self.redirect_uri, force_verify=True)["url"]
+        finally:
+            await bot.close(save_tokens=False)
+        self.pending = (owner, state, monotonic() + OAUTH_STATE_TTL_SECONDS)
+        self._expiry_timer = asyncio.get_running_loop().call_later(OAUTH_STATE_TTL_SECONDS, self._expire)
         return {"ok": True, "url": url, "expires_in": int(OAUTH_STATE_TTL_SECONDS)}
 
     def pending_callback(self, query_string):
@@ -172,12 +166,20 @@ class ServerOAuth:
         self._clear_timer()
         self.outcome = (owner, "failed")
         operation = "callback_response"
+        previous = self.setup.authorization_status, self.setup.authorized_account
+        manual_running = self.setup.policy.desired_running and self.setup.runtime.bot_active
+        suspended = token_written = False
         try:
             if "error" in query:
                 raise CredentialError("server_setup.twitch_authorization_denied_select_connect_twitch")
             code = query.get("code", [""])[0]
             if not code or len(code) > 4096 or not code.isascii() or any(ord(c) < 33 for c in code):
                 raise CredentialError("server_setup.callback_has_no_valid_authorization_code")
+            # Stop the bot only now: its close flushes the old token before the new one is saved.
+            # A failed exchange keeps the old token, which still belongs to the saved account.
+            operation = "runtime_suspension"
+            await self.setup.policy.suspend_for_setup()
+            suspended = True
             operation = "client_create"
             bot = self.setup._bot()
             persisted = False
@@ -211,6 +213,7 @@ class ServerOAuth:
                         raise CredentialError("server_setup.initiating_session_authorization_attempt_expired_sign")
                     bot._tokens_loaded = True
                     operation = "token_persistence"
+                    token_written = True
                     await bot.save_tokens()
                     persisted = True
             finally:
@@ -236,16 +239,24 @@ class ServerOAuth:
             self.setup.authorization_status, self.setup.authorized_account = "verified", self.setup.settings.twitch_bot_username
             self.outcome = (owner, "completed")
         except (CredentialError, asyncio.CancelledError) as error:
-            self.setup.authorization_status = "validation_failed"
+            self._failed(previous, token_written)
             _oauth_failure(operation, error)
             raise
         except Exception as error:
-            self.setup.authorization_status = "validation_failed"
+            self._failed(previous, token_written)
             _oauth_failure(operation, error)
             raise CredentialError("server_setup.twitch_authorization_failed_during_see_private", operation=str(operation)) from None
         finally:
-            self.setup.policy.resume_after_setup()
+            if suspended:
+                self.setup.policy.resume_after_setup(manual_running=manual_running)
         return {"ok": True}
+
+    def _failed(self, previous, token_written):
+        # An attempt that never wrote a token leaves the saved authorization as it was.
+        if token_written or not self.setup.token_path.is_file():
+            self.setup.authorization_status = "validation_failed"
+        else:
+            self.setup.authorization_status, self.setup.authorized_account = previous
 
 
 class TwitchSetup:
@@ -275,7 +286,7 @@ class TwitchSetup:
     def require_ready(self) -> None:
         self.oauth._expire()
         self.settings.validate_twitch_configuration()
-        if self.oauth.pending is not None or not self.token_path.is_file():
+        if not self.token_path.is_file():
             raise CredentialError("server_setup.complete_connect_twitch_settings_before_connecting")
 
     def _invalidate_authorization(self) -> None:
