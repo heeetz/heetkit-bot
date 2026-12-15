@@ -15,10 +15,10 @@ const listeners = new Set<() => void>()
 const activeRequests = new Set<AbortController>()
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43,128}$/
 // A tab session survives reload in sessionStorage; "remember" keeps it in
-// localStorage for the server's sliding 30 days. Both are origin-scoped (port too).
+// localStorage for the server's sliding seven days. Both are origin-scoped (port too).
 const STORAGE_KEY = 'heetkit.session'
 const TAB_SESSION_SECONDS = 3600
-const REMEMBER_SECONDS = 30 * 86400
+const REMEMBER_SECONDS = 7 * 86400
 const storages = () => { try { return [window.sessionStorage, window.localStorage] } catch { return [] } }
 const forgetToken = () => { for (const storage of storages()) { try { storage.removeItem(STORAGE_KEY) } catch { /* Unavailable storage holds nothing. */ } } }
 
@@ -118,11 +118,11 @@ const validExpiry = (value: unknown, maximum: number): value is number =>
 export async function loginBrowserSession(adminToken: string, remember = false): Promise<void> {
   if (!TOKEN_PATTERN.test(adminToken)) throw new Error(transport().invalidToken)
   const generation = sessionGeneration
-  const result = await request<{ ok: boolean; token?: string; expires_in?: number }>('POST', '/v1/session', adminToken, remember ? { remember: true } : {})
+  const result = await request<ActionResult & { token?: string; expires_in?: number }>('POST', '/v1/session', adminToken, remember ? { remember: true } : {})
   if (generation !== sessionGeneration) return
   if (!result.ok || !result.token || !TOKEN_PATTERN.test(result.token)
     || !validExpiry(result.expires_in, remember ? REMEMBER_SECONDS : TAB_SESSION_SECONDS)) {
-    throw new Error(transport().signInFailed)
+    throw new Error(localizedError(result) || transport().signInFailed)
   }
   forgetToken()
   try { (remember ? window.localStorage : window.sessionStorage).setItem(STORAGE_KEY, result.token) } catch { /* Without storage the session lasts until reload. */ }
@@ -151,8 +151,11 @@ export async function logoutBrowserSession(everywhere = false): Promise<void> {
   clearSession()
   if (!token) return
   const generation = sessionGeneration
-  const result = await request<ActionResult>('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {})
+  let result = await request<ActionResult>('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {})
     .catch(() => null)
+  if (everywhere && result?.ok) {
+    result = await request<ActionResult>('POST', '/v1/session/logout', token, {}).catch(() => null)
+  }
   if (generation !== sessionGeneration || sessionState.authenticated) return
   sessionState = { authenticated: false, message: result?.ok === true ? 'signed_out' : 'signed_out_unconfirmed' }
   for (const listener of listeners) listener()

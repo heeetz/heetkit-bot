@@ -179,7 +179,7 @@ def test_bridge_rejects_invalid_regex_and_applies_valid_rules() -> None:
     manager = FilterManager()
 
     class Backend:
-        application = SimpleNamespace(services=SimpleNamespace(filter_manager=manager))
+        application = SimpleNamespace(channel_config=SimpleNamespace(key="200"), services=SimpleNamespace(filter_manager=manager))
 
         @staticmethod
         def submit(coroutine) -> Future:
@@ -191,10 +191,10 @@ def test_bridge_rejects_invalid_regex_and_applies_valid_rules() -> None:
             return future
 
     bridge = WebUIBridge(Backend())
-    invalid = bridge.apply_filters({"words": [], "phrases": [], "patterns": ["broken["]})
+    invalid = bridge.call("apply_filters", {"expected_command_set": "200", "payload": {"words": [], "phrases": [], "patterns": ["broken["]}})
     assert not invalid["ok"]
     assert invalid["invalid_rule"] == {"category": "patterns", "index": 0}
-    assert bridge.apply_filters({"words": ["alpha"], "phrases": [], "patterns": []})["ok"]
+    assert bridge.call("apply_filters", {"expected_command_set": "200", "payload": {"words": ["alpha"], "phrases": [], "patterns": []}})["ok"]
     assert not manager.filter_message("alpha")
 
 

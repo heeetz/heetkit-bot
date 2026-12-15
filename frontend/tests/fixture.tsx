@@ -6,7 +6,7 @@ import type { AppStatus, CredentialInfo, TwitchConnectionSettings } from '../src
 const query = new URLSearchParams(window.location.search)
 const status: AppStatus = {
   running: false, twitch_connected: false, twitch_connection_state: 'stopped',
-  uptime_seconds: 0, channel: 'testchannel', account: 'testbot',
+  uptime_seconds: 0, command_set: '200', channel: 'testchannel', account: 'testbot',
 }
 const twitch: TwitchConnectionSettings = {
   client_id: 'synthetic-client', bot_username: 'testbot', bot_user_id: '100',
@@ -50,7 +50,7 @@ const operations: Record<string, (payload: any) => Promise<unknown>> = {
   get_setup_guide: async () => ({ ok: true, ai_skipped: false, dismissed: false }),
   get_ai_provider_settings: async () => ({ ok: true, settings: { provider: 'Gemini', selected_model: 'test-model', fallback_model: '', credential: null, presets: [] } }),
   get_ai_status: async () => ({
-    enabled: aiEnabled, available: true, memory_enabled: false,
+    command_set: status.command_set, enabled: aiEnabled, available: true, memory_enabled: false,
     active_personality: 'neutral', available_personalities: ['neutral'], model: 'test-model',
   }),
   get_recent_commands: async () => ({ entries: [] }),
@@ -61,8 +61,8 @@ const operations: Record<string, (payload: any) => Promise<unknown>> = {
   get_reply_interval: async () => ({ ok: true, seconds: 5 }),
   get_command_sets: async () => ({ ok: true, active: '200', connected: '200', sets: [{ key: '200', name: 'synthetic_channel', saved: true }] }),
   get_cooldown_priority: async () => ({ ok: true, roles: { moderator: { enabled: false, cooldown_seconds: 0 }, vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } } }),
-  set_ai_enabled: async ({ enabled: value }: { enabled: boolean }) => {
-    bridgeCalls.push(['set_ai_enabled', value])
+  set_ai_enabled: async ({ enabled: value, expected_command_set }) => {
+    bridgeCalls.push(['set_ai_enabled', value, expected_command_set])
     aiEnabled = value
     return { ok: true }
   },

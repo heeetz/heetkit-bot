@@ -64,7 +64,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
 | `auth/twitchio_tokens.json` | Twitch access/refresh tokens | Until revoked/replaced/deleted |
 | `auth/server_credentials.json` | Browser-managed Server credentials/provider keys | Until removed/replaced |
-| `auth/management_sessions.json` | Server only: SHA-256 digests and expiry of remembered panel sessions plus a digest of the management token; no tokens; not exported | 30 days after last use, or until sign-out / token change |
+| `auth/management_sessions.json` | Server only: SHA-256 digests and expiry of remembered panel sessions plus a digest of the management token; no tokens; not exported | 7 days after last use, or until sign-out / token change |
 | `auth/ai_safety_salt` | Random secret for the OpenAI viewer safety identifier; not exported | Until deleted (a new one is created) |
 | OS keyring | Desktop secrets/provider keys | Separate from profile files |
 

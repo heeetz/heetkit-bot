@@ -736,7 +736,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
     try {
       const api = await waitForBridge()
       const result = kind === 'enabled'
-        ? await api.set_ai_enabled(enabled)
+        ? await api.set_ai_enabled(enabled, aiStatus!.command_set)
         : await api.set_ai_memory_enabled(enabled)
       if (!result.ok) {
         throw new Error(result.error ?? dashboardText.errors.aiState)
@@ -809,7 +809,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
             {section === 'Dashboard' && windowsDesktop && updates.result?.update_available && <button type="button" className="secondary dashboard-update"
               onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}
             {section === 'Commands' && <div className="page-header-actions">
-              <Suspense fallback={null}><CommandSetControls onChanged={refreshStatus} onError={setError} onNotice={setNotice} /></Suspense>
+              <Suspense fallback={null}><CommandSetControls key={status?.command_set} onChanged={refreshStatus} onError={setError} onNotice={setNotice} /></Suspense>
               <button type="button" className="secondary" aria-haspopup="dialog"
                 onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button></div>}</header>
           {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
@@ -827,8 +827,8 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               onNavigate={navigate}
             />
           )}
-          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage key={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
-          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage key={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
+          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage commandSet={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage commandSet={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
           {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage commandSet={status?.command_set} active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
           {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}

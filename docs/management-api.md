@@ -221,11 +221,12 @@ Sign in with the management token. The panel exchanges it for a session token an
 never stores the management token. By default the session lives in this tab's
 `sessionStorage`: it survives reload, ends when the tab closes or after one hour, and a
 restart invalidates it. **Remember me on this device** keeps it in `localStorage`
-instead: it lasts 30 days after the last use (renewed at most once a day), survives
+instead: it lasts 7 days after the last use (renewed at most once a day), survives
 restarts and is shared by this browser's tabs for the same origin. **Sign out on all
-devices** revokes every session; replacing the management token invalidates all
-remembered sessions. At most eight sessions exist; a new one replaces the session
-closest to expiry. Session tokens never enter URLs or cookies.
+devices** revokes the other sessions and signs out this device; replacing the management
+token invalidates all remembered sessions. At most eight sessions exist. A new sign-in
+is refused until an active session ends, while expired sessions are removed. Session
+tokens never enter URLs or cookies.
 Sign out clears local drafts immediately and revokes the server session when reachable.
 
 Use loopback HTTP (or an SSH tunnel), or the explicitly configured private HTTPS
@@ -351,9 +352,17 @@ All panel operations use `POST /v1/ops/<name>` with a JSON object. Unknown names
 return 404 and unknown arguments return 400. Writes persist and apply immediately
 unless noted. Sessions use `POST /v1/session`, `GET /v1/session`, `POST /v1/session/logout` and
 `POST /v1/session/logout_all`. The administrator creates a session with `{}` (one hour)
-or `{"remember": true}` (30 days, sliding); `GET` returns the session's remaining
-`expires_in`; logout revokes the current session and `logout_all` every session, each
-with `{}`.
+or `{"remember": true}` (7 days, sliding); `GET` returns the session's remaining
+`expires_in`; logout revokes the current session and `logout_all` other sessions for
+the caller's identity, each with `{}`.
+
+Channel editors receive `command_set` with their data. Send that same string as
+`expected_command_set` when applying, saving, deleting, enabling or resetting commands
+(including Ask), reactions, announcements, filters, auto-replies, command restrictions,
+reply intervals or cooldown priorities. A missing or invalid key returns HTTP 400.
+If the loaded set changed, the operation returns `management.command_set_changed`
+before writing. Keep the draft and switch back to its channel before retrying.
+Copy uses the confirmed `source` and `target` keys.
 
 | Operation | Arguments | Notes |
 |---|---|---|
@@ -435,9 +444,9 @@ Playground controls are ephemeral and return promptly; generation runs separatel
 from the serialized HTTP operation lock, with one slot per application and a 60-second
 deadline. The same shared pipeline and applied/saved settings serve Desktop and Server.
 There are no Twitch sends, viewer history/activity writes or command cooldowns.
-Only the initiating bearer can inspect/cancel its current request. Browser logout,
-session expiry or eviction revokes result access and requests cancellation immediately;
-expiry does not require another HTTP request. Direct administrator-bearer tests remain
+Only the initiating bearer can inspect/cancel its current request. Browser logout or
+session expiry revokes result access and requests cancellation immediately.
+Expiry does not require another HTTP request. Direct administrator-bearer tests remain
 owned by that bearer until replaced, explicitly logged out or shut down.
 
 Leaving the AI page requests cancellation. Closing a browser tab without signing out

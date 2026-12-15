@@ -11,7 +11,7 @@ test('Desktop waits for the bridge, renders Dashboard and writes through pywebvi
   await expect(ask).not.toBeChecked()
   await ask.press('Space')
   await expect(ask).toBeChecked()
-  expect(await page.evaluate(() => Reflect.get(window, 'bridgeCalls'))).toEqual([['set_ai_enabled', true]])
+  expect(await page.evaluate(() => Reflect.get(window, 'bridgeCalls'))).toEqual([['set_ai_enabled', true, '200']])
   expect(httpRequests).toEqual([])
 })
 

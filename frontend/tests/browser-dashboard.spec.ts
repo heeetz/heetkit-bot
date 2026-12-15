@@ -133,7 +133,7 @@ test('a failed Ask write keeps its value and a successful write reaches Commands
   api.fail('')
   await dashboard.press('Space')
   await expect(dashboard).not.toBeChecked()
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_ai_enabled').at(-1)?.body).toEqual({ enabled: false })
+  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_ai_enabled').at(-1)?.body).toEqual({ expected_command_set: '200', enabled: false })
 
   await navigate(page, 'Commands')
   await selectOption(page.getByRole('combobox', { name: 'Status', exact: true }), 'all')
@@ -144,7 +144,7 @@ test('a failed Ask write keeps its value and a successful write reaches Commands
   await navigate(page, 'Dashboard')
   await expect(dashboard).toBeChecked()
   expect(api.calls.find(({ path }) => path === '/v1/ops/save_builtin_enabled')?.body)
-    .toEqual({ command_name: 'ask', enabled: true })
+    .toEqual({ expected_command_set: '200', command_name: 'ask', enabled: true })
 })
 
 test('quick controls save the main model and ignore a user in every command', async ({ page }) => {
@@ -167,7 +167,7 @@ test('quick controls save the main model and ignore a user in every command', as
   await quick.getByRole('button', { name: 'Ignore', exact: true }).click()
   await expect(quick.getByRole('status')).toContainText('synthetic_viewer')
   expect(api.calls.find(({ path }) => path === '/v1/ops/save_command_restriction')?.body)
-    .toEqual({ data: { username: 'Synthetic_Viewer', command_ids: [], expires_at: null, note: '' } })
+    .toEqual({ expected_command_set: '200', data: { username: 'Synthetic_Viewer', command_ids: [], expires_at: null, note: '' } })
   await quick.getByRole('button', { name: 'Manage ignored users' }).click()
   await expect(page.getByRole('heading', { name: 'Commands', level: 1 })).toBeVisible()
 })

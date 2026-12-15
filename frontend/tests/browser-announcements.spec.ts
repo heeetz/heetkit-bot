@@ -51,7 +51,7 @@ test('schedules, changes, disables and deletes an announcement with confirmation
   await remove.click()
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(row).toHaveCount(0)
-  expect(writes().at(-1)?.body).toEqual({ announcements: [], revision: '3' })
+  expect(writes().at(-1)?.body).toEqual({ expected_command_set: '200', announcements: [], revision: '3' })
 })
 
 test('a committed announcement cannot be duplicated while its new ID is unavailable', async ({ page }) => {
@@ -101,7 +101,7 @@ test('a row removed during editing keeps its draft cancellable and blocks a stal
   await row.getByRole('button', { name: 'Edit' }).click()
   await name.fill('Unsaved draft')
   await page.route('**/v1/ops/get_announcements', async (route) => {
-    await route.fulfill({ json: { ok: true, announcements: [] } })
+    await route.fulfill({ json: { ok: true, command_set: '200', announcements: [] } })
   })
   const refresh = page.waitForResponse('**/v1/ops/get_announcements')
   await page.clock.fastForward(5100)

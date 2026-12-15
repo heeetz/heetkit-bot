@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type CooldownPriority, type PriorityRoleName, waitForBridge } from '../bridge'
 import { commandsText } from '../i18n/commands'
 import { common as commonText } from '../i18n/common'
@@ -35,6 +35,8 @@ export default function CommandLimitsDialog({ onClose }: { onClose: () => void }
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const baselineCommandSet = useRef('')
+  const dirty = Boolean(draft && baseline && JSON.stringify(draft) !== JSON.stringify(baseline))
 
   useEffect(() => {
     void (async () => {
@@ -43,7 +45,9 @@ export default function CommandLimitsDialog({ onClose }: { onClose: () => void }
         const [priority, interval] = await Promise.all([api.get_cooldown_priority(), api.get_reply_interval()])
         if (!priority.ok || !priority.roles) throw new Error(priority.error ?? text.loadFailed)
         if (!interval.ok || typeof interval.seconds !== 'number') throw new Error(interval.error ?? text.loadFailed)
+        if (priority.command_set !== interval.command_set) throw new Error(text.loadFailed)
         const loaded = draftFrom(priority.roles, interval.seconds)
+        baselineCommandSet.current = priority.command_set
         setBaseline(loaded)
         setDraft(loaded)
       } catch (reason) {
@@ -52,7 +56,6 @@ export default function CommandLimitsDialog({ onClose }: { onClose: () => void }
     })()
   }, [text.loadFailed])
 
-  const dirty = Boolean(draft && baseline && JSON.stringify(draft) !== JSON.stringify(baseline))
   const intervalValue = draft ? seconds(draft.interval, MAX_INTERVAL_SECONDS) : null
   const roleValues = draft ? ROLES.map((role) => seconds(draft.roles[role].seconds)) : []
   const valid = intervalValue !== null && Number.isInteger(intervalValue) && roleValues.every((value) => value !== null)
@@ -68,11 +71,11 @@ export default function CommandLimitsDialog({ onClose }: { onClose: () => void }
       const api = await waitForBridge()
       if (JSON.stringify(draft.roles) !== JSON.stringify(baseline.roles)) {
         const roles = Object.fromEntries(ROLES.map((role, index) => [role, { enabled: draft.roles[role].enabled, cooldown_seconds: roleValues[index]! }])) as CooldownPriority
-        const result = await api.set_cooldown_priority(roles)
+        const result = await api.set_cooldown_priority(roles, baselineCommandSet.current)
         if (!result.ok) throw new Error(result.error ?? text.saveFailed)
       }
       if (draft.interval !== baseline.interval) {
-        const result = await api.set_reply_interval(intervalValue!)
+        const result = await api.set_reply_interval(intervalValue!, baselineCommandSet.current)
         if (!result.ok) throw new Error(result.error ?? text.saveFailed)
       }
       onClose()

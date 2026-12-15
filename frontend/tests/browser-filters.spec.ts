@@ -40,7 +40,7 @@ test('Filters tests active rules, validates a draft and persists corrected rules
   await expect(editor).toBeHidden()
   await expect(tester.getByRole('status')).toHaveCount(0)
   expect(api.calls.filter(({ path }) => path === '/v1/ops/save_filters').at(-1)?.body).toEqual({
-    payload: { words: ['new word'], phrases: [], patterns: ['^safe$', '^safe$', '^other$'] },
+    expected_command_set: '200', payload: { words: ['new word'], phrases: [], patterns: ['^safe$', '^safe$', '^other$'] },
   })
   await open.click()
   await expect(words).toHaveValue('new word')

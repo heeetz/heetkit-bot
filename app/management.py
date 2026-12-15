@@ -330,6 +330,8 @@ class ApplicationManagement:
             username = normalize_ai_username(data["username"])
             services = self._backend.application.services
             channel_id = self._restriction_channel()
+            config = getattr(self._backend.application, "channel_config", None)
+            original_set = config.key if config is not None else None
             store = services.command_restrictions
             scope = data.get("scope", "channel")
             if scope not in ("channel", "global_ai"):
@@ -345,10 +347,12 @@ class ApplicationManagement:
                     raise UserError("management.configure_verified_numeric_twitch_channel_id")
                 configured_channel = channel_id
                 user_id = await self._resolve_management_user(username, channel_id)
-                if configured_channel != self._restriction_channel():
+                if config is None and configured_channel != self._restriction_channel():
                     raise UserError("management.configured_channel_changed_during_lookup_refresh")
                 if scope == "global_ai":
                     channel_id = None
+            if config is not None and config.key != original_set:
+                raise UserError("management.command_set_changed")
             store.save({**data, "username": username, "scope": scope}, channel_id=channel_id, user_id=user_id,
                        valid_command_ids={command["id"] for command in self._restriction_commands()})
         except ValueError as error:
