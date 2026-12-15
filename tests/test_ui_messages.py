@@ -123,7 +123,7 @@ def test_settings_validation_errors_are_coded(tmp_path) -> None:
 ])
 async def test_both_hosts_report_structured_settings_constraints(monkeypatch, payload, code, params):
     class SettingsOperations:
-        @operation(write=True)
+        @operation(access="write")
         def save_filters(self, payload: object):
             raise AssertionError("Invalid settings must not dispatch")
 
@@ -147,7 +147,7 @@ async def test_both_hosts_serialize_source_codes(monkeypatch, passthrough, async
     async def fail_async(self):
         fail(self)
 
-    method = operation(write=False, passthrough_errors=passthrough)(fail_async if asynchronous else fail)
+    method = operation(access="read", passthrough_errors=passthrough)(fail_async if asynchronous else fail)
     operations = type("SyntheticOperations", (), {"fail": method})
     registered = next(iter(collect(operations).values()))
     service = operations()

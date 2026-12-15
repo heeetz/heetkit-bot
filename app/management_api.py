@@ -191,28 +191,28 @@ class ServerOperations:
     def service(self) -> ApplicationManagement:
         return self.api.service
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_app_status(self) -> dict:
         return self.api.app_status()
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     async def block_ai_user(self, username: object) -> dict:
         await self.service._block_ai_user(username)
         return self.service.get_blocked_ai_users()
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     async def block_ai_user_only(self, username: object) -> None:
         await self.service._block_ai_user(username)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_snapshot(self) -> dict:
         return {"status": self.api.app_status(), "ai_status": self.service.get_ai_status()}
 
-    @operation(write=False, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     def get_management_setup(self, *, owner: bytes) -> dict:
         return self.api.setup_status(owner)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_diagnostics(self) -> dict:
         policy = self.api.policy
         return {"ok": True, "process_uptime_seconds": int(time.monotonic() - self.api.started),
@@ -224,7 +224,7 @@ class ServerOperations:
                     "deepseek_key": "immediate",
                     "privacy_api_bind": "process_restart (configure outside API)"}}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def discover_ai_models(self, provider: object = None) -> dict:
         from app.config.ai_models import validate_ai_provider
         from app.services.ai_provider import AIModelDiscoveryError
@@ -236,16 +236,16 @@ class ServerOperations:
             return {**error_result(error), "provider_id": provider}
         return {"ok": True, "models": models, "provider_id": provider}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def start_bot(self) -> dict:
         self.api.setup.require_ready()
         return {"ok": True, "changed": self.api.policy.connect(), "operation": self.api.policy.snapshot()}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def stop_bot(self) -> dict:
         return {"ok": True, "changed": self.api.policy.disconnect(), "operation": self.api.policy.snapshot()}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def set_bot_mode(self, mode: object) -> dict:
         return {"ok": True, "changed": self.api.policy.set_mode(mode), "operation": self.api.policy.snapshot()}
 
@@ -258,24 +258,24 @@ class ServerOperations:
                     "invalid_rule": {"category": error.category, "index": error.index}}
         return {"ok": True}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def save_filters(self, payload: object) -> dict:
         return await self._change_filters(payload, save=True)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def apply_filters(self, payload: object) -> dict:
         return await self._change_filters(payload, save=False)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def test_filters(self, text: object, source: object, payload: object) -> dict:
         return await self.service._test_filters(text, source, payload)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_recent_commands(self) -> dict:
         buffer = self.api.log_buffer
         return {"ok": True, "entries": buffer.recent_commands() if buffer else []}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_recent_logs(self, after_id: object = 0, limit: object = 100, snapshot: object = False) -> dict:
         if (type(after_id) is not int or after_id < 0 or type(limit) is not int or not 1 <= limit <= 200
                 or type(snapshot) is not bool or (snapshot and after_id != 0)):
@@ -284,62 +284,62 @@ class ServerOperations:
         return {"ok": True, **(buffer.activity(after_id=after_id, limit=limit, snapshot=snapshot)
                                if buffer else {"entries": [], "next_after_id": after_id})}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def start_ai_playground(self, prompt: object, *, owner: bytes) -> dict:
         return await self.service._start_ai_playground(prompt, owner=owner, expires_at=self.api.sessions.get(owner))
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def get_ai_playground_result(self, request_id: object, *, owner: bytes) -> dict:
         return await self.service._get_ai_playground_result(request_id, owner=owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def cancel_ai_playground(self, request_id: object, *, owner: bytes) -> dict:
         return await self.service._cancel_ai_playground(request_id, owner=owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def update_server_twitch_settings(self, client_id, bot_username, bot_user_id, channel, channel_user_id):
         return await self.api.setup.save_twitch(client_id=client_id, bot_username=bot_username,
             bot_user_id=bot_user_id, channel=channel, channel_user_id=channel_user_id)
 
-    @operation(write=False, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def lookup_twitch_user_ids(self, client_id, logins):
         return await self.api.setup.lookup_user_ids(client_id=client_id, logins=logins)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     def save_twitch_preset(self, preset_id, display_name, channel, channel_user_id):
         return self.api.setup.save_preset(preset_id=preset_id, display_name=display_name,
                                           channel=channel, channel_user_id=channel_user_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     def delete_twitch_preset(self, preset_id):
         return self.api.setup.delete_preset(preset_id=preset_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def switch_server_twitch_preset(self, preset_id):
         return await self.api.setup.switch_preset(preset_id=preset_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def replace_credential(self, name, value):
         # Fixed fields: no caller may smuggle the internal remove flag.
         return await self.api.setup.change_credential(name, value)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def remove_credential(self, name):
         return await self.api.setup.change_credential(name, remove=True)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def test_credential(self, name):
         return await self.api.setup.test_credential(name)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def begin_twitch_authorization(self, *, owner: bytes):
         return await self.api.setup.begin(owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def complete_twitch_authorization(self, callback_url, *, owner: bytes):
         return await self.api.setup.complete(owner, callback_url)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     def cancel_twitch_authorization(self, *, owner: bytes):
         return self.api.setup.cancel(owner)
 

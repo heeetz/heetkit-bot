@@ -21,7 +21,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
       tag_ref: ${{ steps.commit.outputs.tag_ref }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
@@ -55,13 +55,13 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
 
       - name: Set up Windows x64 Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
           architecture: x64
@@ -71,7 +71,7 @@ jobs:
             packaging/windows/requirements.txt
 
       - name: Set up Node for the existing frontend builder
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24.20.0'
           architecture: x64
@@ -131,7 +131,7 @@ jobs:
 
       - name: Upload builder Python failure report
         if: failure() && steps.pytest.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-python-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/heetkit-python-junit.xml
@@ -185,7 +185,7 @@ jobs:
 
       - name: Upload builder browser failure reports and attachments
         if: failure() && steps.browser_tests.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-browser-diagnostics-${{ github.run_attempt }}
           path: |
@@ -215,7 +215,7 @@ jobs:
 
       - name: Upload application artifacts and script-generated checksums
         id: candidate
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: HeetKit-${{ steps.version.outputs.version }}-windows-x64
           if-no-files-found: error
@@ -237,7 +237,7 @@ jobs:
           CANDIDATE_ARTIFACT_DIGEST: ${{ steps.candidate.outputs.artifact-digest }}
         run: python scripts/release_evidence.py record-candidate
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: candidate-evidence-${{ github.run_attempt }}
           path: release-evidence.json
