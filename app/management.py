@@ -1231,12 +1231,23 @@ class ApplicationManagement:
                 if any(other != connection_id and credentials.effective_value(credentials.ai_key_name(other)) == entered
                        for other in listed):
                     raise UserError("ai_connections.duplicate_key")
+                previous_key = credentials.effective_value(name)
                 credentials.replace(name, entered)
-            elif existing is None or (kind == "custom" and existing["base_url"]
-                    and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
-                # A new connection never inherits a leftover key; a new custom origin drops the old one.
-                key_removed = credentials.remove(name) and existing is not None
-            self._app_settings.save_ai_connection(connection)
+                try:
+                    self._app_settings.save_ai_connection(connection)
+                except BaseException:
+                    # The new key must never be published with the old address (or the reverse).
+                    if previous_key:
+                        credentials.replace(name, previous_key)
+                    else:
+                        credentials.remove(name)
+                    raise
+            else:
+                if existing is None or (kind == "custom" and existing["base_url"]
+                        and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
+                    # A new connection never inherits a leftover key; a new custom origin drops the old one.
+                    key_removed = credentials.remove(name) and existing is not None
+                self._app_settings.save_ai_connection(connection)
         except ValueError as error:
             return error_result(error)
         finally:

@@ -307,6 +307,14 @@ def test_desktop_adds_several_providers_with_distinct_keys(tmp_path):
     assert add(connection_id="custom", base_url="https://other.example.com/v1")["key_removed"] is True
     assert application.settings.custom_api_key is None
     assert application.settings.ai_connections[-1].base_url == "https://other.example.com/v1"
+    # A failed save keeps the old key with the old address: a new key never goes to the old endpoint.
+    assert add(connection_id="custom", base_url="https://other.example.com/v1", api_key="KEY-A")["ok"] is True
+    save = store.save_ai_connection
+    store.save_ai_connection = lambda connection: (_ for _ in ()).throw(OSError())
+    assert add(connection_id="custom", base_url="https://third.example.com/v1", api_key="KEY-B")["ok"] is False
+    store.save_ai_connection = save
+    assert application.settings.custom_api_key.get_secret_value() == "KEY-A"
+    assert application.settings.ai_connections[-1].base_url == "https://other.example.com/v1"
     assert bridge.call("remove_ai_connection", {"connection_id": "custom"}) == {"ok": True}
     assert [item.id for item in AppSettingsStore(store._section.file).snapshot().ai.connections] == ["deepseek"]
 

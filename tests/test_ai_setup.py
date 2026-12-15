@@ -306,6 +306,8 @@ async def test_legacy_deepseek_keeps_search_off_and_legacy_gemini_reports_its_ac
         assert "tools" not in transport.call_args.kwargs["json"]
         assert effective_ai_setup(Settings()).primary.search
         assert not effective_ai_setup(Settings(gemini_model="manual-unknown")).primary.search
+        # Another connection of a type uses the type's defaults without a saved setup.
+        assert effective_ai_setup(Settings(ai_provider="openai-a1b2c3")).primary.provider == "openai-a1b2c3"
     finally:
         await service.aclose()
 
