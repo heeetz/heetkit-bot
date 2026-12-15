@@ -173,6 +173,7 @@ export interface CommandSetsResponse extends ActionResult {
 export type CooldownPriority = Record<PriorityRoleName, { enabled: boolean; cooldown_seconds: number }>
 
 export interface CommandsResponse {
+  command_set: string
   command_prefix: string
   permissions: string[]
   commands: CommandInfo[]
@@ -222,6 +223,7 @@ export interface ChatReaction {
 }
 
 export interface ChatReactionsResponse extends ActionResult {
+  command_set: string
   triggers: ChatReaction[]
   revision: string
 }
@@ -249,6 +251,7 @@ export interface AnnouncementInfo extends AnnouncementInput {
 }
 
 export interface AnnouncementsResponse {
+  command_set: string
   ok: boolean
   announcements: AnnouncementInfo[]
   revision?: string
@@ -256,6 +259,7 @@ export interface AnnouncementsResponse {
 }
 
 export interface CustomCommandsResponse {
+  command_set: string
   command_prefix: string
   permissions: string[]
   variables: string[]
@@ -293,6 +297,7 @@ export interface CommandRestrictionChoice {
 }
 
 export interface CommandRestrictionsResponse extends ActionResult {
+  command_set: string
   channel_id: string | null
   commands: CommandRestrictionChoice[]
   restrictions: CommandRestriction[]
@@ -323,6 +328,7 @@ export interface FilterCategory {
 }
 
 export interface FiltersResponse {
+  command_set: string
   words: FilterCategory
   phrases: FilterCategory
   patterns: FilterCategory
@@ -353,6 +359,7 @@ export type FilterTestResult =
   })
 
 export interface AIStatus {
+  command_set: string
   provider?: string
   enabled: boolean
   available: boolean
@@ -730,12 +737,12 @@ export interface PythonApi {
   add_opt_out(username: string): Promise<OptOutsResponse>
   withdraw_opt_out(twitchUserId: string, confirmed: boolean): Promise<OptOutsResponse>
   get_command_restrictions(): Promise<CommandRestrictionsResponse>
-  save_command_restriction(data: CommandRestrictionInput): Promise<CommandRestrictionsResponse>
-  remove_command_restriction(restrictionId: string): Promise<CommandRestrictionsResponse>
+  save_command_restriction(data: CommandRestrictionInput, expectedCommandSet: string): Promise<CommandRestrictionsResponse>
+  remove_command_restriction(restrictionId: string, expectedCommandSet: string): Promise<CommandRestrictionsResponse>
   get_message_triggers(): Promise<ChatReactionsResponse>
-  save_message_triggers(triggers: ChatReaction[], revision: string): Promise<ChatReactionsResponse>
+  save_message_triggers(triggers: ChatReaction[], revision: string, expectedCommandSet: string): Promise<ChatReactionsResponse>
   get_announcements(): Promise<AnnouncementsResponse>
-  save_announcements(announcements: AnnouncementInput[], revision?: string): Promise<ActionResult>
+  save_announcements(announcements: AnnouncementInput[], revision: string | undefined, expectedCommandSet: string): Promise<ActionResult>
   get_filters(): Promise<FiltersResponse>
   get_ai_status(): Promise<AIStatus>
   get_analytics(days?: number): Promise<AnalyticsResponse>
@@ -756,19 +763,19 @@ export interface PythonApi {
   get_recent_logs(after_id?: number, limit?: number, snapshot?: boolean): Promise<LogsResponse>
   get_recent_commands(): Promise<LogsResponse>
   export_activity(entryIds: number[]): Promise<ActionResult & { saved?: boolean; cancelled?: boolean }>
-  apply_command_settings(commandName: string, enabled: boolean, perUserSeconds: number, globalSeconds: number, permission: string, metadata?: CommandSettingsMetadata): Promise<ActionResult>
-  save_command_settings(commandName: string, enabled: boolean, perUserSeconds: number, globalSeconds: number, permission: string, metadata?: CommandSettingsMetadata): Promise<ActionResult>
-  reset_command_settings(commandName: string, preserveEnabled?: boolean): Promise<ActionResult>
-  remove_builtin_command(commandName: string): Promise<ActionResult>
-  restore_builtin_command(commandName: string): Promise<ActionResult>
-  save_builtin_enabled(commandName: string, enabled: boolean): Promise<ActionResult>
-  reset_all_builtin_commands(preserveEnabled?: boolean): Promise<ActionResult>
-  save_custom_command(command: CustomCommandInput): Promise<ActionResult>
-  delete_custom_command(id: string): Promise<ActionResult>
-  apply_filters(payload: FilterInput): Promise<FilterActionResult>
-  save_filters(payload: FilterInput): Promise<FilterActionResult>
+  apply_command_settings(commandName: string, enabled: boolean, perUserSeconds: number, globalSeconds: number, permission: string, metadata: CommandSettingsMetadata | undefined, expectedCommandSet: string): Promise<ActionResult>
+  save_command_settings(commandName: string, enabled: boolean, perUserSeconds: number, globalSeconds: number, permission: string, metadata: CommandSettingsMetadata | undefined, expectedCommandSet: string): Promise<ActionResult>
+  reset_command_settings(commandName: string, expectedCommandSet: string, preserveEnabled?: boolean): Promise<ActionResult>
+  remove_builtin_command(commandName: string, expectedCommandSet: string): Promise<ActionResult>
+  restore_builtin_command(commandName: string, expectedCommandSet: string): Promise<ActionResult>
+  save_builtin_enabled(commandName: string, enabled: boolean, expectedCommandSet: string): Promise<ActionResult>
+  reset_all_builtin_commands(expectedCommandSet: string, preserveEnabled?: boolean): Promise<ActionResult>
+  save_custom_command(command: CustomCommandInput, expectedCommandSet: string): Promise<ActionResult>
+  delete_custom_command(id: string, expectedCommandSet: string): Promise<ActionResult>
+  apply_filters(payload: FilterInput, expectedCommandSet: string): Promise<FilterActionResult>
+  save_filters(payload: FilterInput, expectedCommandSet: string): Promise<FilterActionResult>
   test_filters(text: string, source: 'active' | 'draft', payload?: FilterInput | null): Promise<FilterTestResult>
-  set_ai_enabled(enabled: boolean): Promise<ActionResult>
+  set_ai_enabled(enabled: boolean, expectedCommandSet: string): Promise<ActionResult>
   set_ai_memory_enabled(enabled: boolean): Promise<ActionResult>
   apply_personality(personality: string, prompt: string): Promise<ActionResult>
   create_personality(name: string, prompt: string): Promise<ActionResult & { name?: string }>
@@ -799,14 +806,14 @@ export interface PythonApi {
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
   save_ai_shared_instructions(text: string | null): Promise<AISetupResponse>
   get_auto_replies(): Promise<AutoReplyResponse>
-  save_auto_replies(settings: AutoReplySettings): Promise<AutoReplyResponse>
-  get_reply_interval(): Promise<ActionResult & { seconds?: number }>
-  set_reply_interval(seconds: number): Promise<ActionResult & { seconds?: number }>
+  save_auto_replies(settings: AutoReplySettings, expectedCommandSet: string): Promise<AutoReplyResponse>
+  get_reply_interval(): Promise<ActionResult & { command_set: string; seconds?: number }>
+  set_reply_interval(seconds: number, expectedCommandSet: string): Promise<ActionResult & { seconds?: number }>
   get_command_sets(): Promise<CommandSetsResponse>
   select_command_set(key: string): Promise<CommandSetsResponse>
   copy_command_set(target: string, confirmed: boolean, source?: string): Promise<CommandSetsResponse>
-  get_cooldown_priority(): Promise<ActionResult & { roles?: CooldownPriority }>
-  set_cooldown_priority(roles: CooldownPriority): Promise<ActionResult & { roles?: CooldownPriority }>
+  get_cooldown_priority(): Promise<ActionResult & { command_set: string; roles?: CooldownPriority }>
+  set_cooldown_priority(roles: CooldownPriority, expectedCommandSet: string): Promise<ActionResult & { roles?: CooldownPriority }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>
   remove_ai_connection(connectionId: AIProviderId): Promise<ActionResult>
   get_setup_guide(): Promise<ActionResult & { dismissed?: boolean; ai_skipped?: boolean }>

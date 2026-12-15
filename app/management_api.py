@@ -15,6 +15,7 @@ import secrets
 import stat
 import time
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -42,7 +43,7 @@ CONNECTION_SECONDS = 35
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43,128}\Z")
 SESSION_SECONDS = 3600
 # A remembered session slides forward at most once a day while it is used.
-REMEMBER_SECONDS = 30 * 86400
+REMEMBER_SECONDS = 7 * 86400
 RENEW_AFTER_SECONDS = 86400
 MAX_SESSIONS = 8
 MAX_ASSET = 4 * 1024 * 1024
@@ -206,7 +207,8 @@ class ServerOperations:
 
     @operation(access="read", hosts=SERVER_ONLY)
     def get_snapshot(self) -> dict:
-        return {"status": self.api.app_status(), "ai_status": self.service.get_ai_status()}
+        status = self.api.app_status()
+        return {"status": status, "ai_status": {**self.service.get_ai_status(), "command_set": status["command_set"]}}
 
     @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     def get_management_setup(self, *, owner: bytes) -> dict:
@@ -438,6 +440,14 @@ class ManagementAPI:
     def _administrator_digest(self) -> str:
         return hashlib.sha256(self.config.token.encode("ascii")).hexdigest()
 
+    def _session_identity(self, _digest: bytes) -> str:
+        # shortcut: every session belongs to the sole administrator, add identities with task 43.
+        return self._administrator_digest()
+
+    def _sessions_for_identity(self, digest: bytes) -> list[bytes]:
+        identity = self._session_identity(digest)
+        return [owner for owner in self.sessions if self._session_identity(owner) == identity]
+
     def _load_remembered(self) -> None:
         """Restore unexpired remembered sessions; anything unreadable means sign in again."""
         try:
@@ -457,6 +467,9 @@ class ManagementAPI:
                 if wall < expiry <= wall + REMEMBER_SECONDS:
                     self.sessions[digest] = monotonic + expiry - wall
                     self.remembered.add(digest)
+            # A legacy 30-day expiry must not become valid again on a later restart.
+            if len(self.remembered) != len(data["sessions"]):
+                self._save_remembered()
         except FileNotFoundError:
             pass
         except (OSError, ValueError, UnicodeError):
@@ -667,11 +680,11 @@ class ManagementAPI:
         try:
             async with asyncio.timeout(REQUEST_SECONDS):
                 payload = {}
+                operation = self.operation_for(request.method, request.path)
                 if request.method == "POST":
                     if request.content_type != "application/json":
                         return reject(415, "management_api.use_application_json")
                     length = request.content_length
-                    operation = self.operation_for(request.method, request.path)
                     maximum = operation.max_body if operation is not None else MAX_BODY
                     if length is None or length < 2 or length > maximum:
                         return reject(413, "management_api.json_body_exceeds_this_operation_s_size_limit")
@@ -683,11 +696,14 @@ class ManagementAPI:
                         return reject(400, "management_api.json_body_must_be_an_object")
                 elif request.content_length not in (None, 0):
                     return reject(400, "management_api.get_does_not_accept_a_body")
-                # The lock spans awaited lifecycle/block operations as well as
-                # synchronous store transactions. All mutations run on the core loop.
-                async with self.lock:
+                lock_required = operation.write if operation is not None else request.method == "POST"
+                lock = self.lock if lock_required else nullcontext()
+                # Mutations serialize synchronous store transactions. Reads, including
+                # provider discovery and credential tests, may wait on network I/O.
+                async with lock:
                     # A queued request must not outlive logout/session expiry.
-                    if session and self.sessions.get(digest, 0) <= time.monotonic():
+                    now = time.monotonic()
+                    if session and self.sessions.get(digest, 0) <= now:
                         return reject(401, "management_api.session_expired_sign_again")
                     if (session and digest in self.remembered
                             and self.sessions[digest] - now < REMEMBER_SECONDS - RENEW_AFTER_SECONDS):
@@ -699,11 +715,12 @@ class ManagementAPI:
                             raise ValueError
                         result = {"ok": True}
                         if request.method == "POST":
-                            token = secrets.token_urlsafe(32)
+                            for owner, expiry in list(self.sessions.items()):
+                                if expiry <= now:
+                                    self._end_session(owner)
                             if len(self.sessions) >= MAX_SESSIONS:
-                                # The session closest to expiry goes first, so short tab
-                                # sessions never push out a remembered device.
-                                self._end_session(min(self.sessions, key=self.sessions.__getitem__))
+                                return reject(400, "management_api.session_limit_reached_sign_out_first")
+                            token = secrets.token_urlsafe(32)
                             created = hashlib.sha256(token.encode("ascii")).digest()
                             seconds = REMEMBER_SECONDS if remember else SESSION_SECONDS
                             self.sessions[created] = now + seconds
@@ -721,11 +738,12 @@ class ManagementAPI:
                     elif request.method == "POST" and request.path == "/v1/session/logout_all":
                         if payload:
                             raise ValueError
-                        for owner in list(self.sessions):
+                        for owner in self._sessions_for_identity(digest):
                             self._end_session(owner)
                         result = {"ok": True}
                     else:
-                        result = await self.dispatch(request.method, request.path, payload, owner=digest)
+                        async with asyncio.timeout(operation.timeout):
+                            result = await self.call(operation, payload, owner=digest)
                 status = 200 if result.get("ok", True) else 400
                 return self.response(status, result)
         except TimeoutError:
@@ -752,7 +770,7 @@ class ManagementAPI:
         """The operation a request addresses, or None for session paths; LookupError if unknown."""
         if path.startswith(OPERATIONS_PREFIX):
             operation = OPERATIONS.get(path.removeprefix(OPERATIONS_PREFIX)) if method == "POST" else None
-        elif path in ("/v1/session", "/v1/session/logout", "/v1/session/logout_all"):
+        elif path == "/v1/session" or (method == "POST" and path in ("/v1/session/logout", "/v1/session/logout_all")):
             return None
         else:
             operation = None
@@ -760,17 +778,12 @@ class ManagementAPI:
             raise LookupError
         return operation
 
-    async def dispatch(self, method: str, path: str, payload: dict, *, owner: bytes = b"") -> dict:
-        operation = self.operation_for(method, path)
-        async with asyncio.timeout(operation.timeout):
-            return await self.call(operation, payload, owner=owner)
-
     async def call(self, operation, payload: dict, *, owner: bytes = b"") -> dict:
         server_owned = operation.name in SERVER_OPERATIONS
         try:
             arguments = operation.bind(payload)
             method = getattr(self.operations if server_owned else self.service, operation.attribute)
-            result = method(**arguments, **private_context(method, owner=owner))
+            result = operation.invoke(method, arguments | private_context(method, owner=owner), self.service)
             if inspect.isawaitable(result):
                 result = await result
         except UserError as error:
@@ -780,7 +793,8 @@ class ManagementAPI:
         # Domain validators remain authoritative; never echo their exception
         # text (some legacy validators interpolate supplied values).
         if result.get("ok") is False:
-            if operation.passthrough_errors or result.get("code") == "command_name_conflict":
+            if (operation.passthrough_errors or result.get("code") == "command_name_conflict"
+                    or result.get("error_code") == "management.command_set_changed"):
                 return result
             return {"ok": False, "error_code": "management_api.operation_rejected_check_input_profile_storage", "error_params": {}}
         if operation.write and not server_owned:

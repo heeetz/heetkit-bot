@@ -20,6 +20,7 @@ import { filtersText } from '../i18n/filters'
 
 interface FiltersPageProps {
   active: boolean
+  commandSet?: string
 }
 
 type FilterTexts = Record<FilterCategoryName, string>
@@ -63,10 +64,10 @@ function acceptedFilters(previous: FiltersResponse, payload: FilterInput): Filte
     }))
     return { defaults, rules }
   }
-  return { words: category('words'), phrases: category('phrases'), patterns: category('patterns') }
+  return { command_set: previous.command_set, words: category('words'), phrases: category('phrases'), patterns: category('patterns') }
 }
 
-export default function FiltersPage({ active }: FiltersPageProps) {
+export default function FiltersPage({ active, commandSet }: FiltersPageProps) {
   const [data, setData] = useState<FiltersResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [drafts, setDrafts] = useState<FilterTexts>({ words: '', phrases: '', patterns: '' })
@@ -87,9 +88,12 @@ export default function FiltersPage({ active }: FiltersPageProps) {
   const common = useCatalog(commonText)
   const { fmt, plural } = useI18n()
   const categoryInfo = text.categories
+  const dirty = Boolean(data && categoryNames.some((name) => (
+    JSON.stringify(ruleValues(drafts[name])) !== JSON.stringify(data[name].rules.map(({ value }) => value))
+  )))
 
   useEffect(() => {
-    if (!active || data) return
+    if (!active || (data && (!commandSet || data.command_set === commandSet || section))) return
     let current = true
     setLoading(true)
     void (async () => {
@@ -107,11 +111,7 @@ export default function FiltersPage({ active }: FiltersPageProps) {
       }
     })()
     return () => { current = false }
-  }, [active, data])
-
-  const dirty = Boolean(data && categoryNames.some((name) => (
-    JSON.stringify(ruleValues(drafts[name])) !== JSON.stringify(data[name].rules.map(({ value }) => value))
-  )))
+  }, [active, commandSet, section])
   useRestartDraft('Filters', dirty)
 
   const clearTestResult = () => {
@@ -143,7 +143,7 @@ export default function FiltersPage({ active }: FiltersPageProps) {
     setInvalidRule(null)
     try {
       const api = await waitForBridge()
-      const result = await api.save_filters(payload)
+      const result = await api.save_filters(payload, data.command_set)
       if (!result.ok) {
         const message = result.error ?? text.saveFailed
         if (result.invalid_rule) {
@@ -247,7 +247,7 @@ export default function FiltersPage({ active }: FiltersPageProps) {
           <p className="section-copy">{text.intro}</p>
         </div>
         <div className="filters-intro-actions">
-          <button className="primary" type="button" aria-haspopup="dialog" disabled={!data || busy} onClick={() => {
+          <button className="primary" type="button" aria-haspopup="dialog" disabled={!data || loading || busy} onClick={() => {
             setEditorError('')
             setInvalidRule(null)
             setNotice('')

@@ -99,6 +99,22 @@ test('rejected logout_all clears local access and warns about revocation', async
   await expect(page.getByRole('alert')).toBeVisible()
 })
 
+for (const [everywhere, ok] of [[false, 'true'], [true, 'true'], [true, true]] as const) {
+  test(`sign out (everywhere=${everywhere}) checks ${typeof ok} acknowledgement in one request`, async ({ page }) => {
+    await server(page)
+    await signIn(page)
+    const requests: string[] = []
+    await page.route('**/v1/session/logout*', async (route) => {
+      requests.push(new URL(route.request().url()).pathname)
+      await route.fulfill({ json: { ok: requests.length === 1 ? ok : true } })
+    })
+    await page.getByRole('button', { name: everywhere ? 'Sign out on all devices' : 'Sign out', exact: true }).click()
+    await expect(page.getByLabel('Administrator token')).toBeVisible()
+    await expect(page.getByRole(ok === true ? 'status' : 'alert')).toBeVisible()
+    expect(requests).toEqual([everywhere ? '/v1/session/logout_all' : '/v1/session/logout'])
+  })
+}
+
 test('Playground keeps a late result private after logout', async ({ page }) => {
   await server(page)
   let release!: () => void

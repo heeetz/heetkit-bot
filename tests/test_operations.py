@@ -104,12 +104,12 @@ def test_settings_payloads_use_models_and_keep_missing_defaults_out_of_the_call(
     registered = collect(ApplicationManagement)["save_custom_command"]
     command = {"name": "Greet", "enabled": True, "responses": ["Hello"],
                "permission": "USER", "per_user_seconds": 0, "global_seconds": 0, "aliases": []}
-    bound = registered.bind({"command": command})["command"]
+    bound = registered.bind({"expected_command_set": "200", "command": command})["command"]
     assert bound["name"] == "greet"
     assert "id" not in bound
     assert bound["response_mode"] == "single"
     assert "stream_availability" not in bound
     with pytest.raises(UserError) as error:
-        registered.bind({"command": {**command, "enabled": "false"}})
+        registered.bind({"expected_command_set": "200", "command": {**command, "enabled": "false"}})
     assert error.value.code == "validation.type"
     assert error.value.params == {"field": "enabled", "expected": "boolean"}

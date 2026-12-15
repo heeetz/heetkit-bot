@@ -408,7 +408,7 @@ class TwitchSetup:
             for name, value in values.items():
                 setattr(self.settings, name, value)
             self.runtime.application.use_channel(target.channel_user_id)
-            self.credentials.validation[CredentialName.TWITCH_CLIENT_SECRET] = "not_tested"
+            self.credentials.reset_validation(CredentialName.TWITCH_CLIENT_SECRET)
         finally:
             self.policy.resume_after_setup(manual_running=manual_running)
         return {"ok": True, "changed": True, "requires_reconnect": True}
@@ -445,17 +445,8 @@ class TwitchSetup:
         setattr(self.settings, name.value, SecretStr(value) if value else None)
 
     async def test_credential(self, name):
-        parsed = self.credentials.parse_name(name)
-        validation = getattr(self.credentials, "validation", None)
-        try:
-            await self.credentials.test(parsed, http_client=self.runtime.application.http_client,
-                twitch_client_id=self.settings.twitch_client_id)
-        except CredentialError:
-            if validation is not None:
-                validation[parsed] = "validation_failed"
-            raise
-        if validation is not None:
-            validation[parsed] = "valid"
+        await self.credentials.test(name, http_client=self.runtime.application.http_client,
+            twitch_client_id=self.settings.twitch_client_id)
         return {"ok": True}
 
     def _bot(self):

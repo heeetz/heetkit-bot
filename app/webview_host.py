@@ -672,14 +672,10 @@ class DesktopOperations(ApplicationManagement):
         return {"ok": True}
 
 
-    def _filter_action(self, payload: object, *, save: bool) -> dict[str, object]:
+    async def _filter_action(self, payload: object, *, save: bool) -> dict[str, object]:
         action = "save" if save else "apply"
         try:
-            self._wait_for_backend(
-                self._change_filters(payload, save=save),
-                operation=f"{action} filters",
-                timeout=BRIDGE_SETTINGS_TIMEOUT_SECONDS,
-            )
+            await self._change_filters(payload, save=save)
         except FilterValidationError as error:
             return {
                 **error_result(error),
@@ -687,19 +683,19 @@ class DesktopOperations(ApplicationManagement):
             }
         except ValueError as error:
             return error_result(error)
-        except (OSError, BridgeOperationTimedOut):
+        except OSError:
             self._logger.exception("Could not %s filters", action)
             return {"ok": False, "error_code": "webview_host.could_not_filters", "error_params": {"action": str(action)}}
         self._logger.info("Global filters %s", "saved" if save else "applied")
         return {"ok": True}
 
     @operation(access="write", hosts=(DESKTOP,))
-    def apply_filters(self, payload: object) -> dict[str, object]:
-        return self._filter_action(payload, save=False)
+    async def apply_filters(self, payload: object) -> dict[str, object]:
+        return await self._filter_action(payload, save=False)
 
     @operation(access="write", hosts=(DESKTOP,))
-    def save_filters(self, payload: object) -> dict[str, object]:
-        return self._filter_action(payload, save=True)
+    async def save_filters(self, payload: object) -> dict[str, object]:
+        return await self._filter_action(payload, save=True)
 
 
     @operation(access="read", hosts=(DESKTOP,))
@@ -1096,7 +1092,7 @@ class WebUIBridge(DesktopOperations):
             return error_result(error)
         try:
             method = getattr(self, operation.attribute)
-            result = method(**arguments)
+            result = operation.invoke(method, arguments, self)
             if isawaitable(result):
                 result = self._wait_for_backend(result, operation=name, timeout=operation.timeout)
             return result if isinstance(result, dict) else {"ok": True}

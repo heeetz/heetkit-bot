@@ -74,6 +74,7 @@ interface CustomDraft {
 
 interface CommandsPageProps {
   active: boolean
+  commandSet?: string
   revealCommand?: string
   onAIEnabledChanged?: (enabled: boolean) => void
 }
@@ -258,7 +259,7 @@ function commandPermissions(data: CommandsResponse, command: CommandInfo): strin
   return data.permissions.filter((permission) => levels.indexOf(permission) >= levels.indexOf(minimum))
 }
 
-export default function CommandsPage({ active, revealCommand, onAIEnabledChanged }: CommandsPageProps) {
+export default function CommandsPage({ active, commandSet, revealCommand, onAIEnabledChanged }: CommandsPageProps) {
   const strings = useCatalog(commandsText)
   const copy = strings.editor
   const text = strings.page
@@ -279,10 +280,11 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
   const [busyReaction, setBusyReaction] = useState(false)
   const customDirty = Boolean(customDraft && JSON.stringify(customDraft) !== JSON.stringify(customBaseline.current))
   const reactionDirty = Boolean(reactionDraft && JSON.stringify(reactionDraft) !== JSON.stringify(reactionBaseline.current))
-  useRestartDraft('Commands', Boolean(
+  const dirty = Boolean(
     customDirty || reactionDirty
     || data?.commands.some((command) => drafts[command.name] && settingsDraftIsDirty(command, drafts[command.name])),
-  ))
+  )
+  useRestartDraft('Commands', dirty)
   const customResponse = useRef<HTMLTextAreaElement>(null)
   const [busyCommand, setBusyCommand] = useState('')
   const [busyCustom, setBusyCustom] = useState(false)
@@ -328,8 +330,10 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setCustomData(await api.get_custom_commands())
   }
 
+  // Keep the editor's original data and channel together, even before the first edit.
+  const editing = Boolean(data && (editingBuiltin || customDraft || reactionDraft))
   useEffect(() => {
-    if (!active) {
+    if (!active || editing) {
       return
     }
     let mounted = true
@@ -340,7 +344,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         const [response, customResponse, reactionResponse] = await Promise.all([
           api.get_commands(),
           api.get_custom_commands(),
-          api.get_message_triggers().catch((reason: unknown) => ({ ok: false, triggers: [], revision: '', error: reason instanceof Error ? reason.message : text.loadReactionsFailed })),
+          api.get_message_triggers().catch((reason: unknown) => ({ ok: false, triggers: [], revision: '', command_set: '', error: reason instanceof Error ? reason.message : text.loadReactionsFailed })),
         ])
         if (mounted) {
           setData(response)
@@ -369,7 +373,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     }
     void load()
     return () => { mounted = false }
-  }, [active])
+  }, [active, commandSet, editing])
 
   const updateDraft = (commandName: string, values: Partial<CommandDraft>) => {
     setDrafts((current) => ({
@@ -390,7 +394,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setNotice('')
     try {
       const api = await waitForBridge()
-      const result = await api.save_builtin_enabled(command.name, enabled)
+      const result = await api.save_builtin_enabled(command.name, enabled, data!.command_set)
       if (!result.ok) throw new Error(result.error ?? text.statusFailed)
       await loadCommands()
       setNotice(fmt(enabled ? text.commandEnabled : text.commandDisabled, { name: `${data?.command_prefix ?? '!'}${command.primary_name ?? command.name}` }))
@@ -444,7 +448,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     try {
       const api = await waitForBridge()
       if (action === 'reset') {
-        const result = await api.reset_command_settings(command.name, true)
+        const result = await api.reset_command_settings(command.name, data!.command_set, true)
         if (!result.ok) throw new Error(result.error ?? text.settingsUpdateFailed)
       } else if (settingsDraftIsDirty(command, draft) || !command.saved) {
         const result = await api.save_command_settings(
@@ -454,6 +458,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
           globalSeconds!,
           draft.permission,
           metadata,
+          data!.command_set,
         )
         if (!result.ok) throw new Error(result.error ?? text.settingsSaveFailed)
         settingsSaved = true
@@ -580,7 +585,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setNotice('')
     try {
       const api = await waitForBridge()
-      const result = await api.save_custom_command(command)
+      const result = await api.save_custom_command(command, customData!.command_set)
       if (!result.ok) throw new Error(result.error ?? text.customSaveFailed)
       await loadCustomCommands()
       setCustomDraft(null)
@@ -613,7 +618,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         send_as: command.send_as,
         ...(isBrowserMode() ? { stream_availability: streamAvailability(command.stream_availability) } : {}),
         ...(command.response_mode === 'burst' ? { burst_count: command.burst_count ?? 1, burst_max_count: command.burst_max_count ?? 10, burst_allow_override: command.burst_allow_override ?? false, burst_interval_ms: command.burst_interval_ms ?? 0 } : {}),
-      })
+      }, customData!.command_set)
       if (!result.ok) throw new Error(result.error ?? text.customUpdateFailed)
       await loadCustomCommands()
       setCustomDraft((current) => current?.id === command.id ? { ...current, enabled: !command.enabled } : current)
@@ -639,7 +644,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setNotice('')
     try {
       const api = await waitForBridge()
-      const result = await api.delete_custom_command(command.id)
+      const result = await api.delete_custom_command(command.id, customData!.command_set)
       if (!result.ok) throw new Error(result.error ?? text.customDeleteFailed)
       await loadCustomCommands()
       setNotice(fmt(text.deleted, { name: `${customData?.command_prefix ?? '!'}${command.name}` }))
@@ -657,7 +662,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setNotice('')
     setBusyReaction(true)
     try {
-      const result = await (await waitForBridge()).save_message_triggers(rules, reactionData.revision)
+      const result = await (await waitForBridge()).save_message_triggers(rules, reactionData.revision, reactionData.command_set)
       if (!result.ok) throw new Error(result.error ?? text.reactionsSaveFailed)
       setReactionData(result)
       setReactionDraft(null)
@@ -704,9 +709,9 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
     setError('')
     setNotice('')
     try {
-      const result = await (await waitForBridge()).reset_all_builtin_commands(true)
-      await loadCommands()
+      const result = await (await waitForBridge()).reset_all_builtin_commands(data!.command_set, true)
       if (!result.ok) throw new Error(result.error ?? text.restoreAllFailed)
+      await loadCommands()
       setNotice(text.restoredAll)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : text.restoreAllFailed)
@@ -1016,7 +1021,7 @@ export default function CommandsPage({ active, revealCommand, onAIEnabledChanged
         onSave={saveReaction} onClose={() => void closeEditor()} />}
       {active && customDraft && customData && renderCustom(customDraft, customData)}
       <AnnouncementsPanel active={active} />
-      <CommandRestrictions active={active} commands={[
+      <CommandRestrictions active={active} commandSet={commandSet} commands={[
         ...(data?.commands.filter((command) => !command.removed).map((command) => ({ id: command.name, label: `${data.command_prefix}${command.primary_name ?? command.name}` })) ?? []),
         ...(customData?.commands.map((command) => ({ id: `custom:${command.id}`, label: `${customData.command_prefix}${command.name}` })) ?? []),
       ]} />

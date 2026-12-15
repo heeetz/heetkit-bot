@@ -68,7 +68,7 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
     ...operationOverrides,
   }
   const status = { running: true, twitch_connected: true, twitch_connection_state: 'connected' as const, uptime_seconds: 10, channel: 'synthetic_channel', command_set: '200', account: 'synthetic_bot', leaderboard_channel_id: '200', ...statusOverrides, operation }
-  const ai = () => ({ provider: 'Google Gemini', enabled, available: aiConfigured, memory_enabled: memoryEnabled, active_personality: activePersonality, available_personalities: personalities.map(({ name }) => name), model: 'test-model' })
+  const ai = () => ({ command_set: status.command_set, provider: 'Google Gemini', enabled, available: aiConfigured, memory_enabled: memoryEnabled, active_personality: activePersonality, available_personalities: personalities.map(({ name }) => name), model: 'test-model' })
   const aiProvider = { provider: 'Gemini', selected_model: 'test-model', fallback_model: 'test-fallback', presets: [], credential: null, connected: aiConfigured }
   const key = (configured: boolean) => ({ configured, source: configured ? 'server_file' : 'missing', managed: true })
   const connection = (id: string, models: string[], configured: boolean, label = '') => ({ id, type: id.split('-')[0], label, credential: key(configured),
@@ -95,7 +95,7 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
     if (fail === path) return route.abort('connectionrefused')
     if (path === '/v1/session' && request.method() === 'POST') {
       return route.fulfill({ json: request.headers().authorization === `Bearer ${adminToken}`
-        ? { ok: true, token: sessionToken, expires_in: request.postDataJSON()?.remember ? 30 * 86400 : 3600 } : { ok: false }, status: request.headers().authorization === `Bearer ${adminToken}` ? 200 : 401 })
+        ? { ok: true, token: sessionToken, expires_in: request.postDataJSON()?.remember ? 7 * 86400 : 3600 } : { ok: false }, status: request.headers().authorization === `Bearer ${adminToken}` ? 200 : 401 })
     }
     if (expired) return route.fulfill({ status: 401, json: { ok: false } })
     if (path === '/v1/session') return route.fulfill({ json: { ok: true, expires_in: 3000 } })
@@ -110,6 +110,9 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
       result = playgroundCancelled ? { ok: true, status: 'cancelled' }
         : playgroundPending ? { ok: true, status: 'pending' }
         : { ok: true, status: playgroundStatus, text: playgroundGeneration.provider === 'OpenAI' ? 'Fresh fact https://example.test/facts' : 'Synthetic server answer <b>plain text</b>', generation: playgroundGeneration }
+    }
+    if (['/v1/ops/save_filters', '/v1/ops/save_command_restriction'].includes(path) && body!.expected_command_set !== status.command_set) {
+      return route.fulfill({ status: 400, json: { ok: false, error_code: 'management.command_set_changed' } })
     }
     if (path === '/v1/ops/get_snapshot') result = { status, ai_status: ai() }
     if (path === '/v1/ops/get_ai_memory_limits') result = { ok: true, stored: 100, context: 5 }
@@ -131,6 +134,9 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
     if (['/v1/ops/get_command_sets', '/v1/ops/select_command_set', '/v1/ops/copy_command_set'].includes(path)) result = commandSets()
     if (path === '/v1/ops/get_auto_replies' || path === '/v1/ops/save_auto_replies') {
       const key = status.command_set
+      if (body?.settings && body.expected_command_set !== key) {
+        return route.fulfill({ status: 400, json: { ok: false, error_code: 'management.command_set_changed' } })
+      }
       if (body?.settings) autoReplies.set(key, body.settings as AutoReplySettings)
       result = { ok: true, command_set: key, name: commandSets().sets.find((set) => set.key === key)?.name,
         settings: autoReplies.get(key) ?? { mentions: false, replies: false, keywords_enabled: false, random_enabled: false, web_search: false,
@@ -237,6 +243,9 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
       result = { ok: true, channel_id: '200', commands: [{ id: 'ping', label: '!ping' }, { id: 'ask', label: '!ask' }], restrictions: commandRestrictions }
     }
     if (path === '/v1/ops/save_custom_command') {
+      if (body!.expected_command_set !== status.command_set) {
+        return route.fulfill({ status: 400, json: { ok: false, error_code: 'management.command_set_changed' } })
+      }
       const input = body!.command as CustomCommandInfo
       const row = { ...input, id: input.id ?? 'saved-command', saved: true }
       customCommands = [...customCommands.filter((item) => item.id !== row.id), row]
@@ -313,6 +322,11 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
     if (path === '/v1/ops/get_recent_commands') result = { ok: true, entries: logs.filter((entry) => entry.event_kind === 'command.terminal').slice(-5).reverse() }
     if (path === '/v1/ops/get_analytics') result = { ok: false, error: 'Analytics data has no fixture for this test' }
     if (path === '/v1/ops/get_about_info') result = { application_name: 'HeetKit', application_subtitle: 'Twitch bot controls', version: '1.3.0', author: 'heeetz', license_name: 'Apache-2.0' }
+    if (['get_commands', 'get_custom_commands', 'get_ai_status', 'get_filters', 'get_reply_interval',
+      'get_cooldown_priority', 'get_command_restrictions', 'save_command_restriction', 'remove_command_restriction',
+      'get_announcements', 'save_announcements', 'get_message_triggers', 'save_message_triggers'].includes(path.split('/').at(-1)!)) {
+      result = { ...result, command_set: status.command_set }
+    }
     await route.fulfill({ json: result })
   })
   return { calls,
