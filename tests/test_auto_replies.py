@@ -586,3 +586,37 @@ async def test_opt_out_during_generation_drops_an_immediate_reply(chat):
     chat.generate.assert_awaited_once()
     message.broadcaster.send_message.assert_not_awaited()
     message.respond.assert_not_awaited()
+
+
+async def test_failed_deferred_reply_still_starts_the_viewer_pause(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, viewer_cooldown_seconds=100, max_replies=1,
+                                                period_seconds=30))
+    await chat.send("cohost first", user="8", sent=True)
+    chat.generate.return_value = AIReply("", False, "api_error")
+    await chat.send("cohost deferred")
+    await chat.advance(30)
+    assert chat.generate.await_count == 2
+    await chat.send("cohost again")
+    assert chat.generate.await_count == 2
+
+
+async def test_ask_answer_during_generation_takes_the_reply_budget(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+
+    async def ask_answered_meanwhile(**kwargs):
+        chat.controller._completed["20"].append(chat.now[0])
+        return AIReply("Hello!", True)
+
+    chat.generate.side_effect = ask_answered_meanwhile
+    message = await chat.send("cohost hi")
+    chat.generate.assert_awaited_once()
+    message.respond.assert_not_awaited()
+    message.broadcaster.send_message.assert_not_awaited()
+
+
+async def test_lines_blocked_after_buffering_stay_out_of_context(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True))
+    await chat.send("newly bad words", user="8")
+    chat.services.filter_manager.add_blocked_word("bad")
+    await chat.send("cohost hi")
+    assert chat.generate.await_args.kwargs["chat_context"] == ()

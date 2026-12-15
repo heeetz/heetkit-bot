@@ -99,6 +99,14 @@ async def test_complete_output_policy_precedes_truncation(provider_pipeline, suf
     assert not reply.text and not reply.is_available
 
 
+async def test_truncation_that_creates_a_blocked_word_is_blocked(provider_pipeline):
+    service, exchange, _ = provider_pipeline
+    service.filter_manager.add_blocked_word("cat")
+    exchange.return_value = "x" * 216 + "-catalog"
+    reply = await service.generate_reply("hello", "viewer")
+    assert reply.status == "output_blocked" and not reply.text
+
+
 async def test_errors_and_cancellation_never_publish_private_output(provider_pipeline, caplog):
     service, exchange, _ = provider_pipeline
     exchange.side_effect = RuntimeError("PRIVATE-ERROR-PAYLOAD")

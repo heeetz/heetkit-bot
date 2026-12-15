@@ -165,3 +165,16 @@ def test_reclaimed_history_is_not_revived_by_later_overrides() -> None:
     assert manager.check_and_record("other", "user", CooldownPolicy()).allowed
     assert not manager._uses
     assert manager.check_and_record("cmd", "user", CooldownPolicy(per_user_seconds=100.0)).allowed
+
+
+def test_role_windows_skip_zero_and_expire_with_their_window() -> None:
+    now = 0.0
+    manager = CooldownManager(clock=lambda: now)
+    policy = CooldownPolicy()
+    assert manager.check_and_record_role("ping", [("vip", 0.0)], policy).allowed
+    assert manager._role_uses == {}
+    assert manager.check_and_record_role("ping", [("mod", 5.0)], policy).allowed
+    assert not manager.check_and_record_role("ping", [("mod", 5.0)], policy).allowed
+    now = 5.0
+    assert manager.check_and_record_role("other", [("vip", 0.0)], policy).allowed
+    assert manager._role_uses == {}

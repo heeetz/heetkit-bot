@@ -525,8 +525,8 @@ A previously configured command or alias using either name can lose that trigger
 Use `{entries}` for the Top rows, `{place}` and `{messages}` for Rank,
 and `{sender}` for the caller in either message. The chat limit can reduce the number
 of complete Top rows shown. HeetKit uses the default template if the custom text cannot
-fit a row or a rank. `!rank` stays silent and uses no cooldown when the caller has no
-visible rank. An empty `!top` returns a short message.
+fit a row or a rank. `!rank` replies with a short "no counted messages this month yet" when
+the caller has no visible rank, and its cooldowns apply. An empty `!top` returns a short message.
 
 Both leaderboard tables display UTC times. The monthly leaderboard resets on the first
 day of each calendar month at 00:00 UTC. Use **Excluded bot names** below the Analytics

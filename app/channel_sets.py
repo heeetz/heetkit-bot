@@ -155,7 +155,12 @@ def _move_global_data(config_dir: Path, target: Path) -> None:
     if not (target / CONFIG_NAME).exists():
         write_atomic(target / CONFIG_NAME, encode({"schema_version": CONFIG_VERSION, **sections}))
     if legacy_filters.is_dir() and not (target / "filters").exists():
-        shutil.copytree(legacy_filters, target / "filters")
+        # Copy beside the target and rename, so an interrupted copy is never taken as done.
+        staging = target / "filters.migrating"
+        if staging.exists():
+            shutil.rmtree(staging)
+        shutil.copytree(legacy_filters, staging)
+        staging.rename(target / "filters")
     if sections:
         profile.save({}, recovered={}, drop=CHANNEL_SECTIONS)
     if legacy_filters.is_dir():

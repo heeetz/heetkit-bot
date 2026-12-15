@@ -98,8 +98,8 @@ class TwitchAPIService:
         self._chat_stopping = False
         self.human_messages = 0
         self.on_chat_session_changed: Callable[[], None] | None = None
-        # Raider ID -> monotonic time; EventSub may deliver one raid more than once.
-        self.recent_raids: dict[str, float] = {}
+        # (channel ID, raider ID) -> monotonic time; EventSub may deliver one raid more than once.
+        self.recent_raids: dict[tuple[str, str], float] = {}
         self.analytics = None
         self.leaderboards = None
 

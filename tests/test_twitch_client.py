@@ -769,6 +769,25 @@ async def test_revoked_chat_authorization_is_not_reported_as_reconnecting() -> N
     await bot.close(save_tokens=False)
 
 
+async def test_failed_raid_subscription_retries_without_blocking_chat(monkeypatch) -> None:
+    settings = build_settings()
+    bot = TwitchChatBot(settings=settings, account=settings.primary_account,
+                        services=cast(ApplicationServices, SimpleNamespace(twitch=None)),
+                        dispatcher=cast(CommandDispatcher, object()), logger=logging.getLogger("tests.twitch"))
+    attempts = []
+    async def subscribe(payload, as_bot):
+        attempts.append(type(payload).__name__)
+        if len(attempts) == 1:
+            raise RuntimeError("temporary")
+    monkeypatch.setattr(bot, "subscribe_websocket", subscribe)
+    assert not await bot._subscribe_to_raids()
+    await bot._retry_raid_subscription((0,))
+    assert attempts == ["ChannelRaidSubscription"] * 2
+    await bot.close(save_tokens=False)
+    await bot._retry_raid_subscription((0,))
+    assert len(attempts) == 2  # A closed client stops retrying.
+
+
 @pytest.mark.parametrize("renewal", [False, True])
 async def test_oauth_callback_accepts_the_configured_bot_account(monkeypatch: pytest.MonkeyPatch, renewal) -> None:
     settings = build_settings()

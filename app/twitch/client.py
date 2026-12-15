@@ -61,6 +61,7 @@ CLEANUP_DEADLINE = 15.0
 BACKOFF_BASE = 5.0
 BACKOFF_CAP = 120.0
 STABLE_RESET = 300.0
+RAID_RETRY_SECONDS = (30.0, 120.0, 600.0)
 
 
 OAUTH_REDIRECT_URI = "http://localhost:4343/oauth/callback"
@@ -718,12 +719,30 @@ class TwitchChatBot(commands.Bot):
             await socket.connect(fail_once=True)
             sockets[socket.session_id] = socket
         await self.subscribe_websocket(payload=subscription, as_bot=True)
+        # Raids need no extra scope; chat works without them, and a failure retries later.
+        if not await self._subscribe_to_raids():
+            task = asyncio.create_task(self._retry_raid_subscription())
+            self._ingress_tasks.add(task)
+            task.add_done_callback(self._ingress_tasks.discard)
+
+    async def _subscribe_to_raids(self) -> bool:
         try:
-            # Raids need no extra scope; chat works without them.
             await self.subscribe_websocket(payload=eventsub.ChannelRaidSubscription(
                 to_broadcaster_user_id=self._account.channel_user_id), as_bot=True)
+            return True
         except Exception as error:
             self._logger.warning("Could not subscribe to Twitch raids: %s", type(error).__name__)
+            return False
+
+    async def _retry_raid_subscription(self, delays=RAID_RETRY_SECONDS) -> None:
+        for delay in delays:
+            await asyncio.sleep(delay)
+            if not self._owns_session():
+                return
+            if await self._subscribe_to_raids():
+                self._logger.info("Subscribed to Twitch raids after a retry")
+                return
+        self._logger.warning("Raid shoutouts stay off until Twitch reconnects")
 
     async def event_raid(self, payload) -> None:
         if not self._owns_session() or self._closing_requested or self._retired:
@@ -731,7 +750,8 @@ class TwitchChatBot(commands.Bot):
         raider = payload.from_broadcaster
         try:
             await raid_shoutout(self._services, str(raider.id), str(raider.name), str(raider.display_name or raider.name),
-                                int(payload.viewer_count), logger=self._logger)
+                                int(payload.viewer_count), logger=self._logger,
+                                channel_id=str(payload.to_broadcaster.id))
         except Exception:
             self._logger.exception("Unexpected raid shoutout failure")
 

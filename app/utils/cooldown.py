@@ -42,8 +42,8 @@ class CooldownManager:
         # None identifies a global window; user IDs identify per-user windows.
         self._uses: OrderedDict[tuple[str, str | None], float] = OrderedDict()
         self._commands: dict[str, _CommandCooldown] = {}
-        # (command, role) -> last use; bounded by commands x priority roles.
-        self._role_uses: dict[tuple[str, str], float] = {}
+        # (command, role) -> (last use, window); expired windows are dropped.
+        self._role_uses: dict[tuple[str, str], tuple[float, float]] = {}
 
     def remaining(self, command_name: str, user_id: str | None, seconds: float) -> float:
         """Check one window without consuming either cooldown."""
@@ -98,13 +98,17 @@ class CooldownManager:
         if command is not None:
             command.policy = policy
         self._expire(now)
+        for key in [key for key, (used, window) in self._role_uses.items() if now - used >= window]:
+            del self._role_uses[key]
         wait = None
         for role, seconds in roles:
-            remaining = self._remaining(now, self._role_uses.get((command_name, role)), seconds)
+            last = self._role_uses.get((command_name, role))
+            remaining = self._remaining(now, last[0] if last else None, seconds)
             if remaining > 0:
                 wait = remaining if wait is None else min(wait, remaining)
                 continue
-            self._role_uses[(command_name, role)] = now
+            if seconds > 0:
+                self._role_uses[(command_name, role)] = (now, seconds)
             if policy.global_seconds > 0 and not defer_global:
                 self._record((command_name, None), now, policy)
             return CooldownResult(allowed=True)

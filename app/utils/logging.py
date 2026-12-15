@@ -49,6 +49,8 @@ EVENT_CONTEXT_ATTRIBUTES = {
 EventContextValue = str | int | float | bool
 
 _suppress_private_chat_logs: ContextVar[bool | Callable[[], bool]] = ContextVar("suppress_private_chat_logs", default=False)
+# Anonymous analytics counts may continue while identifying diagnostics are hidden.
+_count_while_suppressed: ContextVar[bool] = ContextVar("count_while_suppressed", default=False)
 _operator_context: ContextVar[dict] = ContextVar("operator_context", default={})
 
 
@@ -69,6 +71,9 @@ def event_metadata(kind: str, *, inherit_context: bool = True, **context) -> dic
         from app.analytics import observe
         if kind in OBSERVED_EVENTS:
             observe_command_event(kind, values)
+        observe(kind, values)
+    elif _count_while_suppressed.get():
+        from app.analytics import observe
         observe(kind, values)
     return {"event_kind": kind, **{
         f"event_{key}": _bounded_text(value, 512) if isinstance(value, str) else value
@@ -100,12 +105,17 @@ def _bounded_text(value: str, limit: int) -> str:
 
 
 @contextmanager
-def privacy_log_scope(suppressed: bool | Callable[[], bool]):
-    """Suppress this request's diagnostics without affecting concurrent viewers."""
+def privacy_log_scope(suppressed: bool | Callable[[], bool], *, count_metrics: bool = False):
+    """Suppress this request's diagnostics without affecting concurrent viewers.
+
+    ``count_metrics`` keeps anonymous analytics counts (requests, tokens, failures).
+    """
     token = _suppress_private_chat_logs.set(suppressed)
+    count = _count_while_suppressed.set(count_metrics)
     try:
         yield
     finally:
+        _count_while_suppressed.reset(count)
         _suppress_private_chat_logs.reset(token)
 
 

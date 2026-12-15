@@ -339,6 +339,8 @@ class Analytics:
     async def configure(self, enabled: bool):
         if type(enabled) is not bool:
             raise UserError("analytics.analytics_enabled_must_be_a_boolean")
+        if enabled == self.enabled:
+            return  # A repeated save must not drop queued events or restart coverage.
         self.enabled = enabled
         self._generation += 1
         self.queue.clear()
