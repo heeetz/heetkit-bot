@@ -184,12 +184,17 @@ def verify_backup(path):
                             "Stopped backup SQLite integrity failed")
         # Profiles from 1.6 and earlier keep application settings in their own file.
         names = {member.name for member in members}
+        document = {}
         if "./config/config.json" in names:
             with archive.extractfile("./config/config.json") as settings:
-                mode = json.load(settings)["app"]["startup"]["operation_mode"]
-        else:
+                document = json.load(settings)
+            document = document.get("app", {}) if isinstance(document, dict) else None
+        elif "./config/app_settings.json" in names:
             with archive.extractfile("./config/app_settings.json") as settings:
-                mode = json.load(settings)["startup"]["operation_mode"]
+                document = json.load(settings)
+        # Missing settings mean the application's defaults, as when it loads the profile.
+        startup = document.get("startup", {}) if isinstance(document, dict) else None
+        mode = startup.get("operation_mode", "always_on") if isinstance(startup, dict) else None
         require(mode in MODES, "Stopped backup operation policy is invalid")
     require(any(PurePosixPath(item["name"]) == PurePosixPath("data/heetkit.db") for item in manifest),
             "Stopped backup lacks the profile database")
@@ -480,7 +485,10 @@ class Deployment:
         previous = self.attempt / "previous.compose.json"
         if not self.cutover:
             # Only the unchanged original container may resume after a failed backup/stop.
-            if self.was_running and not self.inspect(self.old)["State"]["Running"]:
+            if self.was_running:
+                if self.inspect(self.old)["State"]["Running"]:
+                    # A failed or interrupted stop may still finish later: settle it first.
+                    self.stop(previous, clean=False)
                 self.stopped(self.old)
                 run(["docker", "start", self.old])
                 self.ready(previous, self.old_image, self.before, reconnect=True)
@@ -499,11 +507,20 @@ class Deployment:
         if self.was_running:
             self.compose(previous, "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
             self.ready(previous, self.old_image, self.before, reconnect=True)
-            return "healthy_previous_image_current_profile"
-        self.compose(previous, "create", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
-        self.stopped(self.container(previous))
-        self.check_container(self.inspect(self.container(previous)), self.old_image)
-        return "previous_image_process_stopped"
+            result = "healthy_previous_image_current_profile"
+        else:
+            self.compose(previous, "create", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
+            self.stopped(self.container(previous))
+            self.check_container(self.inspect(self.container(previous)), self.old_image)
+            result = "previous_image_process_stopped"
+        # A late failure may already have made the candidate the active configuration: put
+        # back what was active before, so a later compose recreate starts the running image.
+        active = self.state / "active-compose.json"
+        if self.active_before is None:
+            active.unlink(missing_ok=True)
+        else:
+            write_json(active, self.active_before)
+        return result
 
     def preserve_candidate_diagnostics(self):
         """Capture before recreation destroys the failed container; never print logs."""
@@ -533,6 +550,8 @@ class Deployment:
         self.attempt.mkdir(mode=0o700)
         self.save()
         previous, candidate = (self.attempt / name for name in ("previous.compose.json", "candidate.compose.json"))
+        active = self.state / "active-compose.json"
+        self.active_before = json.loads(active.read_text()) if active.is_file() else None
         try:
             self.inputs()
             if self.was_running:

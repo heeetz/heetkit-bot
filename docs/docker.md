@@ -70,10 +70,12 @@ bash scripts/heetkit-token.sh show    # print the current token
 bash scripts/heetkit-token.sh reset   # new token, restart, print it once
 ```
 
-The script finds the running HeetKit container by its `management_token` secret,
-so it needs no paths. `reset` rewrites that file in place (a new file would stay
-invisible to the container), restarts the bot (a few seconds offline) and signs
-out every browser, including devices with **Remember me**. The token appears in
+The script finds the HeetKit container of the `heetkit` Compose project by its
+`management_token` secret, so it needs no paths; for another instance pass its
+project name as a second argument. `reset` rewrites that file in place (a new file
+would stay invisible to the container; a failed write puts the old token back),
+restarts the bot if it is running (a few seconds offline; a stopped bot stays
+stopped) and signs out every browser, including devices with **Remember me**. The token appears in
 your terminal; clear the scrollback on a shared screen. Do not run it during a
 release update.
 

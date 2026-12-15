@@ -58,6 +58,8 @@ def profile_archive(tmp_path, mode="manual", corrupt=False, legacy=False):
     (profile / "auth").mkdir()
     if legacy:  # A 1.6 profile, before settings moved into config.json.
         (profile / "config/app_settings.json").write_text(json.dumps({"startup": {"operation_mode": mode}}))
+    elif mode is None:  # Startup policy never saved: the application uses its default.
+        (profile / "config/config.json").write_text(json.dumps({"schema_version": 1}))
     else:
         (profile / "config/config.json").write_text(json.dumps({"schema_version": 1, "app": {"startup": {"operation_mode": mode}}}))
     database = profile / "data/heetkit.db"
@@ -151,6 +153,9 @@ class Host:
             path = Path(args[args.index("-f") + 1])
             if "stop" in args:
                 self.events.append("stop")
+                if self.fail == "stop_running":  # Interrupted: the container may stop later.
+                    self.fail = None
+                    raise deploy.DeployError("safe command failure")
                 self.running = self.connected = False
                 if self.fail == "stop":
                     self.fail = None
@@ -313,10 +318,11 @@ def test_candidate_branch_tip_must_match(host):
 
 @pytest.mark.parametrize("mode,connected,legacy", [("manual", False, False), ("manual", True, False),
                                                   ("disabled", False, False), ("always_on", True, False),
-                                                  ("stream_only", False, True)])
+                                                  ("stream_only", False, True), (None, True, False)])
 def test_deploy_preserves_policy_and_one_service(host, mode, connected, legacy):
-    host.mode, host.connected = mode, connected
+    host.mode, host.connected = mode or "always_on", connected
     host.backup_bytes = profile_archive(host.root / "other", mode, legacy=legacy)
+    mode = host.mode
     result = host.execute()
     assert result["result"] == "deployed"
     assert result["sha"] == SHA and result["image"] == NEW_IMAGE and result["old_image"] == OLD_IMAGE
@@ -365,7 +371,7 @@ def test_preparation_failure_never_stops_original(host, field, value):
     assert host.record()["result"] == "failed"
 
 
-@pytest.mark.parametrize("failure", ["backup", "sqlite", "stop", "unclean_stop"])
+@pytest.mark.parametrize("failure", ["backup", "sqlite", "stop", "unclean_stop", "stop_running"])
 def test_failed_stop_or_backup_resumes_only_original(host, failure):
     host.fail = failure
     host.connected = True
@@ -376,6 +382,22 @@ def test_failed_stop_or_backup_resumes_only_original(host, failure):
     assert host.running and host.current == OLD and host.connected
     assert "candidate" not in host.events and "rollback" not in host.events
     assert host.record()["rollback"] == "original_service_preserved"
+    # A still running container is stopped, started and checked again, never trusted as is.
+    assert "resume" in host.events
+
+
+def test_late_failure_rollback_restores_the_active_configuration(host, monkeypatch):
+    (host.root / "active-compose.json").write_text(json.dumps(host.model))
+    save = deploy.Deployment.save
+    def failing_save(self, **updates):
+        if updates.get("result") == "deployed":
+            raise OSError("synthetic record failure")
+        save(self, **updates)
+    monkeypatch.setattr(deploy.Deployment, "save", failing_save)
+    with pytest.raises(deploy.DeployError):
+        host.execute()
+    assert host.record()["rollback"] == "healthy_previous_image_current_profile"
+    assert json.loads((host.root / "active-compose.json").read_text()) == host.model
 
 
 @pytest.mark.parametrize("compatible", [True, False])
