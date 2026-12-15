@@ -729,8 +729,6 @@ class ManagementAPI:
                 status = 200 if result.get("ok", True) else 400
                 return self.response(status, result)
         except TimeoutError:
-            # shortcut: Server keeps one request deadline (no UI thread to protect);
-            # only the operation's own timeout message is shared with Desktop.
             operation = OPERATIONS.get(request.path.removeprefix(OPERATIONS_PREFIX)) if request.method == "POST" else None
             return reject(504, getattr(operation, "timeout_failure", None)
                           or "management_api.management_operation_timed_out_inspect_current")
@@ -763,7 +761,9 @@ class ManagementAPI:
         return operation
 
     async def dispatch(self, method: str, path: str, payload: dict, *, owner: bytes = b"") -> dict:
-        return await self.call(self.operation_for(method, path), payload, owner=owner)
+        operation = self.operation_for(method, path)
+        async with asyncio.timeout(operation.timeout):
+            return await self.call(operation, payload, owner=owner)
 
     async def call(self, operation, payload: dict, *, owner: bytes = b"") -> dict:
         server_owned = operation.name in SERVER_OPERATIONS

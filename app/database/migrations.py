@@ -321,11 +321,14 @@ def _maintain_recovery(path: Path, suppressed=(), *, deleted=(), withdrawn=(), n
             if not target.is_file() or target.stat().st_nlink != 1:
                 raise ValueError
             actual = hashlib.sha256(target.read_bytes()).hexdigest()
+            pending_counts = metadata.pop("pending_recovery_counts", None)
             if actual != metadata["sha256"]:
                 # The scrubbed copy was swapped in before the manifest was finalized.
                 if metadata.get("pending_sha256") != actual:
                     raise ValueError
                 metadata["sha256"] = actual
+                if pending_counts is not None:
+                    metadata["recovery_counts"] = pending_counts
             if metadata.pop("pending_sha256", None) is not None:
                 _replace_manifest(manifest, metadata)
         elif now < expiry:
@@ -358,12 +361,13 @@ def _maintain_recovery(path: Path, suppressed=(), *, deleted=(), withdrawn=(), n
                             for table in personal_tables:
                                 backup.execute(f'DELETE FROM "{table}" WHERE twitch_user_id=?', (user_id,))
                     _check_integrity(backup)
-                    metadata["recovery_counts"] = _snapshot(backup)[0]
+                    counts = _snapshot(backup)[0]
                 # Original source checksum/counts remain historical verification evidence.
                 scrubbed = hashlib.sha256(staged.read_bytes()).hexdigest()
-                _replace_manifest(manifest, {**metadata, "pending_sha256": scrubbed})
+                _replace_manifest(manifest, {**metadata, "pending_sha256": scrubbed,
+                                             "pending_recovery_counts": counts})
                 os.replace(staged, target)
-                metadata["sha256"] = scrubbed
+                metadata.update(sha256=scrubbed, recovery_counts=counts)
                 _replace_manifest(manifest, metadata)
             finally:
                 staged.unlink(missing_ok=True)

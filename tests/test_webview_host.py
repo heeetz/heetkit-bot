@@ -129,10 +129,9 @@ def test_registry_timeout_uses_operation_deadline_and_observes_late_results(monk
         assert f"{message} after its UI deadline operation=get_announcements" in caplog.text
 
 
-def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path):
+def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
     from app.analytics import Analytics
-    from app.config.privacy import validate_memory_limits
     from app.config.profile_settings import apply_ai_app_settings
     from app.database.database import Database
     from app.database.repository import UserRepository
@@ -142,10 +141,6 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     settings = apply_ai_app_settings(settings, store.snapshot())
     collector = Analytics(None)
 
-    async def configure(stored, context, *, persist):
-        validate_memory_limits(stored, context)
-        persist()
-
     database = Database("sqlite+aiosqlite:///:memory:")
     twitch = SimpleNamespace(chat_connected=False, leaderboard_connection=lambda: (None, None))
     twitch.leaderboards = Leaderboards(UserRepository(database.session_factory), twitch, settings)
@@ -153,7 +148,7 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     app = SimpleNamespace(settings=settings,
         registry=SimpleNamespace(definitions=lambda: [SimpleNamespace(name="ping")]),
         custom_commands=SimpleNamespace(list=lambda: []),
-        database=SimpleNamespace(configure_memory_limits=configure), services=SimpleNamespace(
+        database=database, services=SimpleNamespace(
             runtime_state=SimpleNamespace(command_namespace_lock=threading.RLock(),
                 get_command_settings=lambda name: SimpleNamespace(primary_name=name)),
             analytics=collector, users=SimpleNamespace(retained_count=AsyncMock(return_value=9)),
@@ -167,6 +162,14 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
         assert bridge.call("save_ai_memory_limits", {"stored": 3, "context": 2})["ok"]
         assert bridge.get_ai_memory_limits() == {"ok": True, "stored": 3, "context": 2}
         assert store.snapshot().ai.history_max_entries == 3
+        from app.database.repository import AIMemoryRepository
+        for stored, failure in [(2, RuntimeError()), (4, asyncio.CancelledError())]:
+            with monkeypatch.context() as patch:
+                patch.setattr(AIMemoryRepository, "_prune", AsyncMock(side_effect=failure))
+                result = bridge.call("save_ai_memory_limits", {"stored": stored, "context": 1})
+            assert result == {"ok": True, "stored": stored, "context": 1, "pruning_pending": True}
+            assert bridge.get_ai_memory_limits() == {"ok": True, "stored": stored, "context": 1}
+            assert store.snapshot().ai.history_max_entries == database.memory_policy.stored == stored
         assert not bridge.call("save_ai_memory_limits", {"stored": 1, "context": 2})["ok"]
         assert not bridge.call("save_ai_memory_limits", {"stored": True, "context": 1})["ok"]
         assert not bridge.call("get_analytics", {"days": 2})["ok"]
@@ -507,7 +510,8 @@ def test_backend_host_timeout_uses_bounded_degraded_shutdown(
 
 def test_bridge_reads_shared_runtime_status() -> None:
     runtime_state = SimpleNamespace(
-        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None
+        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None,
+        raid_subscription_degraded=True,
     )
     application = SimpleNamespace(
         services=SimpleNamespace(runtime_state=runtime_state),
@@ -523,6 +527,7 @@ def test_bridge_reads_shared_runtime_status() -> None:
         "twitch_connected": True,
         "twitch_connection_state": "connected",
         "twitch_recovery": None,
+        "raid_subscription_degraded": True,
         "uptime_seconds": 42,
         "channel": "channel",
         "command_set": "300",

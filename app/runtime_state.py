@@ -84,6 +84,7 @@ class RuntimeState:
         self._profile_instructions = personality_settings.profile_instructions
         self._bot_running = False
         self._twitch_connection_state: TwitchConnectionState = "stopped"
+        self._raid_subscription_degraded = False
         self._twitch_recovery: dict | None = None
         self._started_at: float | None = None
         self._uptime_started_at = monotonic()
@@ -732,6 +733,15 @@ class RuntimeState:
     def set_twitch_connection_state(self, state: TwitchConnectionState) -> None:
         with self._lock:
             self._twitch_connection_state = state
+
+    @property
+    def raid_subscription_degraded(self) -> bool:
+        with self._lock:
+            return self._raid_subscription_degraded
+
+    def set_raid_subscription_degraded(self, degraded: bool) -> None:
+        with self._lock:
+            self._raid_subscription_degraded = degraded
 
     @property
     def twitch_recovery(self) -> dict | None:

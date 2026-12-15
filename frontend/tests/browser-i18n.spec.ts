@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
-import { navigate, openSection, server, signIn } from './browser-fixture'
+import { adminToken, navigate, openSection, server, signIn } from './browser-fixture'
 
 const i18nRoot = resolve(process.cwd(), 'src/i18n')
 const infrastructure = new Set(['core.ts', 'language.ts', 'errors.ts'])
@@ -46,6 +46,28 @@ test('code-only backend errors and update reasons render in every language', asy
     expect(result.nested).toBe(result.expectedNested)
     expect(result.validation).toBe(result.expectedValidation)
   }
+})
+
+test('Server timeouts use the catalog and ignore unknown upstream errors', async ({ page }) => {
+  await server(page)
+  await page.goto('/tests/browser.fixture.html')
+  const code = 'webview_host.saving_restriction_timed_out_cancelled_refresh'
+  await page.route('**/v1/ops/timeout-*', route => route.fulfill({
+    status: 504, json: { ok: false, error_code: route.request().url().endsWith('-known') ? code : 'unknown', error: 'unsafe' },
+  }))
+  const values = await page.evaluate(async ({ adminToken, code }) => {
+    const transportPath = '/src/httpTransport.ts'
+    const errorsPath = '/src/i18n/errors.ts'
+    const { loginBrowserSession, call } = await import(transportPath)
+    const { localizedError } = await import(errorsPath)
+    await loginBrowserSession(adminToken)
+    const message = (name: string) => call(name).catch((error: Error) => error.message)
+    return { known: await message('timeout-known'), other: await message('timeout-other'),
+      expected: localizedError({ error_code: code }) }
+  }, { adminToken, code })
+  expect(values.known).toBe(values.expected)
+  expect(values.other).not.toBe(values.known)
+  expect(values.other).not.toContain('unsafe')
 })
 
 type Node = string | readonly string[] | Record<string, unknown>

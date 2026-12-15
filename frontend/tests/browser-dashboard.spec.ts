@@ -30,6 +30,18 @@ test('Dashboard renders recent commands in local time and Stop pauses offline au
   await expect(page.getByRole('heading', { name: 'Logs', level: 1 })).toBeVisible()
 })
 
+test('Raid subscription recovery clears the warning while chat stays connected', async ({ page }) => {
+  await page.clock.install()
+  const api = await server(page, {}, { raid_subscription_degraded: true })
+  await signIn(page)
+  const session = page.getByRole('article', { name: 'Bot session' })
+  await expect(session.getByRole('status')).toBeVisible()
+  api.setStatus({ raid_subscription_degraded: false })
+  await page.clock.fastForward(5100)
+  await expect(session.getByRole('status')).toHaveCount(0)
+  await expect(session.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
+})
+
 test('Dashboard status polls switch from current counts to paused and then to the next broadcast', async ({ page }) => {
   await page.clock.install()
   await server(page)

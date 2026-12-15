@@ -23,6 +23,7 @@ type StatusOverrides = Partial<{
   twitch_recovery: AppStatus['twitch_recovery']
   leaderboard_channel_id: AppStatus['leaderboard_channel_id']
   running: boolean
+  raid_subscription_degraded: boolean
   twitch_connected: boolean
   twitch_connection_state: 'stopped' | 'connecting' | 'connected' | 'reconnecting' | 'auth_required' | 'failed'
 }>
@@ -112,6 +113,7 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
     }
     if (path === '/v1/ops/get_snapshot') result = { status, ai_status: ai() }
     if (path === '/v1/ops/get_ai_memory_limits') result = { ok: true, stored: 100, context: 5 }
+    if (path === '/v1/ops/save_ai_memory_limits') result = { ok: true, stored: body!.stored, context: body!.context, pruning_pending: false }
     if (path === '/v1/ops/get_app_status') result = { ...status, operation }
     if (path === '/v1/ops/set_bot_mode') {
       operation = { ...operation, mode: body!.mode as 'always_on' | 'stream_only' | 'manual' | 'disabled', pending: false }

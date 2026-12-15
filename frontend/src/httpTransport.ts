@@ -1,4 +1,5 @@
 import type { OperationTransport } from './operationClient'
+import { localizedError } from './i18n/errors'
 import { shell } from './i18n/app'
 import { catalogFor } from './i18n/core'
 import type { ActionResult } from './bridge'
@@ -62,13 +63,15 @@ async function request<T>(method: 'GET' | 'POST', path: string, token: string, p
       if (token === sessionToken && token) clearSession('expired')
       throw new Error(transport().authRequired)
     }
-    if (response.status >= 500) throw new Error(transport().serverUnavailable)
+    const timeout = response.status === 504
+    if (response.status >= 500 && !timeout) throw new Error(transport().serverUnavailable)
     if (response.status === 429) throw new Error(transport().tooManyRequests)
     if (response.status === 403) throw new Error(transport().refused)
+    const invalidResponse = timeout ? transport().serverUnavailable : transport().invalidResponse
     const responseLimit = (path === '/v1/ops/get_message_triggers' ? 3 : 2) * 1024 * 1024
     if (response.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json'
       || Number(response.headers.get('Content-Length')) > responseLimit) {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
     }
     let data: unknown
     try {
@@ -76,10 +79,14 @@ async function request<T>(method: 'GET' | 'POST', path: string, token: string, p
       if (raw.length > responseLimit) throw new Error()
       data = JSON.parse(raw)
     } catch {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
+    }
+    if (timeout) {
+      const { error_code, error_params } = data as ActionResult
+      throw new Error(localizedError({ error_code, error_params }) || transport().serverUnavailable)
     }
     if (!response.ok && (data as ActionResult).ok !== false) {
       throw new Error(transport().requestFailed)

@@ -154,16 +154,23 @@ def test_interrupted_filter_move_is_redone_on_the_next_start(tmp_path: Path, mon
     assert not paths.filters.exists()
 
 
-def test_future_profile_is_refused_before_its_sections_are_copied(tmp_path: Path) -> None:
+@pytest.mark.parametrize("filters_only", [False, True])
+def test_future_profile_is_refused_before_migration(tmp_path: Path, filters_only) -> None:
     paths = RuntimePaths(tmp_path / "profile")
     prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
-    document = {**json.loads(paths.config_file.read_text(encoding="utf-8")), "schema_version": 99,
-                "commands": {"ping": {"enabled": False}}}
+    document = {"schema_version": 99}
+    if filters_only:
+        paths.filters.mkdir(exist_ok=True)
+        (paths.filters / "blocked_patterns.txt").write_bytes(b"rule")
+    else:
+        document["commands"] = {"ping": {"enabled": False}}
     paths.config_file.write_text(json.dumps(document), encoding="utf-8")
     original = paths.config_file.read_bytes()
     with pytest.raises(UserError):
         prepare_channel_set(paths.config, "200")
     assert paths.config_file.read_bytes() == original
+    if filters_only:
+        assert (paths.filters / "blocked_patterns.txt").read_bytes() == b"rule"
     assert not (paths.config / CHANNELS_DIR / "200").exists()
 
 

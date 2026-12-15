@@ -94,6 +94,10 @@ async def test_authentication_origin_host_and_private_surface(api):
         assert TOKEN not in json.dumps(body)
     status, body, headers = await call("POST", "/v1/ops/get_app_status")
     assert status == 200 and body["account"] == "syntheticbot"
+    state = server.runtime.application.services.runtime_state
+    for degraded in (True, False):
+        state.set_raid_subscription_degraded(degraded)
+        assert (await call("POST", "/v1/ops/get_snapshot"))[1]["status"]["raid_subscription_degraded"] is degraded
     assert headers["Cache-Control"] == "no-store"
     assert "Access-Control-Allow-Origin" not in headers
     for path in ("/v1/ops/get_credentials", "/v1/ops/_backend", "/v1/ops/open_profile_folder", "/v1/ops/not_an_operation"):
@@ -179,7 +183,8 @@ async def test_analytics_private_scoped_windows_controls_and_memory_limits(api):
         assert (await call("POST", "/v1/ops/get_analytics", json=payload))[0] == 400
     for stored, context in ((0, 1), (501, 1), (10, 51), (5, 6), (True, 1), (10, "2")):
         assert (await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": stored, "context": context}))[0] == 400
-    assert (await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": 10, "context": 2}))[1]["ok"]
+    response = await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": 10, "context": 2})
+    assert response[1] == {"ok": True, "stored": 10, "context": 2, "pruning_pending": False}
     assert (await call("POST", "/v1/ops/get_ai_memory_limits"))[1] == {"ok": True, "stored": 10, "context": 2}
     saved = AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().ai
     assert (saved.history_max_entries, saved.context_max_entries) == (10, 2)
@@ -1063,7 +1068,13 @@ async def test_partial_connections_headers_and_operation_deadlines_are_bounded(a
     monkeypatch.setattr(server.service, "_save_ai_memory_enabled", slow_operation)
     monkeypatch.setattr("app.management_api.REQUEST_SECONDS", 0.05)
     assert (await call("POST", "/v1/ops/set_ai_memory_enabled", json={"enabled": True}))[0] == 504
-    monkeypatch.setattr(server.service, "_save_command_restriction", lambda data: asyncio.sleep(10))
+    from dataclasses import replace
+    from app.management_api import OPERATIONS
+
+    monkeypatch.setattr("app.management_api.REQUEST_SECONDS", 2)
+    name = "save_command_restriction"
+    monkeypatch.setitem(OPERATIONS, name, replace(OPERATIONS[name], timeout=0.05))
+    monkeypatch.setattr(server.service, "_save_command_restriction", lambda data: asyncio.sleep(0.3))
     raw = {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": ""}
     status, result, _ = await call("POST", "/v1/ops/save_command_restriction", json={"data": raw})
     assert (status, result["error_code"]) == (504, "webview_host.saving_restriction_timed_out_cancelled_refresh")

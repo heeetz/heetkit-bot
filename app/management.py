@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from datetime import timedelta, timezone
 from dataclasses import asdict
@@ -122,15 +123,28 @@ class ApplicationManagement:
     @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
-    async def _save_ai_memory_limits(self, stored: object, context: object) -> None:
+    async def _save_ai_memory_limits(self, stored: object, context: object) -> dict[str, object]:
         """Persist and prune count settings on the shared backend loop."""
         if self._app_settings is None:
             raise UserRuntimeError("management.profile_settings_not_configured")
-        await self._backend.application.database.configure_memory_limits(stored, context,
-            persist=lambda: self._app_settings.update_ai_memory_limits(stored=stored, context=context))
-        settings = self._backend.application.settings
-        settings.ai_history_max_entries = stored
-        settings.ai_context_max_entries = context
+        app = self._backend.application
+        committed = False
+
+        def persist():
+            nonlocal committed
+            saved = self._app_settings.update_ai_memory_limits(stored=stored, context=context).ai
+            app.settings.ai_history_max_entries = saved.history_max_entries
+            app.settings.ai_context_max_entries = saved.context_max_entries
+            committed = True
+
+        try:
+            await app.database.configure_memory_limits(stored, context, persist=persist)
+        except (Exception, asyncio.CancelledError):
+            if not committed:
+                raise
+            # Retention will retry pruning under the already committed policy.
+            return {**self.get_ai_memory_limits(), "pruning_pending": True}
+        return {**self.get_ai_memory_limits(), "pruning_pending": False}
 
     @operation(access="read")
     def get_ai_memory_limits(self) -> dict[str, object]:
@@ -469,6 +483,7 @@ class ApplicationManagement:
             "running": running,
             "twitch_connected": runtime_state.twitch_connected,
             "twitch_connection_state": runtime_state.twitch_connection_state,
+            "raid_subscription_degraded": runtime_state.raid_subscription_degraded,
             "twitch_recovery": runtime_state.twitch_recovery,
             "uptime_seconds": uptime,
             "channel": application.settings.twitch_channel,

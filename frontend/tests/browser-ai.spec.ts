@@ -489,6 +489,18 @@ test('conversation memory validates bounds and saves the corrected limits', asyn
     .toEqual({ stored: 3, context: 2 })
   await expect(stored).toHaveValue('3')
   await expect(context).toHaveValue('2')
+  const notice = memory.getByRole('status')
+  const saved = await notice.innerText()
+  await page.route('**/v1/ops/save_ai_memory_limits', route => route.fulfill({
+    json: { ok: true, stored: 4, context: 2, pruning_pending: true },
+  }))
+  await stored.fill('4')
+  await save.click()
+  await expect(save).toHaveCount(0)
+  await expect(notice).toBeVisible()
+  await expect(notice).not.toHaveText(saved)
+  await expect(stored).toHaveValue('4')
+  await expect(context).toHaveValue('2')
 })
 
 test('Playground offers explicit draft use and keeps unrelated personality edits', async ({ page }) => {

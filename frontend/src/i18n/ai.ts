@@ -332,6 +332,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Could not load memory limits. Reopen AI to retry.',
       saveFailed: 'Could not save memory limits.',
       saved: 'Memory limits saved.',
+      pruningPending: 'Memory limits saved. Old pairs are still waiting to be removed.',
     },
     blocked: {
       title: 'AI access',
@@ -739,6 +740,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Не вдалося завантажити ліміти пам\'яті. Відкрийте AI знову.',
       saveFailed: 'Не вдалося зберегти ліміти пам\'яті.',
       saved: 'Ліміти пам\'яті збережено.',
+      pruningPending: 'Ліміти пам’яті збережено. Старі пари ще очікують на видалення.',
     },
     blocked: {
       title: 'Доступ до AI',
@@ -1146,6 +1148,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Не удалось загрузить лимиты памяти. Откройте AI снова.',
       saveFailed: 'Не удалось сохранить лимиты памяти.',
       saved: 'Лимиты памяти сохранены.',
+      pruningPending: 'Лимиты памяти сохранены. Старые пары пока не удалены.',
     },
     blocked: {
       title: 'Доступ к AI',
