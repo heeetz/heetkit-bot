@@ -374,8 +374,8 @@ with `{}`.
 | `update_server_twitch_settings` | `client_id`, `bot_username`, `bot_user_id`, `channel`, `channel_user_id` | save/apply after stopping the old session |
 | `replace_credential` | `name` (`twitch_client_secret`, `gemini_api_key`, `deepseek_api_key` or `openai_api_key`), `value` | browser-managed credentials only |
 | `remove_credential`, `test_credential` | `name` | remove the browser value / check the effective value against its provider |
-| `begin_twitch_authorization` | `{}` | checks application credentials, stops the old session and returns Twitch's `url`, `expires_in` (300 seconds) |
-| `complete_twitch_authorization` | `callback_url` | authenticated paste completion for this session and the fixed configured redirect, returning no tokens; default local and configured HTTPS modes complete through GET `/oauth/callback` |
+| `begin_twitch_authorization` | `{}` | checks application credentials and returns Twitch's `url`, `expires_in` (300 seconds); the running bot and its saved authorization stay until Twitch returns a code |
+| `complete_twitch_authorization` | `callback_url` | authenticated paste completion for this session and the fixed configured redirect, returning no tokens; stops the old session only to save the new authorization, and a failed exchange keeps the old one; default local and configured HTTPS modes complete through GET `/oauth/callback` |
 | `cancel_twitch_authorization` | `{}` | cancels this session's pending attempt |
 | `get_app_status` | Running, Twitch connection state, session uptime, account/channel and `operation` policy/monitor status | ? |
 | `export_configuration` | optional `channel` (channel settings key; default: the loaded ones) and `sections` (list of `commands`, `triggers`, `announcements`, `filters`, `restrictions`, `limits`, `auto_replies`, `personalities`, `ai`; default: all) | returns `filename` and ZIP `archive_base64` |

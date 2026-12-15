@@ -458,6 +458,9 @@ async def test_oauth_transactions_are_session_bound_cancelled_and_expiring(api, 
 async def test_oauth_supersession_denial_cancellation_and_provider_failure(api, twitch_provider, monkeypatch):
     server, call = api
     await configure(call)
+    # A working authorization survives attempts that are abandoned, denied or fail.
+    tokens = RuntimePaths.default().tokens
+    tokens.write_text('{"100":{"token":"synthetic","refresh":"synthetic"}}')
     old = await begin(call)
     current = await begin(call)
     assert (await call("/v1/ops/complete_twitch_authorization", {"callback_url": old}))[0] == 400
@@ -473,7 +476,8 @@ async def test_oauth_supersession_denial_cancellation_and_provider_failure(api, 
     monkeypatch.setattr("twitchio.authentication.oauth.OAuth.user_access_token", fail)
     status, result = await call("/v1/ops/complete_twitch_authorization", {"callback_url": callback})
     assert status == 400 and "private-code-sentinel" not in json.dumps(result)
-    assert not server.setup.pending and not RuntimePaths.default().tokens.exists()
+    assert not server.setup.pending and tokens.is_file()
+    assert server.setup.authorization_status != "validation_failed"
 
 
 async def test_running_secret_change_waits_for_token_flush_and_blocks_concurrent_start(api, monkeypatch):
