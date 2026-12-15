@@ -556,6 +556,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [notice, setNotice] = useState('')
   const [aiStatus, setAIStatus] = useState<AIStatus | null>(null)
+  const [pollError, setPollError] = useState('')
   const [error, setError] = useState('')
   const [actionBusy, setActionBusy] = useState('')
   const updates = useUpdateCheck(windowsDesktop)
@@ -654,11 +655,12 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         if (active) {
           setStatus(nextStatus)
           setAIStatus(nextAIStatus)
-          setError('')
+          // A successful poll clears only its own error, never an action's.
+          setPollError('')
         }
       } catch (reason) {
         if (active) {
-          setError(reason instanceof Error ? reason.message : commonText.backendFailed)
+          setPollError(reason instanceof Error ? reason.message : commonText.backendFailed)
         }
       } finally {
         if (active) {
@@ -674,7 +676,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         }
       } catch (reason) {
         if (active) {
-          setError(reason instanceof Error ? reason.message : commonText.backendFailed)
+          setPollError(reason instanceof Error ? reason.message : commonText.backendFailed)
         }
       }
     }
@@ -811,7 +813,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               <button type="button" className="secondary" aria-haspopup="dialog"
                 onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button></div>}</header>
           {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
-          <FeedbackToast error={error} notice={notice} onDismiss={() => { setError(''); setNotice('') }} />
+          <FeedbackToast error={error || pollError} notice={notice} onDismiss={() => { setError(''); setPollError(''); setNotice('') }} />
           {section === 'Dashboard' && (
             <Dashboard
               status={status}

@@ -464,6 +464,7 @@ export interface TwitchConnectionSettings {
   management_url?: string
   authorization_mode?: 'paste' | 'redirect'
   authorization_attempt?: 'idle' | 'pending' | 'completed' | 'failed' | 'expired' | 'cancelled'
+  authorization_expires_in?: number | null
   has_local_override: boolean
   authorization_status?: 'missing' | 'not_verified' | 'verified' | 'validation_failed'
   authorized_account?: string | null

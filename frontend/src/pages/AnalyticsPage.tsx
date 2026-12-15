@@ -135,13 +135,18 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
     }).finally(() => { if (current) setBusy(false) })
     return () => { current = false }
   }, [days])
-  const action = async (operation?: () => Promise<{ ok: boolean; error?: string }>) => {
+  const action = async (operation?: () => Promise<{ ok: boolean; error?: string }>, acknowledged?: Partial<NonNullable<typeof data>>) => {
     setBusy(true); setError('')
     try {
       if (operation) { const result = await operation(); if (!result.ok) throw new Error(result.error || text.operationFailed) }
-      setData(await load(Number(days)))
-    } catch (reason) { setError(reason instanceof Error ? reason.message : text.analyticsUnavailable) }
-    finally { setBusy(false) }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : text.analyticsUnavailable)
+      setBusy(false)
+      return
+    }
+    // The saved value shows even when the reload after it fails.
+    if (acknowledged) setData((current) => current && { ...current, ...acknowledged })
+    try { setData(await load(Number(days))) } catch { setError(text.loadFailed) } finally { setBusy(false) }
   }
   const totals = data?.totals || {}
   const total = (key: string) => totals[key] || 0
@@ -191,11 +196,11 @@ export default function AnalyticsPage({ leaderboardChannel }: { leaderboardChann
         <div className="analytics-coverage-zones">
           <div className="analytics-collection" role="group" aria-label={text.collection} aria-describedby="analytics-save-timing">
             <div>
-              <Switch checked={data.enabled} disabled={busy} ariaLabel={text.collectAnalytics} ariaDescribedBy="collect-analytics-effect" onCheckedChange={(enabled) => void action(async () => (await waitForBridge()).configure_analytics(enabled))}>{text.collectAnalytics}</Switch>
+              <Switch checked={data.enabled} disabled={busy} ariaLabel={text.collectAnalytics} ariaDescribedBy="collect-analytics-effect" onCheckedChange={(enabled) => void action(async () => (await waitForBridge()).configure_analytics(enabled), { enabled })}>{text.collectAnalytics}</Switch>
               <p className="muted" id="collect-analytics-effect">{text.collectEffect}</p>
             </div>
             <div>
-              <Switch checked={data.count_chat_messages} disabled={busy} ariaLabel={text.countChat} ariaDescribedBy="count-chat-effect" onCheckedChange={(enabled) => void action(async () => (await waitForBridge()).configure_leaderboard_counting(enabled))}>{text.countChat}</Switch>
+              <Switch checked={data.count_chat_messages} disabled={busy} ariaLabel={text.countChat} ariaDescribedBy="count-chat-effect" onCheckedChange={(enabled) => void action(async () => (await waitForBridge()).configure_leaderboard_counting(enabled), { count_chat_messages: enabled })}>{text.countChat}</Switch>
               <p className="muted" id="count-chat-effect">{text.countChatEffect}</p>
             </div>
             <p className="muted analytics-collection-note" id="analytics-save-timing">{text.savesImmediately}</p>

@@ -109,7 +109,7 @@ export default function TwitchSetupInstructions({ headingId, host, callback, cal
           <li><strong>{text.detailsTitle}</strong>
             <ul>
               <li>{rich(text.manage, { manage: s('Manage') })}</li>
-              <li>{rich(text.clientId, { field: s(desktop ? all.twitch.clientIdAria : 'Client ID') })}</li>
+              <li>{rich(text.clientId, { field: s(desktop ? all.twitch.clientIdAria : all.twitch.clientIdLabel) })}</li>
               <li>{rich(text.newSecret, { manage: s('Manage'), newSecret: s('New Secret') })}</li>
               <li>{rich(text.paste, { field: s(all.secret.label) })}</li>
               {desktop ? <>
