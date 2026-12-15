@@ -729,10 +729,13 @@ class TwitchChatBot(commands.Bot):
         try:
             await self.subscribe_websocket(payload=eventsub.ChannelRaidSubscription(
                 to_broadcaster_user_id=self._account.channel_user_id), as_bot=True)
-            return True
         except Exception as error:
             self._logger.warning("Could not subscribe to Twitch raids: %s", type(error).__name__)
             return False
+        runtime_state = getattr(self._services, "runtime_state", None)
+        if runtime_state is not None:
+            runtime_state.set_raid_subscription_degraded(False)
+        return True
 
     async def _retry_raid_subscription(self, delays=RAID_RETRY_SECONDS) -> None:
         for delay in delays:
@@ -742,6 +745,9 @@ class TwitchChatBot(commands.Bot):
             if await self._subscribe_to_raids():
                 self._logger.info("Subscribed to Twitch raids after a retry")
                 return
+        runtime_state = getattr(self._services, "runtime_state", None)
+        if runtime_state is not None:
+            runtime_state.set_raid_subscription_degraded(True)
         self._logger.warning("Raid shoutouts stay off until Twitch reconnects")
 
     async def event_raid(self, payload) -> None:

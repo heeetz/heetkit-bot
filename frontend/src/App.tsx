@@ -224,7 +224,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
               ? operation?.mode === 'disabled' ? text.hints.disabled : operation?.mode === 'manual' ? text.hints.manualFailed : text.hints.automaticFailed
               : status.running ? text.hints.runningFailed : text.hints.failed
             : connectionState === 'connected'
-              ? ''
+              ? status.raid_subscription_degraded ? text.hints.raidSubscriptionDegraded : ''
               : isBrowserMode()
                 ? operation?.mode === 'disabled' ? text.hints.disabled : operation?.paused ? text.hints.paused : operation?.mode === 'manual' ? text.hints.manualReady : text.hints.automaticWaiting
                 : text.hints.startToConnect
@@ -254,7 +254,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
         </div>
         {(connectionHint || connectionState === 'failed' || connectionState === 'reconnecting'
           || (connectionState === 'auth_required' && !isBrowserMode())) && <div className="dashboard-connection-actions">
-          {connectionHint && <p>{status?.running && connectionState !== 'connected' && <strong>{text.sessionRunning}</strong>}{connectionHint}</p>}
+          {connectionHint && <p role="status">{status?.running && connectionState !== 'connected' && <strong>{text.sessionRunning}</strong>}{connectionHint}</p>}
           {connectionState === 'auth_required' && !isBrowserMode() && (
             <button className="primary" disabled={Boolean(busy) || !status?.running || pendingRestart || needsTwitchSetup} onClick={onAuthorizeTwitch}>
               {busy === 'twitch:authorize' ? text.opening : text.authorizeTwitch}

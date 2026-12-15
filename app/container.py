@@ -110,38 +110,34 @@ class Application:
         config.connected = connected
         self.load_command_set(connected)
 
-    def load_command_set(self, key: str, *, for_export: bool = False) -> None:
+    def load_command_set(self, key: str) -> None:
         """Load another channel's set, kept until the connected channel changes.
 
         A failed load puts the previous set back, so the running bot never keeps a mix
-        of two channels. ``for_export`` loads a set only for a snapshot: no saved
-        selection, no auto-reply or announcement timer changes.
+        of two channels.
         """
         config = self.channel_config
         prepare_channel_set(config.root.parent, key)
         if key != config.key:
             previous = config.key
             try:
-                self._switch_command_set(key, for_export)
+                self._switch_command_set(key)
             except BaseException:
                 if config.key != previous:
                     try:
-                        self._switch_command_set(previous, for_export)
+                        self._switch_command_set(previous)
                     except Exception:
                         logging.getLogger(__name__).exception("Could not restore the previous command set")
                 raise
-            if not for_export:
-                logging.getLogger(__name__).info("Loaded the command set of the configured channel")
-        if not for_export:
-            save_selection(config.root, config.connected, key)
+            logging.getLogger(__name__).info("Loaded the command set of the configured channel")
+        save_selection(config.root, config.connected, key)
 
-    def _switch_command_set(self, key: str, for_export: bool) -> None:
+    def _switch_command_set(self, key: str) -> None:
         config = self.channel_config
         with config.lock:
             config.key = key
-            if not for_export:
-                self.dispatcher.auto_replies.reset()
-                self.dispatcher.auto_replies.configure(read_auto_replies(config))
+            self.dispatcher.auto_replies.reset()
+            self.dispatcher.auto_replies.configure(read_auto_replies(config))
         self.services.command_restrictions.set_channel = verified_user_id(key)
         state = self.services.runtime_state
         load_channel_commands(self.custom_commands, config, state, self.registry)
@@ -154,7 +150,7 @@ class Application:
         manager.replace_blocked_phrases([])
         manager.replace_blocked_patterns([])
         self._load_filters()
-        if self.announcement_scheduler is not None and not for_export:
+        if self.announcement_scheduler is not None:
             self.announcement_scheduler.reset()
 
     async def shutdown(self) -> None:

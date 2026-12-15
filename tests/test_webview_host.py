@@ -60,7 +60,7 @@ def complete_bridge_coroutine(coroutine) -> Future:
 
 @pytest.mark.parametrize("name,payload,outcome,expected", [
     ("get_announcements", {}, {"ok": True, "announcements": []}, {"ok": True, "announcements": []}),
-    ("save_announcements", {"announcements": []}, {"ok": True}, {"ok": True}),
+    ("save_announcements", {"announcements": [], "revision": "abc"}, {"ok": True}, {"ok": True}),
     ("save_ai_memory_limits", {"stored": 3, "context": 2}, None, {"ok": True}),
     ("get_profile_info", {}, {"path": "synthetic"}, {"path": "synthetic"}),
     ("update_twitch_settings", {"target_channel": "channel", "target_channel_user_id": "200"}, {"ok": True}, {"ok": True}),
@@ -129,10 +129,9 @@ def test_registry_timeout_uses_operation_deadline_and_observes_late_results(monk
         assert f"{message} after its UI deadline operation=get_announcements" in caplog.text
 
 
-def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path):
+def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
     from app.analytics import Analytics
-    from app.config.privacy import validate_memory_limits
     from app.config.profile_settings import apply_ai_app_settings
     from app.database.database import Database
     from app.database.repository import UserRepository
@@ -142,10 +141,6 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     settings = apply_ai_app_settings(settings, store.snapshot())
     collector = Analytics(None)
 
-    async def configure(stored, context, *, persist):
-        validate_memory_limits(stored, context)
-        persist()
-
     database = Database("sqlite+aiosqlite:///:memory:")
     twitch = SimpleNamespace(chat_connected=False, leaderboard_connection=lambda: (None, None))
     twitch.leaderboards = Leaderboards(UserRepository(database.session_factory), twitch, settings)
@@ -153,7 +148,7 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     app = SimpleNamespace(settings=settings,
         registry=SimpleNamespace(definitions=lambda: [SimpleNamespace(name="ping")]),
         custom_commands=SimpleNamespace(list=lambda: []),
-        database=SimpleNamespace(configure_memory_limits=configure), services=SimpleNamespace(
+        database=database, services=SimpleNamespace(
             runtime_state=SimpleNamespace(command_namespace_lock=threading.RLock(),
                 get_command_settings=lambda name: SimpleNamespace(primary_name=name)),
             analytics=collector, users=SimpleNamespace(retained_count=AsyncMock(return_value=9)),
@@ -167,6 +162,14 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
         assert bridge.call("save_ai_memory_limits", {"stored": 3, "context": 2})["ok"]
         assert bridge.get_ai_memory_limits() == {"ok": True, "stored": 3, "context": 2}
         assert store.snapshot().ai.history_max_entries == 3
+        from app.database.repository import AIMemoryRepository
+        for stored, failure in [(2, RuntimeError()), (4, asyncio.CancelledError())]:
+            with monkeypatch.context() as patch:
+                patch.setattr(AIMemoryRepository, "_prune", AsyncMock(side_effect=failure))
+                result = bridge.call("save_ai_memory_limits", {"stored": stored, "context": 1})
+            assert result == {"ok": True, "stored": stored, "context": 1, "pruning_pending": True}
+            assert bridge.get_ai_memory_limits() == {"ok": True, "stored": stored, "context": 1}
+            assert store.snapshot().ai.history_max_entries == database.memory_policy.stored == stored
         assert not bridge.call("save_ai_memory_limits", {"stored": 1, "context": 2})["ok"]
         assert not bridge.call("save_ai_memory_limits", {"stored": True, "context": 1})["ok"]
         assert not bridge.call("get_analytics", {"days": 2})["ok"]
@@ -206,12 +209,15 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 900, "min_messages": 2,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
-    assert bridge.call("save_announcements", {"announcements": [raw]}) == {"ok": True}
+    for payload in ({"announcements": [raw]}, {"announcements": [raw], "revision": None}):
+        assert not bridge.call("save_announcements", payload)["ok"]
+        assert not store.list()
+    assert bridge.call("save_announcements", {"announcements": [raw], "revision": loaded["revision"]}) == {"ok": True}
     result = bridge.call("get_announcements", {})["announcements"][0]
     assert {key: value for key, value in result.items() if key != "status"} == raw
     assert result["status"]["next_run_at"] is None
     assert AnnouncementStore(store._section.file).list() == store.list()
-    assert not bridge.call("save_announcements", {"announcements": [{**raw, "interval_seconds": 1}]})["ok"]
+    assert not bridge.call("save_announcements", {"announcements": [{**raw, "interval_seconds": 1}], "revision": store.revision()})["ok"]
     assert bridge.call("get_announcements", {})["announcements"][0] == result
 
 
@@ -253,6 +259,8 @@ def test_desktop_ai_setup_and_guidance_share_atomic_profile_operations(tmp_path)
     bad = {**asdict(setup), "max_answer_length": 0}
     assert not bridge.call("save_ai_setup", {"settings": bad})["ok"]
     assert bridge.get_ai_setup()["settings"] == asdict(setup)
+    result = bridge.call("save_ai_shared_instructions", {"text": "Updated"})
+    assert result["ok"] and result["settings"] == {**asdict(setup), "shared_instructions": "Updated"}
 
 
 def test_desktop_adds_several_providers_with_distinct_keys(tmp_path):
@@ -502,7 +510,8 @@ def test_backend_host_timeout_uses_bounded_degraded_shutdown(
 
 def test_bridge_reads_shared_runtime_status() -> None:
     runtime_state = SimpleNamespace(
-        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None
+        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None,
+        raid_subscription_degraded=True,
     )
     application = SimpleNamespace(
         services=SimpleNamespace(runtime_state=runtime_state),
@@ -518,6 +527,7 @@ def test_bridge_reads_shared_runtime_status() -> None:
         "twitch_connected": True,
         "twitch_connection_state": "connected",
         "twitch_recovery": None,
+        "raid_subscription_degraded": True,
         "uptime_seconds": 42,
         "channel": "channel",
         "command_set": "300",

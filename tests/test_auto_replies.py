@@ -75,8 +75,10 @@ def chat():
         ai_request_policy=AIRequestPolicy())
     session = ChatSendSession(active=True)
 
-    async def send(text, **kwargs):
+    async def send(text, *, transport=None, **kwargs):
         message = event(text, **kwargs)
+        if transport:
+            message.broadcaster.send_message.side_effect = transport
         await process_twitch_message(message, services, dispatcher, logger, send_session=session)
         return message
 
@@ -598,6 +600,30 @@ async def test_failed_deferred_reply_still_starts_the_viewer_pause(chat):
     assert chat.generate.await_count == 2
     await chat.send("cohost again")
     assert chat.generate.await_count == 2
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_pending_ask_holds_the_last_reply_slot(chat, confirmed):
+    from app.utils.output_limiter import OutputLimiter
+
+    chat.services.memory.format_context = Mock(return_value=None)
+    chat.limiter.try_acquire.side_effect = OutputLimiter(interval=0).try_acquire
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1))
+    chat.state.apply_command_settings("ask", send_as="reply")
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(**kwargs):
+        started.set()
+        await release.wait()
+        return SimpleNamespace(sent=confirmed, id="ask")
+
+    ask = asyncio.create_task(chat.send("!ask question", transport=delayed))
+    await asyncio.wait_for(started.wait(), 2)
+    auto = asyncio.create_task(chat.send("cohost hello", user="8", login="other"))
+    await asyncio.sleep(0)
+    release.set()
+    _, message = await asyncio.gather(ask, auto)
+    assert message.broadcaster.send_message.await_count == int(not confirmed)
 
 
 async def test_ask_answer_during_generation_takes_the_reply_budget(chat):

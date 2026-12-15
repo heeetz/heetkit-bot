@@ -32,28 +32,32 @@ from pydantic import Field
 from app.errors import UserError, UserOSError
 from app.ai_user_blocks import BlockedAIUser, normalize_ai_username, verified_user_id
 from app.app_settings import APP_SETTINGS_VERSION, LEGACY_AI_MODEL_FIELDS, AIModelPair
-from app.announcements import parse_announcements
+from app.announcements import AnnouncementStore, parse_announcements
 from app.config_file import encode as encode_config
 from app.command_settings import CommandSettings, CommandSettingsOverride, merge_commands_into_help, validate_raid
 from app.config.ai_language import validate_response_language
 from app.config.ai_models import validate_ai_provider, validate_provider_models
 from app.config.ai_setup import parse_ai_setup
 from app.auto_replies import AUTO_REPLY_VERSIONS, AutoReplySettings
-from app.channel_sets import AUTO_REPLIES, LIMITS, channel_key, channel_set_keys, parse_limits, read_auto_replies
+from app.channel_sets import (
+    AUTO_REPLIES, LIMITS, ChannelConfigFile, channel_key, channel_set_keys, parse_limits, read_auto_replies, read_limits,
+)
 from app.settings_models import parse
 from app.command_restrictions import MAX_RULES, parse_restriction, utcnow
 from app.config.commands import YIELDING_BUILTINS
 from app.config.personalities import AI_PERSONALITY_PROMPTS
-from app.custom_commands import parse_custom_command
+from app.custom_commands import CustomCommandStore, parse_custom_command
 from app.filter_settings import apply_filter_settings, validate_filter_input
 from app.fate_command import DEFAULT_FATES, FATE_ID, FATE_DEFAULTS, fate_custom_command
 from app.legacy_tg import LegacyMessage, tg_custom_command
-from app.message_triggers import _TRIGGER_FIELDS, parse_message_trigger
+from app.message_triggers import MessageTriggerStore, _TRIGGER_FIELDS, parse_message_trigger
 from app.personality_settings import (
     validate_personality_name, validate_personality_prompt, validate_profile_instructions,
 )
 from app.runtime_paths import FILTER_NAMES
 from app.runtime_state import RuntimeState
+from app.services.filter_loader import load_filters_from_directory
+from app.services.filter_manager import FilterManager
 from app.settings_models import field_value
 from app.settings_recovery import preserve_settings_recovery
 from app.version import VERSION
@@ -247,9 +251,28 @@ class ConfigurationTransfer:
                 stack.enter_context(lock)
             yield
 
-    def snapshot(self):
-        state = self.state
-        words, phrases, patterns = self.app.services.filter_manager.snapshot()
+    def snapshot(self, channel=None):
+        if channel in (None, self.channel_file.key):
+            config = self.channel_file
+            state, custom = self.state, self.custom
+            triggers, announcements = self.triggers, self.announcements
+            filters, limits = self.app.services.filter_manager, self.app.limits
+            auto_replies = self.app.dispatcher.auto_replies.settings
+        else:
+            # Loading a channel into the running bot also migrates and installs defaults.
+            config = ChannelConfigFile(self.channel_file.root, channel, self.channel_file.connected)
+            state = RuntimeState(channel_config=config)
+            custom = CustomCommandStore(config, self.custom._built_in_names)
+            state.bind_custom_commands(custom)
+            state.configure_commands(self.app.registry.definitions())
+            triggers, announcements = MessageTriggerStore(config), AnnouncementStore(config)
+            filters = FilterManager()
+            if config.filters.is_dir():
+                load_filters_from_directory(filters, config.filters)
+            limits = read_limits(config, self.app.profile_limits)
+            auto_replies = read_auto_replies(config)
+        words, phrases, patterns = filters.snapshot()
+        customs = [item.to_json(include_order=False) for item in custom.list()]
         return {
             "commands": {name: {**{key: item for key, item in asdict(value).items()
                                    if key not in {"burst_interval_ms", "burst_max_count"}
@@ -257,9 +280,9 @@ class ConfigurationTransfer:
                                    "permission": value.permission.name, "aliases": list(value.aliases)}
                          for name in state.runtime_toggleable_commands
                          for value in (state.get_command_settings(name),)},
-            "custom_commands": [item.to_json(include_order=False) for item in self.custom.list()],
-            "personalities": asdict(state.get_personality_settings_snapshot()[0]),
-            "ai": {"memory_enabled": state.ai_memory_enabled,
+            "custom_commands": customs,
+            "personalities": asdict(self.state.get_personality_settings_snapshot()[0]),
+            "ai": {"memory_enabled": self.state.ai_memory_enabled,
                    "provider": self.app.settings.ai_provider,
                    "selected_model": self.app.settings.gemini_model,
                    "fallback_model": self.app.settings.gemini_fallback_model,
@@ -271,19 +294,19 @@ class ConfigurationTransfer:
                    "response_language": asdict(self.app.settings.ai_response_language)},
             "filters": {"words": list(words), "phrases": list(phrases), "patterns": [item.pattern for item in patterns]},
             "blocked_users": [asdict(item) for item in self.blocks.list()],
-            "triggers": [item.to_json(include_order=False) for item in self.triggers.list()],
-            "announcements": [item.to_json() for item in self.announcements.list()],
-            "cooldown_priority": asdict(self.app.limits.cooldown_priority),
-            "reply_interval": self.app.limits.reply_interval_seconds,
-            AUTO_REPLIES: self.app.dispatcher.auto_replies.settings.model_dump(),
+            "triggers": [item.to_json(include_order=False) for item in triggers.list()],
+            "announcements": [item.to_json() for item in announcements.list()],
+            "cooldown_priority": asdict(limits.cooldown_priority),
+            "reply_interval": limits.reply_interval_seconds,
+            AUTO_REPLIES: auto_replies.model_dump(),
             # Private notes never leave the profile.
             "restrictions": [{**asdict(rule), "channel_id": None, "command_ids": list(rule.command_ids), "note": ""}
-                             for rule in self.channel_restrictions()],
+                             for rule in self.channel_restrictions(config.key)],
         }
 
-    def channel_restrictions(self):
-        """Active rules of the loaded channel, rules for all channels and not yet assigned rules."""
-        channel, now = verified_user_id(self.channel_file.key), utcnow()
+    def channel_restrictions(self, key):
+        """Active rules of the selected channel, rules for all channels and not yet assigned rules."""
+        channel, now = verified_user_id(key), utcnow()
         return tuple(rule for rule in self.restrictions.list() if rule.active(now) and (
             rule.scope == "global_ai" or rule.channel_id is None or channel is not None and rule.channel_id == channel))
 
@@ -504,37 +527,15 @@ class ConfigurationTransfer:
     def export(self, channel=None, groups=None):
         """The selected groups; channel groups come from ``channel`` (default: the loaded set)."""
         groups = _groups(groups)
-        loaded = self.channel_file.key
         if channel is not None and (not isinstance(channel, str) or channel_key(channel) != channel
                                     or channel not in channel_set_keys(self.channel_file.root)):
             raise UserError("management.unknown_command_set")
-        if channel in (None, loaded):
-            return self._export(groups, False)
-        # Load the other set for the snapshot only; nothing runs between the load and
-        # the restore. The live set comes back exactly, unsaved applied settings included.
-        owners = (self.state, self.custom, self.restrictions, self.app.message_triggers,
-                  self.app.announcements, self.app.services.filter_manager)
-        snapshots, limits = [(owner, dict(vars(owner))) for owner in owners], self.app.limits
-        try:
-            self.app.load_command_set(channel, for_export=True)
-            return self._export(groups, True)
-        finally:
-            with self.channel_file.lock:
-                self.channel_file.key = loaded
-            for owner, snapshot in snapshots:
-                vars(owner).clear()
-                vars(owner).update(snapshot)
-            self.app.apply_limits(limits)
-
-    def _export(self, groups, other):
         with self.locked():
-            payload = {key: value for key, value in self.snapshot().items()
+            payload = {key: value for key, value in self.snapshot(channel).items()
                        if any(key in GROUPS[name] for name in groups)}
-            if other and AUTO_REPLIES in groups:
-                payload[AUTO_REPLIES] = read_auto_replies(self.channel_file).model_dump()
             if "commands" in groups and self.state.server_runtime:
-                for raw, item in zip(payload["custom_commands"], self.custom.list()):
-                    raw["stream_availability"] = item.stream_availability
+                for raw in payload["custom_commands"]:
+                    raw.setdefault("stream_availability", "anytime")
             elif "commands" in groups:
                 for raw in (*payload["commands"].values(), *payload["custom_commands"]):
                     raw.pop("stream_availability", None)
@@ -642,11 +643,13 @@ class ConfigurationTransfer:
                     or plan[2] != self.fingerprint(originals)):
                 raise UserError("configuration_transfer.preview_expired_configuration_changed_preview_zip")
             parsed = self.validate(payload)
-            self.commit(parsed, originals, _present_groups(payload))
-            self.app.announcement_scheduler.reset()
+            selected = _present_groups(payload)
+            self.commit(parsed, originals, selected)
+            if "announcements" in selected:
+                self.app.announcement_scheduler.reset()
         return {"ok": True, "effects": EFFECTS}
 
-    def commit(self, parsed, originals, groups=tuple(GROUPS)):
+    def commit(self, parsed, originals, groups):
         state = self.state
         overrides = {name: CommandSettingsOverride.from_settings(value, state.get_command_default_settings(name))
                      for name, value in parsed.commands.items()}
@@ -689,14 +692,14 @@ class ConfigurationTransfer:
             LIMITS for name in groups if name == "limits"} | {"app" for name in groups if name == "ai"}
         sections = {key: value for key, value in sections.items() if key in selected}
         channel_sections = {key: value for key, value in channel_sections.items() if key in selected}
-        if original is not None:
-            self.config_file.preserve(original)
-        if channel_original is not None:
-            self.channel_file.preserve(channel_original)
         files = {}
         if sections:
+            if original is not None:
+                self.config_file.preserve(original)
             files[self.config_file.path] = encode_config({**document, **sections})
         if channel_sections:
+            if channel_original is not None:
+                self.channel_file.preserve(channel_original)
             files[self.channel_file.path] = encode_config({**channel_document, **channel_sections})
         if "filters" in groups:
             for path, rules in zip(self.paths()[3:6], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
@@ -741,14 +744,15 @@ class ConfigurationTransfer:
             for path, temporary in staged.items():
                 os.replace(temporary, path)
                 replaced.append(path)
-            self.publish(parsed, overrides, replace(old_app, ai=new_ai), installed)
-            self.app.apply_limits(limits)
+            self.publish(parsed, overrides, replace(old_app, ai=new_ai), installed, groups)
+            if "limits" in groups:
+                self.app.apply_limits(limits)
             if "restrictions" in groups:
                 self.blocks._users = ()
-            self.restrictions._rules = migrated_rules
+                self.restrictions._rules = migrated_rules
             if parsed.auto_replies is not None:
                 self.app.dispatcher.auto_replies.configure(parsed.auto_replies)
-            if not state.ai_enabled:
+            if ("commands" in groups or parsed.auto_replies is not None) and not state.ai_enabled:
                 self.app.dispatcher.auto_replies.disable()
         except BaseException:
             rollback_failed = False
@@ -772,7 +776,8 @@ class ConfigurationTransfer:
              self.app.settings.deepseek_model, self.app.settings.deepseek_fallback_model,
              self.app.settings.openai_model, self.app.settings.openai_fallback_model,
              self.app.settings.ai_setup, old_limits) = old_effective
-            self.app.apply_limits(old_limits)
+            if "limits" in groups:
+                self.app.apply_limits(old_limits)
             if rollback_failed:
                 raise UserOSError("configuration_transfer.import_rollback_needs_recovery_from_config") from None
             raise
@@ -820,28 +825,33 @@ class ConfigurationTransfer:
                 temporary.unlink(missing_ok=True)
             raise
 
-    def publish(self, parsed, overrides, app_settings, installed):
+    def publish(self, parsed, overrides, app_settings, installed, groups):
         state = self.state
-        state._command_settings = parsed.commands
-        state._persisted_command_overrides = overrides
-        state._personality_prompts = dict(parsed.personality["overrides"])
-        state._persisted_personality_overrides = dict(parsed.personality["overrides"])
-        state._active_ai_personality = state._persisted_active_ai_personality = parsed.personality["active_personality"]
-        state._profile_instructions = state._persisted_profile_instructions = parsed.personality["profile_instructions"]
-        state.set_ai_memory_enabled(parsed.ai["memory_enabled"])
-        self.custom._publish(parsed.customs)
-        self.custom.installed_defaults = installed
-        self.settings._settings = app_settings
-        self.blocks._users = parsed.users
-        self.triggers._triggers = parsed.triggers
-        self.announcements._announcements = parsed.announcements
-        self.app.settings.gemini_model = parsed.ai["selected_model"]
-        self.app.settings.gemini_fallback_model = parsed.ai["fallback_model"]
-        self.app.settings.ai_provider = parsed.ai["provider"]
-        self.app.settings.deepseek_model = parsed.ai["deepseek_selected_model"]
-        self.app.settings.deepseek_fallback_model = parsed.ai["deepseek_fallback_model"]
-        self.app.settings.openai_model = parsed.ai["openai_selected_model"]
-        self.app.settings.openai_fallback_model = parsed.ai["openai_fallback_model"]
-        self.app.settings.ai_response_language = parsed.language
-        self.app.settings.ai_setup = parsed.setup
-        apply_filter_settings(self.app.services.filter_manager, parsed.filters)
+        if "commands" in groups:
+            state._command_settings = parsed.commands
+            state._persisted_command_overrides = overrides
+            self.custom._publish(parsed.customs)
+            self.custom.installed_defaults = installed
+        if "personalities" in groups:
+            state._personality_prompts = dict(parsed.personality["overrides"])
+            state._persisted_personality_overrides = dict(parsed.personality["overrides"])
+            state._active_ai_personality = state._persisted_active_ai_personality = parsed.personality["active_personality"]
+            state._profile_instructions = state._persisted_profile_instructions = parsed.personality["profile_instructions"]
+        if "triggers" in groups:
+            self.triggers._triggers = parsed.triggers
+        if "announcements" in groups:
+            self.announcements._announcements = parsed.announcements
+        if "ai" in groups:
+            state.set_ai_memory_enabled(parsed.ai["memory_enabled"])
+            self.settings._settings = app_settings
+            self.app.settings.gemini_model = parsed.ai["selected_model"]
+            self.app.settings.gemini_fallback_model = parsed.ai["fallback_model"]
+            self.app.settings.ai_provider = parsed.ai["provider"]
+            self.app.settings.deepseek_model = parsed.ai["deepseek_selected_model"]
+            self.app.settings.deepseek_fallback_model = parsed.ai["deepseek_fallback_model"]
+            self.app.settings.openai_model = parsed.ai["openai_selected_model"]
+            self.app.settings.openai_fallback_model = parsed.ai["openai_fallback_model"]
+            self.app.settings.ai_response_language = parsed.language
+            self.app.settings.ai_setup = parsed.setup
+        if "filters" in groups:
+            apply_filter_settings(self.app.services.filter_manager, parsed.filters)

@@ -307,20 +307,28 @@ def test_interrupted_recovery_scrub_leaves_a_verifiable_snapshot(tmp_path, monke
     seed(path)
     migrations.initialize_schema(path, now=datetime.now(timezone.utc))
     folder, backup, manifest = migrations._recovery_paths(path, version=2)
-    replace, writes = migrations._replace_manifest, []
-    def interrupted(*args):
-        writes.append(args)
-        if len(writes) == (1 if crash == "before swap" else 2):
+    rename = migrations.os.replace
+
+    def interrupted(source, destination):
+        if (crash == "before swap" and destination == backup
+                or crash == "after swap" and destination == manifest
+                and "pending_sha256" in json.loads(manifest.read_text())):
             raise OSError("power loss")
-        replace(*args)
-    monkeypatch.setattr(migrations, "_replace_manifest", interrupted)
-    with pytest.raises(migrations.DatabaseMigrationError):
-        migrations.maintain_recovery(path, deleted=["123"])
-    monkeypatch.setattr(migrations, "_replace_manifest", replace)
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations.os, "replace", interrupted)
+        with pytest.raises(migrations.DatabaseMigrationError):
+            migrations.maintain_recovery(path, deleted=["123"])
+    pending = json.loads(manifest.read_text())
+    assert pending["pending_recovery_counts"]["users"] == 0
+    assert pending["counts"]["users"] == 1
     migrations.maintain_recovery(path)
     metadata = json.loads(manifest.read_text())
     assert metadata["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
     assert "pending_sha256" not in metadata
+    assert "pending_recovery_counts" not in metadata
+    assert metadata.get("recovery_counts", metadata["counts"])["users"] == read(backup, "SELECT COUNT(*) FROM users")[0][0]
     assert sorted(item.name for item in folder.iterdir()) == ["schema-2.json", "schema-2.sqlite3"]
     migrations.maintain_recovery(path, deleted=["123"])
     assert read(backup, "SELECT COUNT(*) FROM users WHERE twitch_user_id='123'") == [(0,)]

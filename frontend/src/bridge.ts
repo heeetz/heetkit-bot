@@ -5,6 +5,7 @@ export interface AppStatus {
   running: boolean
   twitch_connected: boolean
   twitch_connection_state: TwitchConnectionState
+  raid_subscription_degraded?: boolean
   twitch_recovery?: { reason: string; cause?: string; attempt: number; elapsed_seconds: number; next_retry_seconds: number | null } | null
   uptime_seconds: number
   channel: string
@@ -744,7 +745,7 @@ export interface PythonApi {
   configure_leaderboard_counting(enabled: boolean): Promise<ActionResult>
   reset_analytics(confirmed: boolean): Promise<ActionResult>
   get_ai_memory_limits(): Promise<ActionResult & { stored: number; context: number }>
-  save_ai_memory_limits(stored: number, context: number): Promise<ActionResult>
+  save_ai_memory_limits(stored: number, context: number): Promise<ActionResult & { stored: number; context: number; pruning_pending: boolean }>
   get_blocked_ai_users(): Promise<AIUserBlocksResponse>
   block_ai_user(username: string): Promise<AIUserBlocksResponse>
   unblock_ai_user(username: string): Promise<AIUserBlocksResponse>
@@ -796,7 +797,7 @@ export interface PythonApi {
   get_ai_provider_settings(): Promise<AIProviderSettingsResponse>
   get_ai_setup(): Promise<AISetupResponse>
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
-  save_ai_shared_instructions(text: string | null): Promise<ActionResult>
+  save_ai_shared_instructions(text: string | null): Promise<AISetupResponse>
   get_auto_replies(): Promise<AutoReplyResponse>
   save_auto_replies(settings: AutoReplySettings): Promise<AutoReplyResponse>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>

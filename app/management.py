@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from datetime import timedelta, timezone
 from dataclasses import asdict
@@ -122,15 +123,28 @@ class ApplicationManagement:
     @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
-    async def _save_ai_memory_limits(self, stored: object, context: object) -> None:
+    async def _save_ai_memory_limits(self, stored: object, context: object) -> dict[str, object]:
         """Persist and prune count settings on the shared backend loop."""
         if self._app_settings is None:
             raise UserRuntimeError("management.profile_settings_not_configured")
-        await self._backend.application.database.configure_memory_limits(stored, context,
-            persist=lambda: self._app_settings.update_ai_memory_limits(stored=stored, context=context))
-        settings = self._backend.application.settings
-        settings.ai_history_max_entries = stored
-        settings.ai_context_max_entries = context
+        app = self._backend.application
+        committed = False
+
+        def persist():
+            nonlocal committed
+            saved = self._app_settings.update_ai_memory_limits(stored=stored, context=context).ai
+            app.settings.ai_history_max_entries = saved.history_max_entries
+            app.settings.ai_context_max_entries = saved.context_max_entries
+            committed = True
+
+        try:
+            await app.database.configure_memory_limits(stored, context, persist=persist)
+        except (Exception, asyncio.CancelledError):
+            if not committed:
+                raise
+            # Retention will retry pruning under the already committed policy.
+            return {**self.get_ai_memory_limits(), "pruning_pending": True}
+        return {**self.get_ai_memory_limits(), "pruning_pending": False}
 
     @operation(access="read")
     def get_ai_memory_limits(self) -> dict[str, object]:
@@ -469,6 +483,7 @@ class ApplicationManagement:
             "running": running,
             "twitch_connected": runtime_state.twitch_connected,
             "twitch_connection_state": runtime_state.twitch_connection_state,
+            "raid_subscription_degraded": runtime_state.raid_subscription_degraded,
             "twitch_recovery": runtime_state.twitch_recovery,
             "uptime_seconds": uptime,
             "channel": application.settings.twitch_channel,
@@ -582,7 +597,7 @@ class ApplicationManagement:
 
     @operation(access="write", max_body=ANNOUNCEMENTS_BODY,
                failure="webview_host.could_not_save_announcements_reopen_commands")
-    async def _save_announcements(self, announcements: object, revision: str | None = None) -> dict[str, object]:
+    async def _save_announcements(self, announcements: object, revision: str) -> dict[str, object]:
         application = self._backend.application
         try:
             application.announcements.save(announcements, revision=revision)
@@ -1195,7 +1210,8 @@ class ApplicationManagement:
         """Change only the shared instructions; a provider or model saved meanwhile stays."""
         from app.config.ai_setup import effective_ai_setup
         current = asdict(effective_ai_setup(self._backend.application.settings))
-        return await self._save_ai_setup({**current, "shared_instructions": text})
+        result = await self._save_ai_setup({**current, "shared_instructions": text})
+        return self.get_ai_setup() if result["ok"] else result
 
     @operation(access="admin", passthrough_errors=True)
     async def save_ai_connection(self, connection_id: object = None, provider: object = None, label: object = "",
@@ -1327,7 +1343,7 @@ class ApplicationManagement:
         return self.get_command_sets()
 
     @operation(access="write", passthrough_errors=True)
-    def copy_command_set(self, target: object, confirmed: object, source: object = None) -> dict[str, object]:
+    def copy_command_set(self, target: object, confirmed: object, source: str) -> dict[str, object]:
         """Replace another channel's set with the loaded one; the replaced set is backed up.
 
         ``source`` is the set the user confirmed; a switch since then refuses the copy.
@@ -1340,7 +1356,7 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
-                if source is not None and source != config.key:
+                if source != config.key:
                     raise UserError("management.command_set_changed_review_copy")
                 def copy_set():
                     return copy_channel_set(config.root.parent, config.key, target)

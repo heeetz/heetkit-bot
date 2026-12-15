@@ -631,8 +631,12 @@ def test_subprocess_inputs_are_bounded_and_do_not_inherit_host_overrides(monkeyp
 @pytest.mark.parametrize("other_state", [False, True])
 def test_lock_refuses_another_deployment(tmp_path, monkeypatch, other_state):
     pytest.importorskip("fcntl")
-    monkeypatch.setattr(deploy, "host_lock_dir", lambda: tmp_path / "host")
+    monkeypatch.setattr(deploy, "VOLUME", tmp_path.name)
+    monkeypatch.setenv("HOME", str(tmp_path / "alice"))
     first, second = tmp_path / "state", tmp_path / ("other" if other_state else "state")
     with deploy.deployment_lock(first), pytest.raises(deploy.DeployError):
+        monkeypatch.setenv("HOME", str(tmp_path / "bob"))
         with deploy.deployment_lock(second):
             pytest.fail("Concurrent deployment admitted")
+    with deploy.deployment_lock(second):
+        pass

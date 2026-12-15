@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import type {
   AIPlaygroundResult, AutoReplySettings, AnnouncementInfo, AnnouncementInput, AppStatus, ChatReaction,
   CommandInfo, CommandRestriction, CustomCommandInfo, FilterInput, LogEntry, OptOutUser,
@@ -23,11 +23,12 @@ type StatusOverrides = Partial<{
   twitch_recovery: AppStatus['twitch_recovery']
   leaderboard_channel_id: AppStatus['leaderboard_channel_id']
   running: boolean
+  raid_subscription_degraded: boolean
   twitch_connected: boolean
   twitch_connection_state: 'stopped' | 'connecting' | 'connected' | 'reconnecting' | 'auth_required' | 'failed'
 }>
 
-export async function server(page: Page, operationOverrides: OperationOverrides = {}, statusOverrides: StatusOverrides = {}, aiConfigured = true) {
+export async function server(page: Page | BrowserContext, operationOverrides: OperationOverrides = {}, statusOverrides: StatusOverrides = {}, aiConfigured = true) {
   const calls: Call[] = []
   let expired = false
   let logs: LogEntry[] = []
@@ -45,6 +46,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
   let commandRestrictions: CommandRestriction[] = []
   let optouts: OptOutUser[] = []
   let announcements: AnnouncementInfo[] = []
+  let announcementRevision = 0
   let enabled = true, memoryEnabled = false
   let playgroundPending = false
   let playgroundCancelled = false
@@ -111,6 +113,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     }
     if (path === '/v1/ops/get_snapshot') result = { status, ai_status: ai() }
     if (path === '/v1/ops/get_ai_memory_limits') result = { ok: true, stored: 100, context: 5 }
+    if (path === '/v1/ops/save_ai_memory_limits') result = { ok: true, stored: body!.stored, context: body!.context, pruning_pending: false }
     if (path === '/v1/ops/get_app_status') result = { ...status, operation }
     if (path === '/v1/ops/set_bot_mode') {
       operation = { ...operation, mode: body!.mode as 'always_on' | 'stream_only' | 'manual' | 'disabled', pending: false }
@@ -149,9 +152,8 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
     }
     if (path === '/v1/ops/save_ai_shared_instructions') {
       aiSetup = { ...aiSetup, shared_instructions: body!.text as string }
-      result = { ok: true }
     }
-    if (path === '/v1/ops/get_ai_setup' || path === '/v1/ops/save_ai_setup') {
+    if (path === '/v1/ops/save_ai_shared_instructions' || path === '/v1/ops/get_ai_setup' || path === '/v1/ops/save_ai_setup') {
       if (path.endsWith('/save_ai_setup')) aiSetup = body!.settings as typeof aiSetup
       result = { ok: true, settings: aiSetup, providers: aiConnections, private_networks_allowed: false, max_providers: 20, capabilities: { gemini: { 'gemini-2.5-flash': { known: true, thinking_options: [{ value: 'default', label: 'Provider default' }, { value: 'off', label: 'Off' }], search_supported: true, search_reason: 'Google Suggestions display required', attribution_required: true } },
         deepseek: { 'deepseek-flash': { known: true, thinking_options: [{ value: 'default', label: 'Provider default' }, { value: 'off', label: 'Off' }, { value: 'high', label: 'High' }], search_supported: true, search_reason: 'Bounded provider search', attribution_required: false } },
@@ -249,11 +251,17 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       result = { ok: true, triggers: reactions, revision: String(reactionRevision) }
     }
     if (path === '/v1/ops/get_announcements' || path === '/v1/ops/save_announcements') {
-      if (path.endsWith('/save_announcements')) announcements = (body!.announcements as AnnouncementInput[]).map((item, index) => ({
-        ...item, id: item.id ?? `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
-        status: { next_run_at: null, last_sent_at: null, last_outcome: null, eligible_messages: 0 },
-      }))
-      result = { ok: true, announcements }
+      if (path.endsWith('/save_announcements')) {
+        if (body!.revision !== String(announcementRevision)) {
+          return route.fulfill({ status: 400, json: { ok: false, error_code: 'announcements.announcements_changed_reload_them_before' } })
+        }
+        announcementRevision += 1
+        announcements = (body!.announcements as AnnouncementInput[]).map((item, index) => ({
+          ...item, id: item.id ?? `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
+          status: { next_run_at: null, last_sent_at: null, last_outcome: null, eligible_messages: 0 },
+        }))
+      }
+      result = { ok: true, announcements, revision: String(announcementRevision) }
     }
     if (path === '/v1/ops/get_filters') result = Object.fromEntries(Object.entries(filters).map(([category, values]) => [category, { rules: (values as string[]).map((value: string) => ({ value, origin: 'local', valid: true })), defaults: [] }]))
     if (path === '/v1/ops/test_filters') result = { ok: true, source: 'active', decision: 'BLOCK', category: 'words', rule: filters.words[0], timed_out: false }

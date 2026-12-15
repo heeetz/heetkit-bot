@@ -63,7 +63,7 @@ test('Settings saves Twitch identity and completes paste-mode authorization afte
   await callback.fill('http://localhost:8765/oauth/callback?error=access_denied&state=synthetic')
   await complete.click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(callback).toHaveValue('')
+  await expect(callback).toHaveCount(0)
   api.setOAuthComplete({ ok: true })
   await connect.click()
   const callbackUrl = 'http://localhost:8765/oauth/callback?code=synthetic&state=synthetic'
@@ -196,3 +196,24 @@ test('a managed Twitch credential is replaced, tested and removed without losing
   ])
 })
 
+test('paste authorization refreshes at expiry and clears pending controls', async ({ page }) => {
+  await page.clock.install()
+  const api = await server(page)
+  api.setTwitch({ authorization_mode: 'paste', authorization_attempt: 'pending', authorization_expires_in: 10 })
+  await signIn(page)
+  await navigate(page, 'Settings')
+  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Connection settings', exact: true }))
+  const callback = page.getByLabel('Callback URL', { exact: true })
+  await callback.fill('synthetic callback')
+  const reads = () => api.calls.filter(({ path }) => path.endsWith('/get_management_setup')).length
+  const before = reads()
+  await page.clock.fastForward(5000)
+  expect(reads()).toBe(before)
+  await expect(callback).toHaveValue('synthetic callback')
+  api.setTwitch({ authorization_attempt: 'expired', authorization_expires_in: null })
+  await page.clock.fastForward(5100)
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(callback).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toBeVisible()
+})
