@@ -36,10 +36,11 @@ BROWSER_AREAS = (
      "components/CommandRestrictions.tsx components/OptOutManagement.tsx i18n/commands.ts",
      "browser-commands browser-announcements browser-analytics"),
     ("pages/AnalyticsPage.tsx pages/analytics.css i18n/analytics.ts", "browser-analytics"),
-    ("pages/FiltersPage.tsx i18n/filters.ts", "browser-filters"),
+    # browser-server covers the real Server persistence of Filters and Settings.
+    ("pages/FiltersPage.tsx i18n/filters.ts", "browser-filters browser-server"),
     ("pages/SettingsPage.tsx components/ConfigurationTransfer.tsx components/SetupChecklist.tsx "
      "components/TwitchSecretField.tsx components/TwitchSetupInstructions.tsx components/settings-layout.css i18n/settings.ts",
-     "browser-settings browser-configuration-transfer desktop-startup"),
+     "browser-settings browser-configuration-transfer desktop-startup browser-server"),
     ("pages/AboutPage.tsx i18n/about.ts", "about browser-about"),
 )
 PAGE_INTEGRATION_TESTS = "browser-management browser-i18n browser-dashboard"

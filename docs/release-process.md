@@ -103,7 +103,8 @@ zero; their lower core versions still upgrade normally.
 
 The Windows builder requires Windows x64 CPython **3.14.7** and a Vite-compatible Node
 version (**20.19+**; CI uses **24.20.0**). Python/runtime/build dependencies are pinned in
-`packaging/windows/requirements.txt`; the frontend uses `npm ci` and its lockfile.
+`packaging/windows/requirements.txt` with SHA-256 hashes (installed with `--require-hashes`);
+the frontend uses `npm ci` and its lockfile.
 `packaging/python-bootstrap.txt` pins the SHA-256-verified pip installer used before
 dependency acquisition, including its corrected vendored CA bundle.
 Installer builds enforce [Inno Setup **6.7.3**](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_3).
@@ -291,7 +292,8 @@ $signatureInput = [Convert]::ToBase64String([IO.File]::ReadAllBytes('<absolute p
 gh workflow run publish-release.yml --ref main -f sha=<SHA> -f tag=v<VERSION> -f candidate_run_id=<CANDIDATE_RUN_ID> -f full_run_id=<FULL_RUN_ID> -f "installer_manifest=$manifestInput" -f "installer_signature=$signatureInput"
 ```
 
-Wait for each selected run to succeed and retain its ID before proceeding. Any new
+Wait for each selected run to succeed and retain its ID before proceeding. Publication
+refuses a SHA that is not on `main`. Any new
 source commit needs fresh relevant validation and candidate evidence for its own SHA;
 readiness never carries over from an older SHA. An explicitly selected older SHA is
 checked as that exact SHA, never silently replaced by the current branch tip.

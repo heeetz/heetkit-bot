@@ -141,6 +141,8 @@ def verify(*, repository: str, sha: str, tag: str, version: str, candidate_run: 
     api = api or GitHub(repository)
     # Resolve annotated and lightweight tags through the commits endpoint.
     require(api.get(f"commits/{quote('refs/tags/' + tag, safe='')}")["sha"] == sha, "Release tag/SHA mismatch")
+    # Releases come from main only: the selected commit must be on main.
+    require(api.get(f"compare/{sha}...main")["status"] in {"ahead", "identical"}, "Release SHA is not on main")
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         full, _, _ = verified_run(api, "full", int(full_run), repository, sha, work)

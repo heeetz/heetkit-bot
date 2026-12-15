@@ -34,8 +34,12 @@ def test_staging_keeps_tray_and_public_defaults_but_ignores_profile_decoys(tmp_p
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("private decoy", encoding="utf-8")
     monkeypatch.setattr(builder, "ROOT", source)
+    (source / "third_party_licenses/library/untracked.txt").write_text("private decoy", encoding="utf-8")
+    monkeypatch.setattr(builder, "tracked", lambda folder: ["third_party_licenses/library/LICENSE"])
     builder.stage_resources(stage)
     assert (stage / "app/resources/tray.png").read_bytes() == (ROOT / "app/resources/tray.png").read_bytes()
+    assert (stage / "app/resources/update-publisher.pub").read_bytes() == (ROOT / "app/resources/update-publisher.pub").read_bytes()
+    assert not (stage / "third_party_licenses/library/untracked.txt").exists()
     assert (stage / "app/resources/frontend/index.html").is_file()
     assert (stage / "app/resources/frontend/assets/inter.woff2").is_file()
     assert (stage / "licenses/windows-redistribution.json").read_text() == "synthetic notice"
@@ -43,6 +47,10 @@ def test_staging_keeps_tray_and_public_defaults_but_ignores_profile_decoys(tmp_p
     (frontend / "owner-settings.json").write_text("private decoy", encoding="utf-8")
     with pytest.raises(RuntimeError, match="Unexpected frontend build output"):
         builder.stage_resources(tmp_path / "rejected")
+    (frontend / "owner-settings.json").unlink()
+    (source / "app/resources/update-publisher.pub").unlink()
+    with pytest.raises(RuntimeError, match="Missing"):
+        builder.stage_resources(tmp_path / "no-key")
 
 
 def test_staging_rejects_an_input_outside_source_tree(tmp_path, monkeypatch):
@@ -107,7 +115,7 @@ def test_actions_reuses_builder_python_only_after_verified_packaging(tmp_path, m
     installs = [command for command in commands if command[1:4] == ("-m", "pip", "install")]
     assert installs[0][-1] == str(source / "packaging/python-bootstrap.txt")
     assert "--require-hashes" in installs[0] and "--only-binary=:all:" in installs[0]
-    assert installs[1][-1] == str(source / "packaging/windows/requirements.txt")
+    assert installs[1][-1] == str(source / "packaging/windows/requirements.txt") and "--require-hashes" in installs[1]
 
 
 redistribution_spec = importlib.util.spec_from_file_location(

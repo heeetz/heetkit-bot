@@ -69,17 +69,26 @@ def private_file(path):
     return path
 
 
+def host_lock_dir():
+    return Path.home() / ".local" / "state" / "heetkit-deploy"
+
+
 @contextmanager
 def deployment_lock(state):
     import fcntl  # Linux only; keep synthetic tests importable on Windows.
 
     require(state.is_absolute() and not state.is_symlink(), "Expected an absolute private state directory")
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(state.stat().st_uid == os.getuid() and not stat.S_IMODE(state.stat().st_mode) & 0o077,
-            "Deployment state must be owned by the operator and mode 700")
-    with (state / "deploy.lock").open("a") as lock:
+    # The project and volume are host-wide, so another state directory must not deploy at once.
+    shared = host_lock_dir()
+    for folder in (state, shared):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        require(not folder.is_symlink() and folder.stat().st_uid == os.getuid()
+                and not stat.S_IMODE(folder.stat().st_mode) & 0o077,
+                "Deployment state must be owned by the operator and mode 700")
+    with (state / "deploy.lock").open("a") as lock, (shared / (VOLUME + ".lock")).open("a") as host:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise DeployError("Another deployment holds the host lock") from None
         yield
@@ -573,6 +582,9 @@ class Deployment:
             self.stopping = True
             self.stop(previous)
             self.backup()
+            # A secret rotated during the backup would block automatic rollback later.
+            require(all(digest(path) == checksum for path, checksum in self.original_inputs.items()),
+                    "Deployment inputs changed during backup")
             self.save(stage="cutover")
             self.cutover = True  # A failed recreate may already have replaced the old container.
             if self.was_running:

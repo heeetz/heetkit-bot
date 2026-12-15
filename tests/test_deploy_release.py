@@ -206,6 +206,8 @@ class Host:
             assert not self.running and "--network" in args and "--entrypoint" in args and args[-4:] == ["/profile", "-czf", "-", "."]
             if self.fail == "backup":
                 raise deploy.DeployError("safe backup failure")
+            if self.fail == "rotate_during_backup":
+                self.secret_paths["management_token"].write_text("synthetic rotated")
             output.write(self.backup_bytes)
             return b""
         if args[:2] == ["docker", "start"]:
@@ -476,6 +478,14 @@ def test_actual_container_drift_blocks_cutover(host, monkeypatch, drift):
     assert host.running and "stop" not in host.events
 
 
+def test_secret_rotated_during_backup_stops_before_cutover(host):
+    host.fail = "rotate_during_backup"
+    with pytest.raises(deploy.DeployError):
+        host.execute()
+    assert host.record()["rollback"] == "original_service_preserved"
+    assert host.running and host.current == OLD and "candidate" not in host.events
+
+
 def test_insufficient_headroom_blocks_build_and_stop(host, monkeypatch):
     monkeypatch.setattr(deploy.shutil, "disk_usage", lambda path: SimpleNamespace(free=1))
     with pytest.raises(deploy.DeployError):
@@ -618,9 +628,11 @@ def test_subprocess_inputs_are_bounded_and_do_not_inherit_host_overrides(monkeyp
     assert deploy.run(["docker", "inspect", "synthetic"], timeout=17) == b"synthetic"
 
 
-def test_lock_refuses_another_deployment(tmp_path):
+@pytest.mark.parametrize("other_state", [False, True])
+def test_lock_refuses_another_deployment(tmp_path, monkeypatch, other_state):
     pytest.importorskip("fcntl")
-    tmp_path.chmod(0o700)
-    with deploy.deployment_lock(tmp_path), pytest.raises(deploy.DeployError):
-        with deploy.deployment_lock(tmp_path):
+    monkeypatch.setattr(deploy, "host_lock_dir", lambda: tmp_path / "host")
+    first, second = tmp_path / "state", tmp_path / ("other" if other_state else "state")
+    with deploy.deployment_lock(first), pytest.raises(deploy.DeployError):
+        with deploy.deployment_lock(second):
             pytest.fail("Concurrent deployment admitted")

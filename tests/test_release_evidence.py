@@ -41,6 +41,7 @@ class Actions:
         self.evidence = {}
         self.calls = []
         self.tag_sha = SHA
+        self.main_status = "ahead"
         self.mutate_on_recheck = False
         for kind, run_id in (("candidate", 10), ("full", 20)):
             self.runs[run_id] = {
@@ -82,6 +83,9 @@ class Actions:
         if path.startswith("commits/"):
             assert path == f"commits/refs%2Ftags%2Fv{VERSION}"
             return {"sha": self.tag_sha}
+        if path.startswith("compare/"):
+            assert path == f"compare/{SHA}...main"
+            return {"status": self.main_status}
         run_id = int(path.rsplit("/", 1)[1])
         data = deepcopy(self.runs[run_id])
         if self.mutate_on_recheck and self.calls.count(path) > 1:
@@ -108,6 +112,14 @@ def test_exact_selected_sha_and_original_candidate_bytes_are_reused(tmp_path):
     assert {p.name: p.read_bytes() for p in (tmp_path / "outputs").iterdir()} == {
         BASE + suffix: f"original bytes {suffix}".encode() for suffix in release.SUFFIXES
     }
+
+
+@pytest.mark.parametrize("status", ["diverged", "behind"])
+def test_selected_sha_must_be_on_main(tmp_path, status):
+    api = Actions()
+    api.main_status = status
+    with pytest.raises(ValueError, match="not on main"):
+        verify(tmp_path, api)
 
 
 @pytest.mark.parametrize("valid", [True, False])
