@@ -143,7 +143,13 @@ export async function logoutBrowserSession(everywhere = false): Promise<void> {
   const token = sessionToken
   clearSession('signed_out')
   if (token) {
-    try { await request('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {}) } catch { /* Local access is already cleared. */ }
+    const generation = sessionGeneration
+    try { await request('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {}) } catch {
+      // Local access is already cleared; say the server did not confirm revocation.
+      if (generation !== sessionGeneration || sessionState.authenticated) return
+      sessionState = { authenticated: false, message: 'signed_out_unconfirmed' }
+      for (const listener of listeners) listener()
+    }
   }
 }
 

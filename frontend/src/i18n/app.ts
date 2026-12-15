@@ -62,6 +62,7 @@ export const shell = defineCatalog({
       failed: 'Sign in failed. Retry.',
       expired: 'Your session expired. Sign in again.',
       signedOut: 'Signed out.',
+      signedOutUnconfirmed: 'Signed out here, but the server did not confirm. Other sessions may still be active; try again after signing in.',
     },
     transport: {
       insecure: 'Open this panel using HTTPS or a loopback address.',
@@ -146,6 +147,7 @@ export const shell = defineCatalog({
       failed: 'Не вдалося увійти. Спробуйте ще раз.',
       expired: 'Сесія завершилась. Увійдіть знову.',
       signedOut: 'Ви вийшли.',
+      signedOutUnconfirmed: 'Ви вийшли тут, але сервер не підтвердив. Інші сеанси можуть бути активні; увійдіть і спробуйте ще раз.',
     },
     transport: {
       insecure: 'Відкрийте панель через HTTPS або loopback-адресу.',
@@ -230,6 +232,7 @@ export const shell = defineCatalog({
       failed: 'Не удалось войти. Попробуйте еще раз.',
       expired: 'Сессия истекла. Войдите снова.',
       signedOut: 'Вы вышли.',
+      signedOutUnconfirmed: 'Вы вышли здесь, но сервер не подтвердил. Другие сеансы могут быть активны; войдите и попробуйте ещё раз.',
     },
     transport: {
       insecure: 'Откройте панель через HTTPS или loopback-адрес.',

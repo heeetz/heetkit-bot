@@ -288,6 +288,31 @@ def test_recovery_privacy_actions_preserve_their_exact_scope_and_fixed_expiry(tm
     assert metadata["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
 
 
+@pytest.mark.parametrize("crash", ["before swap", "after swap"])
+def test_interrupted_recovery_scrub_leaves_a_verifiable_snapshot(tmp_path, monkeypatch, crash):
+    path = tmp_path / "synthetic.db"
+    seed(path)
+    migrations.initialize_schema(path, now=datetime.now(timezone.utc))
+    folder, backup, manifest = migrations._recovery_paths(path, version=2)
+    replace, writes = migrations._replace_manifest, []
+    def interrupted(*args):
+        writes.append(args)
+        if len(writes) == (1 if crash == "before swap" else 2):
+            raise OSError("power loss")
+        replace(*args)
+    monkeypatch.setattr(migrations, "_replace_manifest", interrupted)
+    with pytest.raises(migrations.DatabaseMigrationError):
+        migrations.maintain_recovery(path, deleted=["123"])
+    monkeypatch.setattr(migrations, "_replace_manifest", replace)
+    migrations.maintain_recovery(path)
+    metadata = json.loads(manifest.read_text())
+    assert metadata["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
+    assert "pending_sha256" not in metadata
+    assert sorted(item.name for item in folder.iterdir()) == ["schema-2.json", "schema-2.sqlite3"]
+    migrations.maintain_recovery(path, deleted=["123"])
+    assert read(backup, "SELECT COUNT(*) FROM users WHERE twitch_user_id='123'") == [(0,)]
+
+
 async def test_cancelled_startup_keeps_guard_until_migration_worker_finishes(tmp_path, monkeypatch):
     import asyncio
     import threading
