@@ -691,7 +691,8 @@ class ConfigurationTransfer:
             parsed.users, self.app.settings.twitch_channel_user_id,
             self.imported_rules(self.restrictions._rules, parsed.restrictions))
         if migrated_rules != self.restrictions._rules:
-            files[self.restrictions._path] = _encode({"version": 2, "restrictions": [asdict(rule) for rule in migrated_rules]})
+            # The store's own encoder: the same validation and size limit as loading.
+            files[self.restrictions._path] = self.restrictions.encode(migrated_rules)
         backup_root = self.config / "import-backups"
         if backup_root.is_symlink() or (hasattr(backup_root, "is_junction") and backup_root.is_junction()):
             raise UserError("configuration_transfer.linked_backup_directories_are_not_supported")

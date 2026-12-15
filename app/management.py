@@ -1318,10 +1318,15 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
-                copy_channel_set(config.root.parent, config.key, target)
+                def copy_set():
+                    return copy_channel_set(config.root.parent, config.key, target)
                 # Blocked users travel with the set; rules for all channels need no copy.
+                # The new rules are validated first and the set comes back if they cannot be saved.
                 if verified_user_id(config.key) and verified_user_id(target):
-                    self._backend.application.services.command_restrictions.copy_channel(config.key, target)
+                    self._backend.application.services.command_restrictions.copy_channel(
+                        config.key, target, publish=copy_set)
+                else:
+                    copy_set()
         except OSError:
             return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
         except ValueError as error:

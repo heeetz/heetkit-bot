@@ -1057,6 +1057,22 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
     assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
     assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]
 
+    # A migrated username-only AI block copies as a rule the next start still loads,
+    # and a failed restriction write puts the replaced set back.
+    from uuid import uuid4
+    from app.command_restrictions import CommandRestriction, CommandRestrictionStore
+    restrictions._save((*restrictions._rules, CommandRestriction(
+        uuid4().hex, "200", None, "oldname", ("ask",), None, "", legacy_ai=True)))
+    assert management.copy_command_set("300", True)["ok"]
+    assert [rule.username for rule in CommandRestrictionStore(restrictions._path).list()
+            if rule.channel_id == "300"] == ["guestviewer", "oldname"]
+    marker = transfer.app.channel_config.root / "300" / "marker"
+    marker.write_text("kept", encoding="utf-8")
+    before = restrictions._rules
+    restrictions._write = lambda *args: (_ for _ in ()).throw(OSError())
+    assert management.copy_command_set("300", True)["ok"] is False
+    assert marker.read_text(encoding="utf-8") == "kept" and restrictions._rules == before
+
 
 async def test_a_1_7_1_profile_upgrades_into_the_connected_channel_without_losses(profiles):
     from app.config.profile_settings import apply_twitch_app_settings
