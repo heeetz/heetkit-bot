@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, Mock
 
 import aiohttp
 import pytest
+
+from app.headless import HeadlessLogFilter
 from aiohttp import web
 
 from app import headless
@@ -725,7 +727,7 @@ async def test_operations_endpoint_validates_names_fields_and_method(api):
     assert (await call("GET", "/v1/ops/get_app_status"))[0] == 404
 
 
-async def test_operation_mode_auth_validation_persistence_and_disabled_start(api, monkeypatch):
+async def test_operation_mode_auth_validation_persistence_and_disabled_start(api, monkeypatch, caplog):
     server, call = api
     for headers, expected in (({"Authorization": ""}, 401), ({"Origin": "http://evil.test"}, 403)):
         assert (await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"}, headers=headers))[0] == expected
@@ -752,8 +754,12 @@ async def test_operation_mode_auth_validation_persistence_and_disabled_start(api
     def fail(*args, **kwargs):
         raise OSError("private-path-sentinel")
     monkeypatch.setattr("app.config_file.os.replace", fail)
-    status, result, _ = await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"})
+    with caplog.at_level("ERROR", logger="app.management_api"):
+        status, result, _ = await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"})
     assert status == 500 and "private-path-sentinel" not in json.dumps(result)
+    [record] = [record for record in caplog.records if getattr(record, "event_kind", "") == "management.failed"]
+    assert (record.event_operation, record.event_error) == ("set_bot_mode", "OSError")
+    assert HeadlessLogFilter().filter(record) and "private-path-sentinel" not in record.getMessage()
     assert server.policy.mode == "disabled" and store._section.path.read_bytes() == original
 
 
@@ -1032,6 +1038,10 @@ async def test_partial_connections_headers_and_operation_deadlines_are_bounded(a
     monkeypatch.setattr(server.service, "_save_ai_memory_enabled", slow_operation)
     monkeypatch.setattr("app.management_api.REQUEST_SECONDS", 0.05)
     assert (await call("POST", "/v1/ops/set_ai_memory_enabled", json={"enabled": True}))[0] == 504
+    monkeypatch.setattr(server.service, "_save_command_restriction", lambda data: asyncio.sleep(10))
+    raw = {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": ""}
+    status, result, _ = await call("POST", "/v1/ops/save_command_restriction", json={"data": raw})
+    assert (status, result["error_code"]) == (504, "webview_host.saving_restriction_timed_out_cancelled_refresh")
     assert not server.lock.locked()
 
 

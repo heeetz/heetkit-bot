@@ -612,7 +612,8 @@ plus cancellation grace before the existing bounded core shutdown proceeds.
 Errors use safe fixed text: 400 rejected input/operation, 401 authentication required,
 403 untrusted Host/browser origin, 404 unknown resource, 405 unsupported method,
 413 body limit, 415 content type, 429 request limit, 500 operation/storage failure,
-503 missing/oversized frontend asset, 504 deadline. After a timeout or disconnect, inspect current state before retrying:
+503 missing/oversized frontend asset, 504 deadline (with the operation's own timeout code
+when it has one). A 500 is logged with the operation name and exception type only. After a timeout or disconnect, inspect current state before retrying:
 an operation may already have committed. The token authenticates the administrator;
 it does not defend an exposed service against network denial of service.
 

@@ -231,15 +231,16 @@ pick a channel and the sections to include. Channel sections are commands with t
 counters, chat reactions, AI auto-replies, announcements, filters, user restrictions and limits (role
 cooldowns and the reply interval); shared sections are AI personalities with instructions
 and AI settings. The import window lists the sections the ZIP carries; turn off the ones to
-keep. Selected sections replace the destination's; channel sections go into the loaded
-channel settings. The preview expires after ten minutes. Applied session edits transfer.
+keep. Selected sections replace the destination's; files of unselected sections stay
+untouched. Channel sections go into the loaded channel settings; exporting another
+channel does not change what the running bot uses. The preview expires after ten minutes. Applied session edits transfer.
 
 Keys, OAuth, management credentials, personal databases, opt-outs, private notes of user
 restrictions, machine paths and host preferences are excluded. An imported restriction
 replaces the loaded channel's restrictions and keeps the note of the same rule; restrictions
 on all channels with the same rule are replaced. Without a connected channel, channel
-restrictions are kept unassigned and the first connected channel takes them over, like
-the other channel settings. Text in configuration can still be
+restrictions are kept unassigned (and exported with the loaded channel) until the first
+connected channel takes them over, like the other channel settings. Text in configuration can still be
 private; protect the ZIP. Legacy AI blocks merge into restrictions on import.
 Exact replaced files remain in `config/import-backups/configuration-<unique-id>/` with a
 manifest. Remove unneeded copies yourself. Interrupted multi-file replacement can need

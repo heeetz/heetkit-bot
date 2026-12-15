@@ -207,7 +207,7 @@ def _validate_schema(connection, version, *, experimental=False):
     # Verify required identity uniqueness, not just matching column names.
     indexes = connection.execute("PRAGMA index_list(users)").fetchall()
     unique_keys = {tuple(row[2] for row in connection.execute(f'PRAGMA index_info("{index[1]}")'))
-                   for index in indexes if index[2]}
+                   for index in indexes if index[2] and not index[4]}
     if ("channel_id", "twitch_user_id") not in unique_keys or ("twitch_user_id",) in unique_keys:
         raise DatabaseMigrationError("migrations.invalid_channel_identity_constraints_startup_stopped")
     marker = connection.execute("SELECT value FROM schema_metadata WHERE name='schema_version'").fetchone()

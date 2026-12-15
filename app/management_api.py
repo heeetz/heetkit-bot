@@ -524,10 +524,10 @@ class ManagementAPI:
                 async with asyncio.timeout(REQUEST_SECONDS):
                     async with self.lock:
                         await self.setup.complete_callback(*attempt)
-            except Exception:
+            except Exception as error:
                 # Details are visible only as fixed status in the initiating tab.
                 # A cancelled/timed-out exchange must never be retried automatically.
-                pass
+                _log_failure("oauth_callback", error)
             finally:
                 self.callback_active = False
         response = self.response(303, {"ok": True})
@@ -729,16 +729,22 @@ class ManagementAPI:
                 status = 200 if result.get("ok", True) else 400
                 return self.response(status, result)
         except TimeoutError:
-            return reject(504, "management_api.management_operation_timed_out_inspect_current")
+            # shortcut: Server keeps one request deadline (no UI thread to protect);
+            # only the operation's own timeout message is shared with Desktop.
+            operation = OPERATIONS.get(request.path.removeprefix(OPERATIONS_PREFIX)) if request.method == "POST" else None
+            return reject(504, getattr(operation, "timeout_failure", None)
+                          or "management_api.management_operation_timed_out_inspect_current")
         except LookupError:
             return reject(404, "management_api.unknown_management_resource")
         except (CredentialError, TwitchConfigurationError) as error:
             return self.response(400, error_result(error))
         except (ValueError, TypeError, RecursionError, UnicodeError, asyncio.IncompleteReadError):
             return reject(400, "management_api.invalid_management_input")
-        except Exception:
+        except Exception as error:
             # Domain errors may contain provider secrets or paths; never serialize
             # exception strings/tracebacks, even for authenticated administrators.
+            operation = OPERATIONS.get(request.path.removeprefix(OPERATIONS_PREFIX)) if request.method == "POST" else None
+            _log_failure(operation.name if operation is not None else "session", error)
             return reject(500, "management_api.management_operation_failed_check_private_profile")
         finally:
             self.active -= 1
@@ -793,6 +799,12 @@ class ManagementAPI:
         return self.setup.server_status(state, credentials, provider, owner,
             management_url=self.config.trusted_origin or "http://" + sorted(self.config.authorities)[0],
             authorization_mode="redirect" if self.config.oauth_callback_enabled else "paste")
+
+
+def _log_failure(operation: str, error: BaseException) -> None:
+    """Record which operation failed and the exception type, never its text."""
+    logger.error("Management operation failed", extra={
+        "event_kind": "management.failed", "event_operation": operation, "event_error": type(error).__name__})
 
 
 class _BoundedServer(web.Server):

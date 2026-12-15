@@ -282,10 +282,10 @@ class ConfigurationTransfer:
         }
 
     def channel_restrictions(self):
-        """Active rules of the loaded channel and rules for all channels."""
+        """Active rules of the loaded channel, rules for all channels and not yet assigned rules."""
         channel, now = verified_user_id(self.channel_file.key), utcnow()
         return tuple(rule for rule in self.restrictions.list() if rule.active(now) and (
-            rule.scope == "global_ai" or channel is not None and rule.channel_id == channel))
+            rule.scope == "global_ai" or rule.channel_id is None or channel is not None and rule.channel_id == channel))
 
     def validate(self, payload):
         from app.management import ApplicationManagement
@@ -508,15 +508,23 @@ class ConfigurationTransfer:
         if channel is not None and (not isinstance(channel, str) or channel_key(channel) != channel
                                     or channel not in channel_set_keys(self.channel_file.root)):
             raise UserError("management.unknown_command_set")
-        other = channel not in (None, loaded)
+        if channel in (None, loaded):
+            return self._export(groups, False)
+        # Load the other set for the snapshot only; nothing runs between the load and
+        # the restore. The live set comes back exactly, unsaved applied settings included.
+        owners = (self.state, self.custom, self.restrictions, self.app.message_triggers,
+                  self.app.announcements, self.app.services.filter_manager)
+        snapshots, limits = [(owner, dict(vars(owner))) for owner in owners], self.app.limits
         try:
-            if other:
-                # Load the other set for the snapshot only; nothing runs between the two loads.
-                self.app.load_command_set(channel, for_export=True)
-            return self._export(groups, other)
+            self.app.load_command_set(channel, for_export=True)
+            return self._export(groups, True)
         finally:
-            if other and self.channel_file.key != loaded:
-                self.app.load_command_set(loaded, for_export=True)
+            with self.channel_file.lock:
+                self.channel_file.key = loaded
+            for owner, snapshot in snapshots:
+                vars(owner).clear()
+                vars(owner).update(snapshot)
+            self.app.apply_limits(limits)
 
     def _export(self, groups, other):
         with self.locked():
@@ -634,11 +642,11 @@ class ConfigurationTransfer:
                     or plan[2] != self.fingerprint(originals)):
                 raise UserError("configuration_transfer.preview_expired_configuration_changed_preview_zip")
             parsed = self.validate(payload)
-            self.commit(parsed, originals)
+            self.commit(parsed, originals, _present_groups(payload))
             self.app.announcement_scheduler.reset()
         return {"ok": True, "effects": EFFECTS}
 
-    def commit(self, parsed, originals):
+    def commit(self, parsed, originals, groups=tuple(GROUPS)):
         state = self.state
         overrides = {name: CommandSettingsOverride.from_settings(value, state.get_command_default_settings(name))
                      for name, value in parsed.commands.items()}
@@ -676,20 +684,31 @@ class ConfigurationTransfer:
         }
         if parsed.auto_replies is not None:
             channel_sections[AUTO_REPLIES] = parsed.auto_replies.payload()
+        # Unselected groups keep their stored sections and files byte for byte.
+        selected = {section for name in groups for section in GROUPS[name]} | {
+            LIMITS for name in groups if name == "limits"} | {"app" for name in groups if name == "ai"}
+        sections = {key: value for key, value in sections.items() if key in selected}
+        channel_sections = {key: value for key, value in channel_sections.items() if key in selected}
         if original is not None:
             self.config_file.preserve(original)
         if channel_original is not None:
             self.channel_file.preserve(channel_original)
-        preserve_settings_recovery(self.blocks._path, None, version=1)
-        files = {self.config_file.path: encode_config({**document, **sections}),
-                 self.channel_file.path: encode_config({**channel_document, **channel_sections}),
-                 self.blocks._path: _encode(self.blocks._payload(()))}
-        for path, rules in zip(self.paths()[3:6], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
-            files[path] = "".join(f"{rule}\n" for rule in rules).encode("utf-8")
-        # Legacy AI blocks of older archives merge after the imported rules.
-        migrated_rules = self.restrictions.migrated_ai_rules(
-            parsed.users, self.app.settings.twitch_channel_user_id,
-            self.imported_rules(self.restrictions._rules, parsed.restrictions))
+        files = {}
+        if sections:
+            files[self.config_file.path] = encode_config({**document, **sections})
+        if channel_sections:
+            files[self.channel_file.path] = encode_config({**channel_document, **channel_sections})
+        if "filters" in groups:
+            for path, rules in zip(self.paths()[3:6], (parsed.filters[0], parsed.filters[1], [rule.pattern for rule in parsed.filters[2]])):
+                files[path] = "".join(f"{rule}\n" for rule in rules).encode("utf-8")
+        migrated_rules = self.restrictions._rules
+        if "restrictions" in groups:
+            preserve_settings_recovery(self.blocks._path, None, version=1)
+            files[self.blocks._path] = _encode(self.blocks._payload(()))
+            # Legacy AI blocks of older archives merge after the imported rules.
+            migrated_rules = self.restrictions.migrated_ai_rules(
+                parsed.users, self.app.settings.twitch_channel_user_id,
+                self.imported_rules(self.restrictions._rules, parsed.restrictions))
         if migrated_rules != self.restrictions._rules:
             # The store's own encoder: the same validation and size limit as loading.
             files[self.restrictions._path] = self.restrictions.encode(migrated_rules)
@@ -724,7 +743,8 @@ class ConfigurationTransfer:
                 replaced.append(path)
             self.publish(parsed, overrides, replace(old_app, ai=new_ai), installed)
             self.app.apply_limits(limits)
-            self.blocks._users = ()
+            if "restrictions" in groups:
+                self.blocks._users = ()
             self.restrictions._rules = migrated_rules
             if parsed.auto_replies is not None:
                 self.app.dispatcher.auto_replies.configure(parsed.auto_replies)
