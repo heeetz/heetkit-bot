@@ -176,6 +176,8 @@ test('browser AI setup saves typed selections, explicit fallback consent and sha
   await instructions.getByLabel('Shared AI instructions', { exact: true }).fill('Owner shared instructions')
   await instructions.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(instructions.getByRole('status')).toBeVisible()
+  // Instructions save alone, never resubmitting another editor's provider or model.
+  expect(api.calls.filter(({ path }) => path === '/v1/ops/save_ai_shared_instructions').at(-1)?.body).toEqual({ text: 'Owner shared instructions' })
   await closeAIBehavior(page)
   await setup.getByLabel('Maximum question length', { exact: true }).fill('800')
   await setup.getByRole('button', { name: 'Save AI setup' }).click()

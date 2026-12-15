@@ -186,7 +186,7 @@ test('channel settings load another channel and copy to it after confirmation', 
   await page.getByRole('dialog', { name: 'Replace the settings of synthetic_channel?' })
     .getByRole('button', { name: 'Replace settings' }).click()
   await expect(page.getByText('Settings copied to synthetic_channel.')).toBeVisible()
-  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true })
+  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true, source: '300' })
 })
 
 test('opt-out history pages through more than one page of users', async ({ page }) => {

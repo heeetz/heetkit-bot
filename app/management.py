@@ -577,14 +577,15 @@ class ApplicationManagement:
     @operation(write=False, failure="webview_host.could_not_read_announcement_status")
     async def _get_announcements(self) -> dict[str, object]:
         scheduler = self._backend.application.announcement_scheduler
-        return {"ok": True, "announcements": scheduler.snapshot()}
+        return {"ok": True, "announcements": scheduler.snapshot(),
+                "revision": self._backend.application.announcements.revision()}
 
     @operation(write=True, max_body=ANNOUNCEMENTS_BODY,
                failure="webview_host.could_not_save_announcements_reopen_commands")
-    async def _save_announcements(self, announcements: object) -> dict[str, object]:
+    async def _save_announcements(self, announcements: object, revision: str | None = None) -> dict[str, object]:
         application = self._backend.application
         try:
-            application.announcements.save(announcements)
+            application.announcements.save(announcements, revision=revision)
         except OSError:
             return {"ok": False, "error_code": "management.could_not_save_announcements_check_profile", "error_params": {}}
         except ValueError as error:
@@ -1189,6 +1190,13 @@ class ApplicationManagement:
         self._logger.info("AI setup saved", extra={"event_kind": "settings.ai", "event_action": "save"})
         return {"ok": True}
 
+    @operation(write=True, passthrough_errors=True, max_body=AI_SETUP_BODY, failure="webview_host.could_not_save_ai_setup_reload")
+    async def _save_ai_shared_instructions(self, text: object) -> dict[str, object]:
+        """Change only the shared instructions; a provider or model saved meanwhile stays."""
+        from app.config.ai_setup import effective_ai_setup
+        current = asdict(effective_ai_setup(self._backend.application.settings))
+        return await self._save_ai_setup({**current, "shared_instructions": text})
+
     @operation(write=True, passthrough_errors=True)
     async def save_ai_connection(self, connection_id: object = None, provider: object = None, label: object = "",
                                  api_key: object = None, base_url: object = None,
@@ -1319,8 +1327,11 @@ class ApplicationManagement:
         return self.get_command_sets()
 
     @operation(write=True, passthrough_errors=True)
-    def copy_command_set(self, target: object, confirmed: object) -> dict[str, object]:
-        """Replace another channel's set with the loaded one; the replaced set is backed up."""
+    def copy_command_set(self, target: object, confirmed: object, source: object = None) -> dict[str, object]:
+        """Replace another channel's set with the loaded one; the replaced set is backed up.
+
+        ``source`` is the set the user confirmed; a switch since then refuses the copy.
+        """
         config = self._backend.application.channel_config
         try:
             target = self._command_set_key(target)
@@ -1329,6 +1340,8 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
+                if source is not None and source != config.key:
+                    raise UserError("management.command_set_changed_review_copy")
                 def copy_set():
                     return copy_channel_set(config.root.parent, config.key, target)
                 # Blocked users travel with the set; rules for all channels need no copy.

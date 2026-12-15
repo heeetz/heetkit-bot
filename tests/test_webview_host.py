@@ -201,7 +201,8 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     bridge = WebUIBridge(cast(AsyncioBackendHost, SimpleNamespace(
         application=application, submit=complete_bridge_coroutine)))
     assert {"get_announcements", "save_announcements"} <= set(DESKTOP_OPERATIONS)
-    assert bridge.call("get_announcements", {}) == {"ok": True, "announcements": []}
+    loaded = bridge.call("get_announcements", {})
+    assert loaded["ok"] and loaded["announcements"] == [] and len(loaded["revision"]) == 64
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 900, "min_messages": 2,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}

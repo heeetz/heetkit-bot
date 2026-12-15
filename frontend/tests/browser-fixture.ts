@@ -147,6 +147,10 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       if (path.endsWith('/save_setup_guide')) setupGuide = body as typeof setupGuide
       result = { ok: true, ...setupGuide }
     }
+    if (path === '/v1/ops/save_ai_shared_instructions') {
+      aiSetup = { ...aiSetup, shared_instructions: body!.text as string }
+      result = { ok: true }
+    }
     if (path === '/v1/ops/get_ai_setup' || path === '/v1/ops/save_ai_setup') {
       if (path.endsWith('/save_ai_setup')) aiSetup = body!.settings as typeof aiSetup
       result = { ok: true, settings: aiSetup, providers: aiConnections, private_networks_allowed: false, max_providers: 20, capabilities: { gemini: { 'gemini-2.5-flash': { known: true, thinking_options: [{ value: 'default', label: 'Provider default' }, { value: 'off', label: 'Off' }], search_supported: true, search_reason: 'Google Suggestions display required', attribution_required: true } },

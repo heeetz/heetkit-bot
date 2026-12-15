@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from hashlib import sha256
+import json
 import logging
 import random
 from dataclasses import asdict, dataclass
@@ -101,8 +103,16 @@ class AnnouncementStore:
         with self._lock:
             return self._announcements
 
-    def save(self, payload: object) -> None:
+    def revision(self) -> str:
         with self._lock:
+            data = json.dumps([item.to_json() for item in self._announcements], sort_keys=True)
+        return sha256(data.encode("utf-8")).hexdigest()
+
+    def save(self, payload: object, *, revision: str | None = None) -> None:
+        with self._lock:
+            # A list saved by someone else since it was loaded is never silently replaced.
+            if revision is not None and revision != self.revision():
+                raise UserError("announcements.announcements_changed_reload_them_before")
             parsed = parse_announcements(payload, allow_new=True)
             self._section.save({"version": 1, "announcements": [item.to_json() for item in parsed]},
                                recovered={"version": 1, "announcements": [item.to_json() for item in self._announcements]},
