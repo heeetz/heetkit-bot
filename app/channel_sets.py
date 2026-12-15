@@ -182,15 +182,34 @@ def save_selection(root: Path, connected: str, key: str) -> None:
     write_atomic(root / SELECTION_NAME, encode({"connected": connected, "set": key}))
 
 
-def copy_channel_set(config_dir: Path, source: str, target: str) -> None:
-    """Replace ``target`` with a copy of ``source``; the replaced set goes to a backup."""
+def copy_channel_set(config_dir: Path, source: str, target: str):
+    """Replace ``target`` with a copy of ``source``; the replaced set goes to a backup.
+
+    Returns a callable that puts the replaced set back, for a caller whose next step fails.
+    """
     root = config_dir / CHANNELS_DIR
     staged = root / f".{target}.copy"
     shutil.rmtree(staged, ignore_errors=True)
     shutil.copytree(root / source, staged)
+    backup = None
     if (root / target).exists():
         backup = new_backup_dir(config_dir, f"{BACKUP_NAME}-{target}")
         backup.rmdir()
         (root / target).rename(backup)
-    staged.rename(root / target)
+
+    def undo() -> None:
+        # The copy moves aside (never deleted) so a failed restore loses nothing.
+        if (root / target).exists():
+            shutil.rmtree(staged, ignore_errors=True)
+            (root / target).rename(staged)
+        if backup is not None:
+            backup.rename(root / target)
+        logger.warning("Restored command set %s after a failed copy", target)
+
+    try:
+        staged.rename(root / target)
+    except BaseException:
+        undo()
+        raise
     logger.info("Copied command set %s to %s", source, target)
+    return undo

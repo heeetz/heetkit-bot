@@ -1231,12 +1231,23 @@ class ApplicationManagement:
                 if any(other != connection_id and credentials.effective_value(credentials.ai_key_name(other)) == entered
                        for other in listed):
                     raise UserError("ai_connections.duplicate_key")
+                previous_key = credentials.effective_value(name)
                 credentials.replace(name, entered)
-            elif existing is None or (kind == "custom" and existing["base_url"]
-                    and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
-                # A new connection never inherits a leftover key; a new custom origin drops the old one.
-                key_removed = credentials.remove(name) and existing is not None
-            self._app_settings.save_ai_connection(connection)
+                try:
+                    self._app_settings.save_ai_connection(connection)
+                except BaseException:
+                    # The new key must never be published with the old address (or the reverse).
+                    if previous_key:
+                        credentials.replace(name, previous_key)
+                    else:
+                        credentials.remove(name)
+                    raise
+            else:
+                if existing is None or (kind == "custom" and existing["base_url"]
+                        and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
+                    # A new connection never inherits a leftover key; a new custom origin drops the old one.
+                    key_removed = credentials.remove(name) and existing is not None
+                self._app_settings.save_ai_connection(connection)
         except ValueError as error:
             return error_result(error)
         finally:
@@ -1318,10 +1329,15 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
-                copy_channel_set(config.root.parent, config.key, target)
+                def copy_set():
+                    return copy_channel_set(config.root.parent, config.key, target)
                 # Blocked users travel with the set; rules for all channels need no copy.
+                # The new rules are validated first and the set comes back if they cannot be saved.
                 if verified_user_id(config.key) and verified_user_id(target):
-                    self._backend.application.services.command_restrictions.copy_channel(config.key, target)
+                    self._backend.application.services.command_restrictions.copy_channel(
+                        config.key, target, publish=copy_set)
+                else:
+                    copy_set()
         except OSError:
             return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
         except ValueError as error:

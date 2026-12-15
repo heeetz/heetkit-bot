@@ -509,13 +509,13 @@ class ConfigurationTransfer:
                                     or channel not in channel_set_keys(self.channel_file.root)):
             raise UserError("management.unknown_command_set")
         other = channel not in (None, loaded)
-        if other:
-            # Load the other set for the snapshot only; nothing runs between the two loads.
-            self.app.load_command_set(channel, for_export=True)
         try:
+            if other:
+                # Load the other set for the snapshot only; nothing runs between the two loads.
+                self.app.load_command_set(channel, for_export=True)
             return self._export(groups, other)
         finally:
-            if other:
+            if other and self.channel_file.key != loaded:
                 self.app.load_command_set(loaded, for_export=True)
 
     def _export(self, groups, other):
@@ -691,7 +691,8 @@ class ConfigurationTransfer:
             parsed.users, self.app.settings.twitch_channel_user_id,
             self.imported_rules(self.restrictions._rules, parsed.restrictions))
         if migrated_rules != self.restrictions._rules:
-            files[self.restrictions._path] = _encode({"version": 2, "restrictions": [asdict(rule) for rule in migrated_rules]})
+            # The store's own encoder: the same validation and size limit as loading.
+            files[self.restrictions._path] = self.restrictions.encode(migrated_rules)
         backup_root = self.config / "import-backups"
         if backup_root.is_symlink() or (hasattr(backup_root, "is_junction") and backup_root.is_junction()):
             raise UserError("configuration_transfer.linked_backup_directories_are_not_supported")

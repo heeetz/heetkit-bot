@@ -159,7 +159,7 @@ class CredentialManager:
         except CredentialError as error:
             logger.warning(
                 "Secure credential storage read failed name=%s error_type=%s",
-                name.value,
+                str(name),
                 type(error.__cause__).__name__ if error.__cause__ else type(error).__name__,
             )
             return None, False

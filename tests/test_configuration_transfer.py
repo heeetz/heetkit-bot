@@ -958,6 +958,20 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
     assert "otherchannel" not in {item["name"] for item in payload["custom_commands"]}
     assert payload["reply_interval"] == 5
     assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    # A load that fails half way puts the previous set back instead of mixing two channels.
+    reload = source.app.message_triggers.reload
+    source.app.message_triggers.reload = lambda: (_ for _ in ()).throw(OSError())
+    with pytest.raises(OSError):
+        source.export("200", ["commands"])
+    source.app.message_triggers.reload = reload
+    assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    assert source.custom.get_by_name("fromsource") is None
+    # A counter saved after a switch it raced must not write this set into the other channel.
+    other = source.custom.get_by_name("otherchannel")
+    source.channel_file.key = "200"
+    with pytest.raises(ValueError):
+        source.custom.change_count(other.id)
+    source.channel_file.key = "300"
     with pytest.raises(ValueError):
         source.export("999", None)
     with pytest.raises(ValueError):
@@ -1056,6 +1070,22 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
     assert transfer.app.services.twitch.output_limiter.interval == 9
     assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
     assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]
+
+    # A migrated username-only AI block copies as a rule the next start still loads,
+    # and a failed restriction write puts the replaced set back.
+    from uuid import uuid4
+    from app.command_restrictions import CommandRestriction, CommandRestrictionStore
+    restrictions._save((*restrictions._rules, CommandRestriction(
+        uuid4().hex, "200", None, "oldname", ("ask",), None, "", legacy_ai=True)))
+    assert management.copy_command_set("300", True)["ok"]
+    assert [rule.username for rule in CommandRestrictionStore(restrictions._path).list()
+            if rule.channel_id == "300"] == ["guestviewer", "oldname"]
+    marker = transfer.app.channel_config.root / "300" / "marker"
+    marker.write_text("kept", encoding="utf-8")
+    before = restrictions._rules
+    restrictions._write = lambda *args: (_ for _ in ()).throw(OSError())
+    assert management.copy_command_set("300", True)["ok"] is False
+    assert marker.read_text(encoding="utf-8") == "kept" and restrictions._rules == before
 
 
 async def test_a_1_7_1_profile_upgrades_into_the_connected_channel_without_losses(profiles):
