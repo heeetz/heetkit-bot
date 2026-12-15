@@ -429,7 +429,7 @@ td { color: var(--text); }
 .confirmation-dialog { width: min(420px, calc(100vw - 32px - var(--safe-x))); max-height: calc(100dvh - 32px - var(--safe-y)); padding: var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-lg); color: var(--text); background: var(--panel); box-shadow: var(--shadow-overlay); }
 .confirmation-dialog::backdrop { background: var(--backdrop); }
 .confirmation-dialog h2 { margin: 0 0 var(--space-2); font-size: var(--font-xl); overflow-wrap: anywhere; }
-.confirmation-dialog p { margin: 0; color: var(--muted); font-size: var(--font-sm); line-height: 1.5; }
+.confirmation-dialog p { margin: 0; color: var(--muted); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .confirmation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
 .confirmation-actions button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 .factory-command-list { display: grid; gap: var(--space-2); }
@@ -664,6 +664,7 @@ td { color: var(--text); }
 .file-button { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .file-button.disabled { cursor: not-allowed; opacity: .52; }
 .file-button input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.file-button:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 3px; }
 .configuration-transfer-notice { margin: 0 0 var(--space-4); color: var(--success); }
 .configuration-import-details { display: block; max-width: 56ch; margin-top: var(--space-1); color: var(--muted); font-size: var(--font-xs); overflow-wrap: anywhere; }
 .configuration-import-confirmation { margin: 0; color: var(--text); line-height: 1.5; }

@@ -370,7 +370,7 @@ with `{}`.
 | `get_ai_memory_limits`, `save_ai_memory_limits` | Read returns `stored`, `context` | save requires integer `stored` 1–500 and `context` 1–50, no greater than stored; shared transactional prune/persist on both hosts |
 | `get_ai_playground_result`, `cancel_ai_playground` | `request_id` | inspect/cancel only the initiating bearer's current test; completed results include safe `generation` provider/model/thinking/fallback/search metadata |
 | `get_snapshot` | Combined `status` and `ai_status` for browser polling | ? |
-| `get_management_setup`, `get_about_info` | Effective non-secret setup status (including fixed management/callback URLs, `authorization_mode` and this session's `authorization_attempt`) / shared application metadata | ? |
+| `get_management_setup`, `get_about_info` | Effective non-secret setup status (including fixed management/callback URLs, `authorization_mode` and this session's `authorization_attempt` with `authorization_expires_in` seconds while pending) / shared application metadata | ? |
 | `update_server_twitch_settings` | `client_id`, `bot_username`, `bot_user_id`, `channel`, `channel_user_id` | save/apply after stopping the old session |
 | `replace_credential` | `name` (`twitch_client_secret`, `gemini_api_key`, `deepseek_api_key` or `openai_api_key`), `value` | browser-managed credentials only |
 | `remove_credential`, `test_credential` | `name` | remove the browser value / check the effective value against its provider |

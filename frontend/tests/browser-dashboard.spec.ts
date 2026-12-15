@@ -87,6 +87,7 @@ test('the mode Select commits with Enter and dismisses with Escape', async ({ pa
 })
 
 test('a pending Server operation can be changed to Manual after a failed save', async ({ page }) => {
+  await page.clock.install()
   const api = await server(page, { stream_status: 'unknown', last_known_stream_status: 'offline', pending: true })
   await signIn(page)
   const mode = page.getByRole('combobox', { name: 'Operation mode' })
@@ -97,6 +98,12 @@ test('a pending Server operation can be changed to Manual after a failed save', 
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(mode).toHaveText('Always On')
   api.fail('')
+  // A successful status poll does not hide the action's error.
+  const polls = () => api.calls.filter(({ path }) => path === '/v1/ops/get_snapshot').length
+  const before = polls()
+  await page.clock.fastForward(6000)
+  await expect.poll(polls).toBeGreaterThan(before)
+  await expect(page.getByRole('alert')).toBeVisible()
   await selectOption(mode, 'manual')
   await expect(mode).toHaveText('Manual')
   expect(api.calls.filter(({ path }) => path === '/v1/ops/set_bot_mode').map(({ body }) => body)).toEqual(Array(2).fill({ mode: 'manual' }))

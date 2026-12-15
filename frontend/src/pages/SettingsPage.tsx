@@ -62,6 +62,10 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     if (!result.ok) throw new Error(result.error ?? catalogFor(settingsText).server.unavailable)
     if (mountedRef.current) {
       setSetup(result)
+      // A page reopened during an authorization keeps its Cancel and paste controls.
+      if (result.twitch.authorization_attempt === 'pending' && result.twitch.authorization_expires_in) {
+        setAuthorizationExpires((current) => current ?? result.twitch.authorization_expires_in ?? null)
+      }
       if (resetDraft) setTwitchDraft({
         clientId: result.twitch.client_id,
         botUsername: result.twitch.bot_username,
@@ -281,7 +285,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     const result = await (await waitForBridge()).complete_twitch_authorization(value)
     if (!result.ok) throw new Error(result.error ?? text.completeFailed)
     setAuthorizationExpires(null)
-    await refresh()
+    await refresh(false)
     setNotice(text.authCompleted)
     })
   }
@@ -314,7 +318,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
         <Accordion id="twitch-application" title={`1. ${tw.application}`} badges={<span className={`state-pill ${twitchCredential?.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential?.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
           <div className="settings-application-box">
             <div className="settings-application-fields">
-              <label className="form-field"><span className="application-field-label">Client ID</span><input disabled={Boolean(busy)} value={twitchDraft.clientId} maxLength={128} onChange={(event) => updateDraft('clientId', event.target.value)} /></label>
+              <label className="form-field"><span className="application-field-label">{tw.clientIdLabel}</span><input disabled={Boolean(busy)} value={twitchDraft.clientId} maxLength={128} onChange={(event) => updateDraft('clientId', event.target.value)} /></label>
               <TwitchSecretField credential={twitchCredential} value={secretDraft} busy={busy} host="server" onChange={setSecretDraft} onAction={(action) => void runSecretAction(action)} />
             </div>
             <div className="settings-application-footer">
@@ -936,7 +940,7 @@ function DesktopSettings({ active, status }: SettingsPageProps) {
             <Accordion id="twitch-application" title={`1. ${tw.application}`} badges={twitchCredential && <span className={`state-pill ${twitchCredential.configured ? 'enabled' : 'unconfigured'}`}>{twitchCredential.configured ? tw.secretConfigured : tw.secretMissing}</span>} className="twitch-application-disclosure">
               <div className="settings-application-box">
                 <div className="settings-application-fields">
-                  <label className="form-field"><span className="application-field-label">Client ID</span><input aria-label={tw.clientIdAria} value={twitchDraft.client_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ client_id: event.target.value })} placeholder={tw.clientIdPlaceholder} /></label>
+                  <label className="form-field"><span className="application-field-label">{tw.clientIdLabel}</span><input aria-label={tw.clientIdAria} value={twitchDraft.client_id} disabled={Boolean(busy)} onChange={(event) => updateTwitchDraft({ client_id: event.target.value })} placeholder={tw.clientIdPlaceholder} /></label>
                   <TwitchSecretField credential={twitchCredential} value={secretDraft} busy={busy} host="desktop" onChange={(value) => { setSecretDraft(value); setError(''); setNotice('') }} onAction={(action, restart) => void runSecretAction(action, restart)} />
                 </div>
                 <div className="settings-application-footer">

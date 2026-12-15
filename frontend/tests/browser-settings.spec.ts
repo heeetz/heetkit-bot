@@ -51,6 +51,14 @@ test('Settings saves Twitch identity and completes paste-mode authorization afte
 
   await connect.click()
   await expect(callback).toHaveValue('')
+  // Leaving Settings during an authorization keeps its controls when the page reopens.
+  api.setTwitch({ authorization_attempt: 'pending', authorization_expires_in: 240 })
+  await navigate(page, 'Dashboard')
+  await navigate(page, 'Settings')
+  await openSection(page.locator('#twitch-settings').getByRole('button', { name: 'Connection settings', exact: true }))
+  await expect(callback).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  api.setTwitch({ authorization_attempt: 'idle', authorization_expires_in: null })
   api.setOAuthComplete({ ok: false, error: 'Synthetic authorization rejection' })
   await callback.fill('http://localhost:8765/oauth/callback?error=access_denied&state=synthetic')
   await complete.click()

@@ -91,6 +91,12 @@ class ServerOAuth:
             return "pending"
         return self.outcome[1] if self.outcome is not None and self.outcome[0] == owner else "idle"
 
+    def expires_in(self, owner):
+        """Seconds left of this session's pending attempt, so a reopened page can show it."""
+        if self.pending is None or self.pending[0] != owner:
+            return None
+        return max(1, int(self.pending[2] - monotonic()))
+
     def cancel(self, owner):
         self._expire()
         if self.pending is not None and self.pending[0] == owner:
@@ -858,6 +864,7 @@ class TwitchSetup:
                 "management_url": management_url,
                 "authorization_mode": authorization_mode,
                 "authorization_attempt": self.attempt_status(owner),
+                "authorization_expires_in": self.oauth.expires_in(owner),
                 "authorization_status": authorization,
                 "authorized_account": settings.twitch_bot_username if connected else self.authorized_account,
                 "setup_complete": authorization == "verified"}}
