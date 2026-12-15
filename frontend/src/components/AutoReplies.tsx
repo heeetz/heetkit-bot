@@ -25,7 +25,7 @@ const limits = {
   viewer_cooldown_seconds: [5, 3600],
 }
 
-export default function AutoReplies({ commandSet }: { commandSet?: string }) {
+export default function AutoReplies() {
   const text = useCatalog(aiText).autoReplies
   const setLabel = useCommandSetLabel()
   const { fmt } = useI18n()
@@ -34,12 +34,8 @@ export default function AutoReplies({ commandSet }: { commandSet?: string }) {
   const [error, setError] = useState('')
   const saved = useRef<AutoReplySettings | undefined>(undefined)
   const queue = useRef(Promise.resolve())
-  const [editing, setEditing] = useState(false)
-  const [pending, setPending] = useState(0)
-  const [conflict, setConflict] = useState(false)
 
   useEffect(() => {
-    if (data && (editing || pending || conflict || !commandSet || data.command_set === commandSet)) return
     let active = true
     void (async () => {
       try {
@@ -56,16 +52,14 @@ export default function AutoReplies({ commandSet }: { commandSet?: string }) {
       }
     })()
     return () => { active = false }
-  }, [text.loadFailed, commandSet, editing, pending, conflict])
+  }, [])
 
   // A field can blur just before a switch changes. Merge each edit into the last successful save.
   const save = (patch: Partial<AutoReplySettings>, preset?: string) => {
     if (!data) return
-    setPending((count) => count + 1)
     queue.current = queue.current.then(async () => {
       try {
         const result = await (await waitForBridge()).save_auto_replies({ ...saved.current!, ...patch }, data.command_set)
-        setConflict(result.error_code === 'management.command_set_changed')
         if (!result.ok) throw new Error(result.error ?? text.saveFailed)
         saved.current = result.settings
         setData(result)
@@ -73,8 +67,6 @@ export default function AutoReplies({ commandSet }: { commandSet?: string }) {
         setError('')
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : text.saveFailed)
-      } finally {
-        setPending((count) => count - 1)
       }
     })
   }
@@ -99,8 +91,7 @@ export default function AutoReplies({ commandSet }: { commandSet?: string }) {
     <input type="number" id={"auto-reply-" + key} min={limits[key][0]} max={limits[key][1]} required
       defaultValue={settings?.[key]} onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
-      }} onChange={() => setEditing(true)} onBlur={({ currentTarget: input }) => {
-        setEditing(false)
+      }} onBlur={({ currentTarget: input }) => {
         if (!input.validity.valid) {
           setError(fmt(text.range, { min: limits[key][0], max: limits[key][1] }))
           input.value = String(settings?.[key])
@@ -111,20 +102,19 @@ export default function AutoReplies({ commandSet }: { commandSet?: string }) {
     // Keywords may contain commas, so they stay one per line; logins never do.
     const separator = key === 'keywords' ? '\n' : ','
     const commit = ({ currentTarget }: { currentTarget: HTMLTextAreaElement | HTMLInputElement }) => {
-      setEditing(false)
       const values = currentTarget.value.split(separator).map((line) => line.trim()).filter(Boolean)
       if (values.join(separator) !== settings?.[key].join(separator)) save({ [key]: values })
     }
     return <div className="form-field">
       {label(key)}
       {key === 'keywords'
-        ? <textarea id={"auto-reply-" + key} rows={3} defaultValue={settings?.[key].join('\n')} onChange={() => setEditing(true)} onBlur={commit} />
-        : <input id={"auto-reply-" + key} defaultValue={settings?.[key].join(', ')} onChange={() => setEditing(true)} onBlur={commit}
+        ? <textarea id={"auto-reply-" + key} rows={3} defaultValue={settings?.[key].join('\n')} onBlur={commit} />
+        : <input id={"auto-reply-" + key} defaultValue={settings?.[key].join(', ')} onBlur={commit}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />}
     </div>
   }
 
-  return <AIBehaviorSection key={data?.command_set} id="ai-auto-replies" title={text.title} helpLabel={text.title} description={text.description}
+  return <AIBehaviorSection id="ai-auto-replies" title={text.title} helpLabel={text.title} description={text.description}
     badges={data && <p className="muted">{setLabel.name({ key: data.command_set, name: data.name, saved: true })}</p>}
     footer={error && <p className="inline-error" role="alert">{error}</p>}>
     {settings && <>

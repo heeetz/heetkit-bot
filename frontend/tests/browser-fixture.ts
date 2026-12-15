@@ -111,6 +111,9 @@ export async function server(page: Page | BrowserContext, operationOverrides: Op
         : playgroundPending ? { ok: true, status: 'pending' }
         : { ok: true, status: playgroundStatus, text: playgroundGeneration.provider === 'OpenAI' ? 'Fresh fact https://example.test/facts' : 'Synthetic server answer <b>plain text</b>', generation: playgroundGeneration }
     }
+    if (['/v1/ops/save_filters', '/v1/ops/save_command_restriction'].includes(path) && body!.expected_command_set !== status.command_set) {
+      return route.fulfill({ status: 400, json: { ok: false, error_code: 'management.command_set_changed' } })
+    }
     if (path === '/v1/ops/get_snapshot') result = { status, ai_status: ai() }
     if (path === '/v1/ops/get_ai_memory_limits') result = { ok: true, stored: 100, context: 5 }
     if (path === '/v1/ops/save_ai_memory_limits') result = { ok: true, stored: body!.stored, context: body!.context, pruning_pending: false }

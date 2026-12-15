@@ -151,11 +151,8 @@ export async function logoutBrowserSession(everywhere = false): Promise<void> {
   clearSession()
   if (!token) return
   const generation = sessionGeneration
-  let result = await request<ActionResult>('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {})
+  const result = await request<ActionResult>('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {})
     .catch(() => null)
-  if (everywhere && result?.ok) {
-    result = await request<ActionResult>('POST', '/v1/session/logout', token, {}).catch(() => null)
-  }
   if (generation !== sessionGeneration || sessionState.authenticated) return
   sessionState = { authenticated: false, message: result?.ok === true ? 'signed_out' : 'signed_out_unconfirmed' }
   for (const listener of listeners) listener()

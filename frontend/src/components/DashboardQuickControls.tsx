@@ -128,8 +128,9 @@ export default function DashboardQuickControls({ aiStatus, server, stream, mode,
         <label className="dashboard-label" htmlFor="dashboard-ignore">{text.ignore}</label>
         <div className="dashboard-quick-ignore-row">
           <input id="dashboard-ignore" value={username} placeholder={text.ignorePlaceholder} autoComplete="off" spellCheck={false}
-            maxLength={26} disabled={busy === 'ignore' || !aiStatus} onChange={(event) => {
+            maxLength={26} disabled={busy === 'ignore' || !aiStatus} onFocus={() => {
               if (!username) ignoreCommandSet.current = aiStatus!.command_set
+            }} onChange={(event) => {
               setUsername(event.target.value)
               setIgnoreNotice('')
               setIgnoreError('')

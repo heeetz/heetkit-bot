@@ -739,8 +739,7 @@ class ManagementAPI:
                         if payload:
                             raise ValueError
                         for owner in self._sessions_for_identity(digest):
-                            if owner != digest:
-                                self._end_session(owner)
+                            self._end_session(owner)
                         result = {"ok": True}
                     else:
                         async with asyncio.timeout(operation.timeout):

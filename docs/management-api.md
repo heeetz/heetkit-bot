@@ -353,8 +353,8 @@ return 404 and unknown arguments return 400. Writes persist and apply immediatel
 unless noted. Sessions use `POST /v1/session`, `GET /v1/session`, `POST /v1/session/logout` and
 `POST /v1/session/logout_all`. The administrator creates a session with `{}` (one hour)
 or `{"remember": true}` (7 days, sliding); `GET` returns the session's remaining
-`expires_in`; logout revokes the current session and `logout_all` other sessions for
-the caller's identity, each with `{}`.
+`expires_in`. Both logout endpoints accept `{}`. Logout revokes the current session.
+`logout_all` revokes every session for the caller's identity, including the current session.
 
 Channel editors receive `command_set` with their data. Send that same string as
 `expected_command_set` when applying, saving, deleting, enabling or resetting commands

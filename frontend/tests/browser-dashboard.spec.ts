@@ -147,6 +147,22 @@ test('a failed Ask write keeps its value and a successful write reaches Commands
     .toEqual({ expected_command_set: '200', command_name: 'ask', enabled: true })
 })
 
+test('quick ignore pins the channel on focus before typing', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  const input = page.getByRole('textbox', { name: 'Ignore user' })
+  await input.focus()
+  api.setStatus({ command_set: '300' })
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await input.fill('viewer')
+  const saved = page.waitForRequest('**/v1/ops/save_command_restriction')
+  await input.press('Enter')
+  expect((await saved).postDataJSON()).toMatchObject({ expected_command_set: '200' })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('viewer')
+})
+
 test('quick controls save the main model and ignore a user in every command', async ({ page }) => {
   const api = await server(page)
   let saved: unknown = null

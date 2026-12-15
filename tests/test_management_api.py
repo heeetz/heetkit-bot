@@ -1433,8 +1433,7 @@ async def test_remembered_session_survives_restart_slides_and_ends_with_the_toke
     other = hashlib.sha256(tab["token"].encode()).digest()
     assert other in server.sessions
     assert (await call("POST", "/v1/session/logout_all", json={}, headers=browser))[0] == 200
-    assert set(server.sessions) == {digest} and set(restarted().sessions) == {digest}
-    assert (await call("POST", "/v1/session/logout", json={}, headers=browser))[0] == 200
+    assert (await call("GET", "/v1/session", headers=browser))[0] == 401
     assert not server.sessions and restarted().sessions == {}
     for token in (tab["token"], remembered["token"]):
         assert (await call("GET", "/v1/session", headers={"Authorization": "Bearer " + token}))[0] == 401

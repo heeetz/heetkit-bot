@@ -835,7 +835,7 @@ export default function AIPage({ commandSet, active, onOpenPlayground, onAIEnabl
     { id: 'profile', label: text.sections.profile, edit: text.sections.editProfile, body: profileEditor },
     { id: 'shared', label: text.sections.shared, edit: text.sections.editShared, body: <div ref={setInstructionsTarget} className="ai-editor-slot" /> },
     { id: 'languages', label: text.sections.languages, edit: text.sections.editLanguages, body: languageEditor },
-    { id: 'auto-replies', label: text.autoReplies.title, edit: text.autoReplies.edit, body: <AutoReplies commandSet={commandSet} /> },
+    { id: 'auto-replies', label: text.autoReplies.title, edit: text.autoReplies.edit, body: <AutoReplies /> },
   ] satisfies { id: AIBehaviorSectionId; label: string; edit: string; body: ReactNode }[]
 
   const unavailable = loading ? common.loading : common.unavailable

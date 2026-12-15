@@ -93,7 +93,7 @@ export default function FiltersPage({ active, commandSet }: FiltersPageProps) {
   )))
 
   useEffect(() => {
-    if (!active || (data && (!commandSet || data.command_set === commandSet || dirty))) return
+    if (!active || (data && (!commandSet || data.command_set === commandSet || section))) return
     let current = true
     setLoading(true)
     void (async () => {
@@ -111,7 +111,7 @@ export default function FiltersPage({ active, commandSet }: FiltersPageProps) {
       }
     })()
     return () => { current = false }
-  }, [active, commandSet, dirty])
+  }, [active, commandSet, section])
   useRestartDraft('Filters', dirty)
 
   const clearTestResult = () => {
@@ -247,7 +247,7 @@ export default function FiltersPage({ active, commandSet }: FiltersPageProps) {
           <p className="section-copy">{text.intro}</p>
         </div>
         <div className="filters-intro-actions">
-          <button className="primary" type="button" aria-haspopup="dialog" disabled={!data || busy} onClick={() => {
+          <button className="primary" type="button" aria-haspopup="dialog" disabled={!data || loading || busy} onClick={() => {
             setEditorError('')
             setInvalidRule(null)
             setNotice('')
