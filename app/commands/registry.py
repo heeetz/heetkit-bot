@@ -395,7 +395,7 @@ class CommandDispatcher:
                     return True
                 operator_event(self._logger, "command.input", "received")
                 cooldown = self._cooldowns.check_and_record(
-                    command_name=f"trigger:{trigger.id}",
+                    command_name=f"{message.channel_id or message.channel.casefold()}|trigger:{trigger.id}",
                     user_id=message.author.twitch_user_id,
                     policy=CooldownPolicy(global_seconds=trigger.cooldown_seconds),
                 )
@@ -659,6 +659,9 @@ class CommandDispatcher:
                     self._outcome("weather_in_flight")
                     return True
                 cooldown_key = f"weather:{weather_channel}"
+            else:
+                # Cooldowns of one channel never block the same command in another channel.
+                cooldown_key = f"{message.channel_id or message.channel.casefold()}|{cooldown_key}"
 
             # Only perform cooldown check if not bypassed
             if not should_skip_cooldown:

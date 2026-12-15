@@ -188,6 +188,10 @@ async def test_disable_reset_clear_pending_and_invalidate_late_scopes(collector)
     con = sqlite3.connect(collector.path)
     assert dict(con.execute("SELECT key,value FROM metadata"))["enabled"] == "1"
     con.close()
+    # Saving the same state again keeps pending events.
+    collector.record("activity.observed", channel_id="200")
+    await collector.configure(True)
+    assert collector.queue
 
 
 async def test_midnight_retention_and_connection_time_split(collector):
@@ -483,3 +487,14 @@ async def test_new_users_optout_during_commit_cannot_leave_a_queued_contribution
         assert snapshot["metadata"]["hourly_start"] == snapshot["metadata"]["new_users_start"] == collector.clock().isoformat()
     finally:
         release.set()
+
+
+async def test_hidden_auto_reply_diagnostics_still_count_anonymous_ai_metrics(collector):
+    from app.utils.logging import privacy_log_scope
+    with analytics_scope(collector, "200"):
+        with privacy_log_scope(True):
+            event_metadata("ai.logical_start")
+        assert not collector.queue
+        with privacy_log_scope(True, count_metrics=True):
+            event_metadata("ai.logical_start")
+    assert len(collector.queue) == 1

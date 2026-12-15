@@ -1,6 +1,7 @@
 """Focused migration and reset behavior for the platform runtime root."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -126,7 +127,31 @@ def test_profile_wide_commands_and_filters_move_into_the_channel_set_once(tmp_pa
 
     prepare_channel_set(paths.config, "200")
     assert list(paths.config.glob("backup-channels*")) == [backup]
+    assert not (channel / "filters.migrating").exists()
     assert json.loads((channel / "config.json").read_text(encoding="utf-8")) == moved
+
+
+def test_interrupted_filter_move_is_redone_on_the_next_start(tmp_path: Path, monkeypatch) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    paths.filters.mkdir()
+    for name in ("blocked_words.txt", "blocked_phrases.txt"):
+        (paths.filters / name).write_text(f"own {name}\n", encoding="utf-8")
+    copytree = shutil.copytree
+    def interrupted(source, destination, **kwargs):
+        if CHANNELS_DIR not in Path(destination).parts:
+            return copytree(source, destination, **kwargs)
+        Path(destination).mkdir(parents=True)
+        shutil.copy2(Path(source) / "blocked_words.txt", destination)
+        raise OSError("power loss")
+    monkeypatch.setattr(shutil, "copytree", interrupted)
+    with pytest.raises(OSError):
+        prepare_channel_set(paths.config, "200")
+    monkeypatch.setattr(shutil, "copytree", copytree)
+    prepare_channel_set(paths.config, "200")
+    filters = paths.config / CHANNELS_DIR / "200" / "filters"
+    assert (filters / "blocked_phrases.txt").read_text(encoding="utf-8") == "own blocked_phrases.txt\n"
+    assert not paths.filters.exists()
 
 
 def test_future_profile_is_refused_before_its_sections_are_copied(tmp_path: Path) -> None:

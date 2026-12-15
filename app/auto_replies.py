@@ -193,8 +193,11 @@ class AutoReplies:
                 parent = ChatLine(login, body[:limit], is_parent=True)
 
         # A viewer can opt out while the parent lookup is in flight.
+        # Filters may have changed since a line was buffered.
         lines = [ChatLine(line.login, line.text[:limit]) for _, uid, line in previous
-                 if not self._excluded(context, uid, line.login)]
+                 if not self._excluded(context, uid, line.login)
+                 and services.filter_manager.evaluate_message(line.text).allowed
+                 and services.ai_request_policy.check(line.text) == PolicyDecision.ALLOW]
         if parent:
             if lines and lines[-1] == ChatLine(parent.login, parent.text):
                 lines.pop()
@@ -313,8 +316,8 @@ class AutoReplies:
             if direct:
                 self._defer(context, line, trigger)
             return False
-        if pending is None:
-            self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
+        # Every admitted attempt, deferred ones included, starts the viewer's pause.
+        self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
 
         from app.commands.ai import valid_envelope
 
@@ -322,7 +325,7 @@ class AutoReplies:
         disabled = self._disabled
         delivered = False
         try:
-            with privacy_log_scope(True):
+            with privacy_log_scope(True, count_metrics=True):
                 stream = {}
                 if trigger == "random":
                     stream["addressed_to_streamer"] = True
@@ -342,11 +345,10 @@ class AutoReplies:
                     return True
                 if (session.active and disabled == self._disabled and state.ai_enabled
                         and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
-                    # The viewer may have opted out while the answer was generated.
-                    if self._excluded(context, user_id, login):
+                    # The viewer may have opted out, or an !ask answer may have used the
+                    # reply budget, while the answer was generated.
+                    if self._excluded(context, user_id, login) or self._channel_delay(channel):
                         return True
-                    if pending is not None:
-                        self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
                     sender = context.reply_sender()
                     delivered = await sender.reply(reply.text)
                     if delivered and disabled == self._disabled and channel in self._lines:

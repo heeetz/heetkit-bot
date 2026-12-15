@@ -9,7 +9,7 @@ from app.commands.registry import CommandRegistry
 from app.twitch.permissions import Permission
 from app.twitch.sending import ChatSessionClosedError
 from app.utils.cooldown import CooldownPolicy
-from app.utils.logging import event_metadata
+from app.utils.logging import event_metadata, send_outcome
 from app.utils.text import render_chat_template
 
 # Raid message repeats go out as a quick burst.
@@ -44,7 +44,7 @@ def register_shoutout_commands(registry: CommandRegistry) -> None:
 
 
 async def raid_shoutout(services, raider_id: str, raider_login: str, raider_name: str, viewers: int,
-                        *, logger: logging.Logger, clock=monotonic) -> str:
+                        *, logger: logging.Logger, clock=monotonic, channel_id: str = "") -> str:
     """Shout out an incoming raid when the !so raid settings ask for it; returns an outcome code."""
     twitch, state = services.twitch, services.runtime_state
     settings = state.get_command_settings("so") if state is not None and "so" in state.runtime_toggleable_commands else None
@@ -58,8 +58,10 @@ async def raid_shoutout(services, raider_id: str, raider_login: str, raider_name
         recent = twitch.recent_raids
         for key in [key for key, seen in recent.items() if now - seen >= RAID_REPEAT_WINDOW_SECONDS]:
             del recent[key]
-        outcome = "repeat" if raider_id in recent else "shoutout"
-        recent.setdefault(raider_id, now)
+        # A raid into another channel of this bot is not a repeat.
+        key = (channel_id, raider_id)
+        outcome = "repeat" if key in recent else "shoutout"
+        recent.setdefault(key, now)
     logger.info("Incoming raid viewers=%d outcome=%s", viewers, outcome,
                 extra=event_metadata("twitch.raid", outcome=outcome, viewers=viewers))
     if outcome != "shoutout":
@@ -73,4 +75,6 @@ async def raid_shoutout(services, raider_id: str, raider_login: str, raider_name
     text = render_chat_template(raid.message, {"raider": raider_name or raider_login, "viewers": str(viewers),
                                                "game": game, "link": f"https://twitch.tv/{raider_login}"})
     results = await sender.reply_sequence([text] * raid.repeat, RAID_MESSAGE_INTERVAL_MS)
-    return "sent" if all(not isinstance(result, BaseException) for result in results) else "send_failed"
+    # Twitch can refuse a message without an exception (dropped: sent=False).
+    return "sent" if all(not isinstance(result, BaseException) and send_outcome(result) != "failed_send"
+                         for result in results) else "send_failed"
