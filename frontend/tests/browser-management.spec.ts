@@ -79,6 +79,7 @@ test('401 expiration removes editors and their drafts; failed logout still remov
   api.fail('/v1/session/logout')
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Sign in to server' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('server did not confirm')
 })
 
 test('Playground keeps a late result private after logout', async ({ page }) => {

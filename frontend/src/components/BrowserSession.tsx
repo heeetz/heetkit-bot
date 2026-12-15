@@ -39,7 +39,7 @@ export default function BrowserSession({ children }: { children: ReactNode }) {
         <div className="brand"><img className="brand-mark" src="./icon.png" alt="" /><strong>HeetKit</strong><LanguageSwitcher /></div>
         <div className="browser-login-title"><h1>{text.title}</h1><HelpTip label={text.helpLabel}><ul>{text.help.map((item) => <li key={item}>{item}</li>)}</ul></HelpTip></div>
         {!secure && <p className="inline-error" role="alert">{text.insecure}</p>}
-        {session.message && <p role="status">{session.message === 'expired' ? text.expired : session.message === 'signed_out' ? text.signedOut : session.message}</p>}
+        {session.message && <p role="status">{session.message === 'expired' ? text.expired : session.message === 'signed_out' ? text.signedOut : session.message === 'signed_out_unconfirmed' ? text.signedOutUnconfirmed : session.message}</p>}
         {error && <p className="inline-error" role="alert">{error}</p>}
         <form onSubmit={(event) => void login(event)}>
           <label htmlFor="admin-token">{text.token}</label>

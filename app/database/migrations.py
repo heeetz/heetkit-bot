@@ -120,6 +120,15 @@ def _private_json(path, payload):
         os.fsync(stream.fileno())
 
 
+def _replace_manifest(manifest, metadata):
+    staged = manifest.with_suffix("." + secrets.token_hex(8) + ".tmp")
+    try:
+        _private_json(staged, metadata)
+        os.replace(staged, manifest)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def _recovery_paths(path, version):
     folder = path.parent / (path.name + ".recovery")
     if folder.is_symlink() or folder.is_junction() or (folder.exists() and folder.resolve() != folder.absolute()):
@@ -290,6 +299,8 @@ def _maintain_recovery(path: Path, suppressed=(), *, deleted=(), withdrawn=(), n
                 or re.fullmatch(r"[0-9a-f]{64}", metadata["source_checksum"]) is None
                 or not isinstance(metadata.get("sha256"), str)
                 or re.fullmatch(r"[0-9a-f]{64}", metadata["sha256"]) is None
+                or ("pending_sha256" in metadata and (not isinstance(metadata["pending_sha256"], str)
+                    or re.fullmatch(r"[0-9a-f]{64}", metadata["pending_sha256"]) is None))
                 or not isinstance(metadata.get("counts"), dict)
                 or not {"users", "ai_memory_entries"} <= metadata["counts"].keys()
                 or set(metadata["counts"]) - TABLE_COLUMNS.keys()
@@ -302,10 +313,21 @@ def _maintain_recovery(path: Path, suppressed=(), *, deleted=(), withdrawn=(), n
         # manifest and its regular, unlinked snapshot before deleting either file.
         if not manifest.is_file() or manifest.stat().st_nlink != 1:
             raise ValueError
+        for leftover in folder.glob(target.name + ".*.tmp*"):
+            # A scrub interrupted before its swap leaves only this private staged copy.
+            if re.fullmatch(re.escape(target.name) + r"\.[0-9a-f]{16}\.tmp(-journal)?", leftover.name) and not leftover.is_symlink():
+                leftover.unlink()
         if target.exists():
-            if (not target.is_file() or target.stat().st_nlink != 1
-                    or metadata["sha256"] != hashlib.sha256(target.read_bytes()).hexdigest()):
+            if not target.is_file() or target.stat().st_nlink != 1:
                 raise ValueError
+            actual = hashlib.sha256(target.read_bytes()).hexdigest()
+            if actual != metadata["sha256"]:
+                # The scrubbed copy was swapped in before the manifest was finalized.
+                if metadata.get("pending_sha256") != actual:
+                    raise ValueError
+                metadata["sha256"] = actual
+            if metadata.pop("pending_sha256", None) is not None:
+                _replace_manifest(manifest, metadata)
         elif now < expiry:
             raise ValueError
         if now >= expiry:
@@ -313,28 +335,36 @@ def _maintain_recovery(path: Path, suppressed=(), *, deleted=(), withdrawn=(), n
             manifest.unlink()
             return
         if suppressed or deleted or withdrawn:
-            with closing(sqlite3.connect(target.as_uri() + "?mode=rw", uri=True, timeout=0)) as backup:
-                backup.execute("PRAGMA secure_delete=ON")
-                _check_integrity(backup)
-                with backup:
-                    backup.execute("BEGIN IMMEDIATE")
-                    backup.execute("CREATE TABLE IF NOT EXISTS privacy_opt_outs (twitch_user_id VARCHAR(32) PRIMARY KEY)")
-                    for user_id in suppressed:
-                        backup.execute("INSERT OR IGNORE INTO privacy_opt_outs (twitch_user_id) VALUES (?)", (user_id,))
-                    for user_id in withdrawn:
-                        backup.execute("DELETE FROM privacy_opt_outs WHERE twitch_user_id=?", (user_id,))
-                    personal_tables = {"users", "ai_memory_entries", "leaderboard_counts"} & _tables(backup).keys()
-                    for user_id in set(suppressed) | set(deleted):
-                        for table in personal_tables:
-                            backup.execute(f'DELETE FROM "{table}" WHERE twitch_user_id=?', (user_id,))
-                _check_integrity(backup)
-                metadata["recovery_counts"] = _snapshot(backup)[0]
-            # Original source checksum/counts remain historical verification evidence.
-            metadata["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
-            staged = manifest.with_suffix("." + secrets.token_hex(8) + ".tmp")
+            # Scrub a private copy, record its hash as pending, then swap it in, so a
+            # crash at any point leaves a snapshot that matches its manifest.
+            staged = target.with_name(target.name + "." + secrets.token_hex(8) + ".tmp")
             try:
-                _private_json(staged, metadata)
-                os.replace(staged, manifest)
+                with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                    stream.write(target.read_bytes())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                with closing(sqlite3.connect(staged.as_uri() + "?mode=rw", uri=True, timeout=0)) as backup:
+                    backup.execute("PRAGMA secure_delete=ON")
+                    _check_integrity(backup)
+                    with backup:
+                        backup.execute("BEGIN IMMEDIATE")
+                        backup.execute("CREATE TABLE IF NOT EXISTS privacy_opt_outs (twitch_user_id VARCHAR(32) PRIMARY KEY)")
+                        for user_id in suppressed:
+                            backup.execute("INSERT OR IGNORE INTO privacy_opt_outs (twitch_user_id) VALUES (?)", (user_id,))
+                        for user_id in withdrawn:
+                            backup.execute("DELETE FROM privacy_opt_outs WHERE twitch_user_id=?", (user_id,))
+                        personal_tables = {"users", "ai_memory_entries", "leaderboard_counts"} & _tables(backup).keys()
+                        for user_id in set(suppressed) | set(deleted):
+                            for table in personal_tables:
+                                backup.execute(f'DELETE FROM "{table}" WHERE twitch_user_id=?', (user_id,))
+                    _check_integrity(backup)
+                    metadata["recovery_counts"] = _snapshot(backup)[0]
+                # Original source checksum/counts remain historical verification evidence.
+                scrubbed = hashlib.sha256(staged.read_bytes()).hexdigest()
+                _replace_manifest(manifest, {**metadata, "pending_sha256": scrubbed})
+                os.replace(staged, target)
+                metadata["sha256"] = scrubbed
+                _replace_manifest(manifest, metadata)
             finally:
                 staged.unlink(missing_ok=True)
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
