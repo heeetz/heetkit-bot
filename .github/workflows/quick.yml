@@ -45,7 +45,7 @@ jobs:
       distribution: ${{ steps.plan.outputs.distribution }}
       orchestration: ${{ steps.plan.outputs.orchestration }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -68,12 +68,12 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up Windows x64 Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
           architecture: x64
@@ -97,21 +97,17 @@ jobs:
         run: python -m pytest -q -n auto --junitxml "$env:RUNNER_TEMP/heetkit-python-junit.xml"
       - name: Upload Python failure report
         if: failure() && steps.pytest.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: quick-python-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/heetkit-python-junit.xml
           if-no-files-found: ignore
           retention-days: 7
 
-  frontend:
-    name: Production frontend and selected Edge tests (${{ matrix.shard }}/${{ strategy.job-total }})
+  frontend-build:
+    name: Build production frontend
     needs: plan
     if: needs.plan.outputs.frontend == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.browser_shards) }}
     runs-on: windows-2022
     timeout-minutes: 20
     defaults:
@@ -119,21 +115,15 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Set up Windows x64 Python
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
-          architecture: x64
-          cache: pip
-          cache-dependency-path: |
-            packaging/python-bootstrap.txt
-            packaging/windows/requirements.txt
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24.20.0'
           architecture: x64
@@ -148,8 +138,61 @@ jobs:
         run: npm run build
       - name: 'Inputs: production frontend output for Windows staging'
         run: python scripts/ci_checks.py frontend-output
+      - name: Share production frontend with browser shards
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: quick-frontend
+          path: frontend/dist
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  frontend:
+    name: Selected Edge tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: [plan, frontend-build]
+    if: needs.plan.outputs.frontend == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.browser_shards) }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Windows x64 Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14.7'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            packaging/python-bootstrap.txt
+            packaging/windows/requirements.txt
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.20.0'
+          architecture: x64
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Download production frontend
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: quick-frontend
+          path: frontend/dist
       - name: Install pinned Python runtime for the Server browser fixture
-        if: needs.plan.outputs.server == 'true'
+        if: matrix.shard == 1 && needs.plan.outputs.server == 'true'
         run: |
           python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r packaging/python-bootstrap.txt
           if ($LASTEXITCODE -ne 0) { throw 'Python installer bootstrap failed.' }
@@ -182,7 +225,7 @@ jobs:
         run: python scripts/ci_checks.py browser
       - name: Upload browser failure reports and attachments
         if: failure() && steps.browser_tests.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: quick-browser-diagnostics-${{ github.run_attempt }}-${{ matrix.shard }}
           path: |
@@ -202,12 +245,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up input validation Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
           cache: pip
@@ -232,7 +275,7 @@ jobs:
           tests/test_ci_workflows.py tests/test_release_publication.py tests/test_release_evidence.py
       - name: Upload orchestration failure report
         if: failure() && steps.pytest.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: quick-inputs-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/heetkit-python-junit.xml
@@ -250,7 +293,7 @@ jobs:
       actions: read
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false

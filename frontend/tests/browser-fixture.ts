@@ -76,7 +76,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
   const aiKeys = new Map([['gemini', 'saved-gemini-key'], ['openai', 'saved-openai-key']])
   let aiSetup = { primary: { provider: 'gemini', model: 'gemini-2.5-flash', thinking: 'default', search: false },
     fallback: null, cross_provider_acknowledged: false, max_question_length: 300, max_answer_length: 220,
-    shared_instructions: null, provider_drafts: {} }
+    shared_instructions: null as string | null, provider_drafts: {} }
   let setupGuide = { dismissed: false, ai_skipped: false }
   const autoReplies = new Map<string, AutoReplySettings>()
   let replyInterval = 5

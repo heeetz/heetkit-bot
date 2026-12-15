@@ -19,7 +19,7 @@ jobs:
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
@@ -40,12 +40,12 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
       - name: Set up Windows x64 Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
           architecture: x64
@@ -73,7 +73,7 @@ jobs:
         run: python -m pytest -q -n auto --junitxml "$env:RUNNER_TEMP/heetkit-python-junit.xml"
       - name: Upload Python failure report
         if: failure() && steps.pytest.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: full-python-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/heetkit-python-junit.xml
@@ -90,12 +90,12 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
       - name: Set up Windows x64 Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.7'
           architecture: x64
@@ -104,7 +104,7 @@ jobs:
             packaging/python-bootstrap.txt
             packaging/windows/requirements.txt
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24.20.0'
           architecture: x64
@@ -149,7 +149,7 @@ jobs:
         run: npm test -- '--reporter=line,junit' --workers=2 --trace=retain-on-failure
       - name: Upload browser failure reports and attachments
         if: failure() && steps.browser_tests.outcome == 'failure'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: full-browser-diagnostics-${{ github.run_attempt }}
           path: |
@@ -177,7 +177,7 @@ jobs:
       actions: read
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.resolve.outputs.sha || github.sha }}
           persist-credentials: false
@@ -192,7 +192,7 @@ jobs:
         env:
           SELECTED_SHA: ${{ needs.resolve.outputs.sha }}
         run: python3 scripts/release_evidence.py record-full
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: full-evidence-${{ github.run_attempt }}
           path: release-evidence.json
