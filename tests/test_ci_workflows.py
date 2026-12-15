@@ -101,6 +101,8 @@ def test_named_feature_and_changed_or_new_tests_are_combined_once(tmp_path):
     assert not re.search(new_scenario, "/checkout/tests/new[scenario].test.mtsx")
     with pytest.raises(ValueError, match="empty browser selection"):
         ci_checks.browser_command([])
+    # Filters alone still run the Server spec that covers their real persistence.
+    assert ci_checks.select_checks(["frontend/src/pages/FiltersPage.tsx"], root=tmp_path).outputs()["server"] == "true"
 
 
 def test_every_mapped_browser_spec_and_source_exists():

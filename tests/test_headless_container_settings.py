@@ -100,7 +100,7 @@ def test_backend_dependencies_exclude_desktop_and_linux_lock_preserves_shared_pi
     assert {Requirement(item).name for item in project["optional-dependencies"]["desktop"]} == {
         "keyring", "pywebview", "pystray", "pillow", "cryptography",
     }
-    windows = dict(line.split("==") for line in (root / "packaging/windows/requirements.txt").read_text().splitlines() if "==" in line)
+    windows = dict(line.split()[0].split("==") for line in (root / "packaging/windows/requirements.txt").read_text().splitlines() if "==" in line)
     # Source installs and reproducible Windows builds must satisfy the same
     # runtime requirements, including explicit transitive security constraints.
     for text in project["dependencies"] + project["optional-dependencies"]["desktop"]:

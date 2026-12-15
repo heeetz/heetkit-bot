@@ -9,6 +9,7 @@ from PyInstaller.archive.readers import CArchiveReader
 from windows_redistribution import validate
 
 bundle = Path(sys.argv[1])
+ROOT = Path(__file__).resolve().parents[1]
 forbidden_parts = {".agent", ".agents", ".codex", ".git", ".venv", "tests", "test", "pytest", "node_modules", "docs"}
 for path in bundle.rglob("*"):
     if not path.is_file():
@@ -43,6 +44,9 @@ for required in (
 ):
     if not (bundle / required).is_file():
         raise SystemExit(f"Required artifact file missing: {required}")
+publisher = bundle / "_internal/app/resources/update-publisher.pub"
+if not publisher.is_file() or publisher.read_bytes() != (ROOT / "app/resources/update-publisher.pub").read_bytes():
+    raise SystemExit("The update publisher key is missing or differs from the source")
 runtime_setting = ET.parse(bundle / "HeetKit.exe.config").find("runtime/loadFromRemoteSources")
 if runtime_setting is None or runtime_setting.get("enabled") != "true":
     raise SystemExit("HeetKit.exe.config must enable loading the shipped Internet-zone assemblies")

@@ -26,6 +26,12 @@ def run(*command: str, cwd: Path = ROOT, env=None) -> None:
     subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
+def tracked(folder: str) -> list[str]:
+    """Files git tracks under ``folder``; untracked local files never ship."""
+    output = subprocess.run(["git", "ls-files", "-z", "--", folder], cwd=ROOT, check=True, capture_output=True).stdout
+    return sorted(name for name in output.decode("utf-8").split("\0") if name)
+
+
 def copy(source: Path, destination: Path) -> None:
     if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(ROOT):
         raise RuntimeError(f"Missing or linked build input: {source.relative_to(ROOT)}")
@@ -49,16 +55,15 @@ def stage_resources(stage: Path) -> None:
     resources = ROOT / "app/resources"
     for name in WINDOWS_RESOURCES:
         copy(resources / name, stage / "app/resources" / name)
-    if (resources / "update-publisher.pub").exists():
-        copy(resources / "update-publisher.pub", stage / "app/resources/update-publisher.pub")
+    # Without the key a build could not verify updates: it is required, never optional.
+    copy(resources / "update-publisher.pub", stage / "app/resources/update-publisher.pub")
     frontend = ROOT / "frontend/dist"
     for relative in frontend_assets(frontend):
         copy(frontend / relative, stage / "app/resources/frontend" / relative)
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         copy(ROOT / name, stage / name)
-    for source in (ROOT / "third_party_licenses").rglob("*"):
-        if source.is_file():
-            copy(source, stage / source.relative_to(ROOT))
+    for name in tracked("third_party_licenses"):
+        copy(ROOT / name, stage / name)
     copy(ROOT / "packaging/windows/PORTABLE.txt", stage / "PORTABLE.txt")
     copy(ROOT / "packaging/windows/redistribution.json", stage / "licenses/windows-redistribution.json")
 
@@ -113,7 +118,8 @@ def main() -> None:
     run(sys.executable, "-m", "venv", str(work / "venv"))
     run(str(builder), "-m", "pip", "install", "--disable-pip-version-check", "--only-binary=:all:",
         "--require-hashes", "-r", str(ROOT / "packaging/python-bootstrap.txt"))
-    run(str(builder), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(ROOT / "packaging/windows/requirements.txt"))
+    run(str(builder), "-m", "pip", "install", "--disable-pip-version-check", "--require-hashes",
+        "-r", str(ROOT / "packaging/windows/requirements.txt"))
     run(npm, "ci", cwd=ROOT / "frontend")
     run(npm, "run", "build", cwd=ROOT / "frontend")
     stage = work / "stage"

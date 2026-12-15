@@ -405,8 +405,11 @@ the existing `HEETKIT_PLATFORM=linux/arm64`, `HEETKIT_SECRETS_DIR`,
 file-backed outside Git; no bearer appears in arguments, environment or output.
 The helper ignores inherited `HEETKIT_*`/`COMPOSE_*` overrides, checks resolved Compose
 against the actual container, and refuses a changed volume, command, environment,
-secret mount, public port or unexpected profile user. Use one stable state directory
-for the host lock. Do not edit Compose inputs, secrets or bot policy during deployment.
+secret mount, public port or unexpected profile user. Besides the lock in its state
+directory, it holds a per-user host lock in `~/.local/state/heetkit-deploy/`, so a run with
+another state directory cannot deploy the same volume at once. Do not edit Compose inputs,
+secrets or bot policy during deployment: a change detected after the backup stops the
+deployment before cutover and restarts the original container.
 
 On the host, with the checked helper version available:
 

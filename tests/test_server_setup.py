@@ -676,6 +676,8 @@ async def test_callback_without_bearer_persists_and_scrubs_parameters(callback_s
     query = await callback_begin(call, first)
     assert (await call("/v1/ops/begin_twitch_authorization", {}, headers=second))[0] == 400
     assert (await call("/v1/ops/get_management_setup", {}, headers=second))[1]["twitch"]["authorization_attempt"] == "idle"
+    pending = (await call("/v1/ops/get_management_setup", {}, headers=first))[1]["twitch"]
+    assert pending["authorization_attempt"] == "pending" and 0 < pending["authorization_expires_in"] <= 300
     status, body, headers = await callback(query)
     assert status == 303 and headers["Location"] == "/oauth/result"
     assert headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
