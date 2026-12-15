@@ -106,6 +106,17 @@ async def test_authentication_origin_host_and_private_surface(api):
         assert TOKEN not in json.dumps(body)
 
 
+@pytest.mark.parametrize("operation,payload,field", [
+    ("copy_command_set", {"target": "300", "confirmed": True}, "source"),
+    ("save_announcements", {"announcements": []}, "revision"),
+])
+@pytest.mark.parametrize("null", [False, True])
+async def test_required_edit_preconditions(api, operation, payload, field, null):
+    _, call = api
+    arguments = {**payload, field: None} if null else payload
+    assert (await call("POST", f"/v1/ops/{operation}", json=arguments))[0] == 400
+
+
 async def test_announcements_authenticated_settings_status_and_shared_monitor(api):
     from app.announcements import AnnouncementStore
     from uuid import uuid4
@@ -116,8 +127,12 @@ async def test_announcements_authenticated_settings_status_and_shared_monitor(ap
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 60, "min_messages": 1,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [raw]}))[1]["ok"]
-    row = (await call("POST", "/v1/ops/get_announcements"))[1]["announcements"][0]
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [raw], "revision": loaded["revision"]}))[1]["ok"]
+    _, conflict, _ = await call("POST", "/v1/ops/save_announcements",
+                                 json={"announcements": [], "revision": loaded["revision"]})
+    assert conflict["error_code"] == "announcements.announcements_changed_reload_them_before"
+    current = (await call("POST", "/v1/ops/get_announcements"))[1]
+    row = current["announcements"][0]
     assert {key: value for key, value in row.items() if key != "status"} == raw
     assert row["status"]["next_run_at"] is None
     assert not server.policy._monitoring  # Manual disconnected does not poll
@@ -125,13 +140,14 @@ async def test_announcements_authenticated_settings_status_and_shared_monitor(ap
     assert saved.list()[0].to_json() == raw
     for payload in ({"announcements": [{**raw, "interval_seconds": 1}]},
                     {"announcements": [{**raw, "status": {}}]}, {"announcements": [raw], "extra": True}):
-        assert (await call("POST", "/v1/ops/save_announcements", json=payload))[0] == 400
+        assert (await call("POST", "/v1/ops/save_announcements", json={**payload, "revision": current["revision"]}))[0] == 400
     # Collection bounds permit more than the ordinary 64 KiB body, still bounded.
     large = [{**raw, "id": str(uuid4()), "messages": ["x" * 450] * 30, "message_mode": "random"} for _ in range(6)]
     assert len(json.dumps({"announcements": large})) > 65536
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": large}))[1]["ok"]
-    assert len((await call("POST", "/v1/ops/get_announcements"))[1]["announcements"]) == 6
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": []}))[1]["ok"]
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": large, "revision": current["revision"]}))[1]["ok"]
+    current = (await call("POST", "/v1/ops/get_announcements"))[1]
+    assert len(current["announcements"]) == 6
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [], "revision": current["revision"]}))[1]["ok"]
 
 
 async def test_analytics_private_scoped_windows_controls_and_memory_limits(api):

@@ -60,7 +60,7 @@ def complete_bridge_coroutine(coroutine) -> Future:
 
 @pytest.mark.parametrize("name,payload,outcome,expected", [
     ("get_announcements", {}, {"ok": True, "announcements": []}, {"ok": True, "announcements": []}),
-    ("save_announcements", {"announcements": []}, {"ok": True}, {"ok": True}),
+    ("save_announcements", {"announcements": [], "revision": "abc"}, {"ok": True}, {"ok": True}),
     ("save_ai_memory_limits", {"stored": 3, "context": 2}, None, {"ok": True}),
     ("get_profile_info", {}, {"path": "synthetic"}, {"path": "synthetic"}),
     ("update_twitch_settings", {"target_channel": "channel", "target_channel_user_id": "200"}, {"ok": True}, {"ok": True}),
@@ -206,12 +206,15 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 900, "min_messages": 2,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
-    assert bridge.call("save_announcements", {"announcements": [raw]}) == {"ok": True}
+    for payload in ({"announcements": [raw]}, {"announcements": [raw], "revision": None}):
+        assert not bridge.call("save_announcements", payload)["ok"]
+        assert not store.list()
+    assert bridge.call("save_announcements", {"announcements": [raw], "revision": loaded["revision"]}) == {"ok": True}
     result = bridge.call("get_announcements", {})["announcements"][0]
     assert {key: value for key, value in result.items() if key != "status"} == raw
     assert result["status"]["next_run_at"] is None
     assert AnnouncementStore(store._section.file).list() == store.list()
-    assert not bridge.call("save_announcements", {"announcements": [{**raw, "interval_seconds": 1}]})["ok"]
+    assert not bridge.call("save_announcements", {"announcements": [{**raw, "interval_seconds": 1}], "revision": store.revision()})["ok"]
     assert bridge.call("get_announcements", {})["announcements"][0] == result
 
 

@@ -582,7 +582,7 @@ class ApplicationManagement:
 
     @operation(access="write", max_body=ANNOUNCEMENTS_BODY,
                failure="webview_host.could_not_save_announcements_reopen_commands")
-    async def _save_announcements(self, announcements: object, revision: str | None = None) -> dict[str, object]:
+    async def _save_announcements(self, announcements: object, revision: str) -> dict[str, object]:
         application = self._backend.application
         try:
             application.announcements.save(announcements, revision=revision)
@@ -1327,7 +1327,7 @@ class ApplicationManagement:
         return self.get_command_sets()
 
     @operation(access="write", passthrough_errors=True)
-    def copy_command_set(self, target: object, confirmed: object, source: object = None) -> dict[str, object]:
+    def copy_command_set(self, target: object, confirmed: object, source: str) -> dict[str, object]:
         """Replace another channel's set with the loaded one; the replaced set is backed up.
 
         ``source`` is the set the user confirmed; a switch since then refuses the copy.
@@ -1340,7 +1340,7 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
-                if source is not None and source != config.key:
+                if source != config.key:
                     raise UserError("management.command_set_changed_review_copy")
                 def copy_set():
                     return copy_channel_set(config.root.parent, config.key, target)

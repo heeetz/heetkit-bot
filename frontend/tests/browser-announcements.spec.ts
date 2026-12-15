@@ -23,7 +23,7 @@ test('schedules, changes, disables and deletes an announcement with confirmation
   const edit = row.getByRole('button', { name: 'Edit', exact: true })
   await expect(edit).toBeVisible()
   expect(writes()[0]).toMatchObject({ authorization: 'Bearer ' + sessionToken, body: {
-    announcements: [{ id: null, delivery_mode: 'regular', messages: ['First community link.'] }],
+    revision: '0', announcements: [{ id: null, delivery_mode: 'regular', messages: ['First community link.'] }],
   } })
 
   await edit.click()
@@ -33,7 +33,7 @@ test('schedules, changes, disables and deletes an announcement with confirmation
   await selectOption(panel.getByLabel('Stream availability', { exact: true }), 'live_only')
   await save.click()
   await expect(edit).toBeVisible()
-  expect(writes()[1]?.body).toMatchObject({ announcements: [{
+  expect(writes()[1]?.body).toMatchObject({ revision: '1', announcements: [{
     id: expect.any(String), message_mode: 'random', delivery_mode: 'highlighted',
     messages: ['First community link.', 'Second community link.'], stream_availability: 'live_only',
   }] })
@@ -51,7 +51,7 @@ test('schedules, changes, disables and deletes an announcement with confirmation
   await remove.click()
   await confirmation.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(row).toHaveCount(0)
-  expect(writes().at(-1)?.body).toEqual({ announcements: [] })
+  expect(writes().at(-1)?.body).toEqual({ announcements: [], revision: '3' })
 })
 
 test('a committed announcement cannot be duplicated while its new ID is unavailable', async ({ page }) => {

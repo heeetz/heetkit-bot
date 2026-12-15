@@ -45,6 +45,7 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
   let commandRestrictions: CommandRestriction[] = []
   let optouts: OptOutUser[] = []
   let announcements: AnnouncementInfo[] = []
+  let announcementRevision = 0
   let enabled = true, memoryEnabled = false
   let playgroundPending = false
   let playgroundCancelled = false
@@ -249,11 +250,14 @@ export async function server(page: Page, operationOverrides: OperationOverrides 
       result = { ok: true, triggers: reactions, revision: String(reactionRevision) }
     }
     if (path === '/v1/ops/get_announcements' || path === '/v1/ops/save_announcements') {
-      if (path.endsWith('/save_announcements')) announcements = (body!.announcements as AnnouncementInput[]).map((item, index) => ({
-        ...item, id: item.id ?? `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
-        status: { next_run_at: null, last_sent_at: null, last_outcome: null, eligible_messages: 0 },
-      }))
-      result = { ok: true, announcements }
+      if (path.endsWith('/save_announcements')) {
+        announcementRevision += 1
+        announcements = (body!.announcements as AnnouncementInput[]).map((item, index) => ({
+          ...item, id: item.id ?? `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
+          status: { next_run_at: null, last_sent_at: null, last_outcome: null, eligible_messages: 0 },
+        }))
+      }
+      result = { ok: true, announcements, revision: String(announcementRevision) }
     }
     if (path === '/v1/ops/get_filters') result = Object.fromEntries(Object.entries(filters).map(([category, values]) => [category, { rules: (values as string[]).map((value: string) => ({ value, origin: 'local', valid: true })), defaults: [] }]))
     if (path === '/v1/ops/test_filters') result = { ok: true, source: 'active', decision: 'BLOCK', category: 'words', rule: filters.words[0], timed_out: false }
