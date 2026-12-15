@@ -342,9 +342,10 @@ class AutoReplies:
                     return True
                 if (session.active and disabled == self._disabled and state.ai_enabled
                         and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
+                    # The viewer may have opted out while the answer was generated.
+                    if self._excluded(context, user_id, login):
+                        return True
                     if pending is not None:
-                        if self._excluded(context, user_id, login):
-                            return True
                         self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
                     sender = context.reply_sender()
                     delivered = await sender.reply(reply.text)

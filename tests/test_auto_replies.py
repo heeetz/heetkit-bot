@@ -571,3 +571,18 @@ async def test_failed_or_slow_generation_does_not_pause_the_channel(chat, monkey
     chat.now[0] = 1
     await chat.send("cohost four", user="10")
     assert chat.generate.await_count == 3
+
+
+async def test_opt_out_during_generation_drops_an_immediate_reply(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True))
+
+    async def opt_out_while_generating(**kwargs):
+        chat.services.users.logs_suppressed = lambda uid: uid == "7"
+        return AIReply("Hello!", True)
+
+    chat.generate.side_effect = opt_out_while_generating
+    message = await chat.send("cohost hi")
+    await chat.advance(1)
+    chat.generate.assert_awaited_once()
+    message.broadcaster.send_message.assert_not_awaited()
+    message.respond.assert_not_awaited()

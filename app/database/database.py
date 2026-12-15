@@ -36,7 +36,8 @@ class Database:
         self.path = Path(name).resolve() if name and name != ":memory:" else None
         self._guard = None
         self._recovery_lock = asyncio.Lock()
-        self.engine: AsyncEngine = create_async_engine(database_url)
+        # Errors never carry bound values (viewer IDs, AI questions and answers) into logs.
+        self.engine: AsyncEngine = create_async_engine(database_url, hide_parameters=True)
         @event.listens_for(self.engine.sync_engine, "connect")
         def secure_delete(connection, _):
             connection.execute("PRAGMA secure_delete=ON")
@@ -95,12 +96,16 @@ class Database:
                 User.twitch_user_id == LeaderboardCount.twitch_user_id,
             )))
             await session.commit()
-            suppression_ids = list((await session.scalars(opted_out)).all())
         from app.database.repository import AIMemoryRepository
         await AIMemoryRepository(self.session_factory).enforce_limit()
         if self.path is not None:
-            async with self._recovery_lock:
-                await run_sqlite_work(maintain_recovery, self.path, suppression_ids, now=current_time)
+            # Read opt-outs and scrub the recovery copy under the same locks, in the same
+            # order, as a withdrawal: a list read earlier could re-add a withdrawn opt-out.
+            async with self.memory_policy.lock:
+                async with self.session_factory() as session:
+                    suppression_ids = list((await session.scalars(select(PrivacyOptOut.twitch_user_id))).all())
+                async with self._recovery_lock:
+                    await run_sqlite_work(maintain_recovery, self.path, suppression_ids, now=current_time)
 
     async def configure_memory_limits(self, stored, context, *, persist=None):
         from app.database.repository import AIMemoryRepository

@@ -56,8 +56,9 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 
 | Location | Stored data | Retention |
 | --- | --- | --- |
-| `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
-| `config/channels/<set>/config.json` | AI auto-reply rules, streamer question mode, web search setting, limits and ignored logins | Until edited or deleted. Included in channel transfers |
+| `config/config.json` | Profile settings (including the manual stop), AI personalities and prompts | Until changed/deleted; review personal text separately |
+| `config/channels/<set>/config.json` | Commands and their `{count}` counters, reactions (triggers), announcements, AI auto-reply rules and ignored logins, reply interval and role cooldowns | Until edited or deleted. Included in channel transfers; review personal text separately |
+| `config/channels/<set>/filters/` | That channel's filter word, phrase and pattern lists | Until changed/deleted |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
@@ -80,8 +81,9 @@ exception prose. The live buffer is memory-only, capped at 500 entries / 1 MiB.
 need separate operator retention and deletion. HeetKit creates no application log files.
 
 Custom command [scripts](commands.md#scripts) send the addresses they build with `api()`,
-including viewer arguments placed in them, to those sites. HeetKit keeps no script
-output or API reply after the run.
+including viewer arguments placed in them, to those sites. HeetKit keeps no API reply
+after the run; the chat message a script sends appears in the activity log like any
+other bot message.
 
 For `!del`, HeetKit keeps the IDs (not the text) of the bot's last 10 chat messages in
 memory for up to 6 hours; a restart clears them.
@@ -155,6 +157,9 @@ for `!seen` and recent-viewer replies. It expires after 60 days without observed
 activity. First observed means first in this retained database, not first ever on Twitch.
 Leaderboards store counts by account, channel, UTC month and broadcast, without
 ordinary message bodies or individual event IDs. They follow presence retention.
+Leaderboard exclusions (`data/heetkit.db`, per channel) keep each excluded login and,
+once that viewer chats, their Twitch ID until you remove the exclusion. Retention,
+storage opt-out and offline deletion do not remove them; review them separately.
 
 Stream counts require consecutive observations of the same broadcast. Connection gaps,
 restarts and the final unconfirmed interval can leave partial coverage. The last
