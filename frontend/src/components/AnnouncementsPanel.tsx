@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { type AnnouncementInfo, type AnnouncementInput, type StreamAvailability, waitForBridge } from '../bridge'
+import { type AnnouncementInfo, type AnnouncementInput, type AnnouncementsResponse, type StreamAvailability, waitForBridge } from '../bridge'
 import Confirmation from './Confirmation'
 import HelpTip from './HelpTip'
 import { Select } from './Select'
@@ -96,15 +96,15 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
   const { fmt, plural } = useI18n()
   const availabilityOptions = availabilityValues.map((value) => ({ value, label: text.availability[value] }))
   const availabilityInline: Labels = text.availabilityInline
-  const [saved, setSaved] = useState<AnnouncementInfo[] | null>(null)
-  // The list revision this panel last loaded; a save based on an older one is refused.
-  const savedRevision = useRef<string | undefined>(undefined)
+  const [snapshot, setSnapshot] = useState<AnnouncementsResponse | null>(null)
+  const saved = snapshot?.announcements ?? null
   const [draft, setDraft] = useState<Draft | null>(null)
+  const editRevision = useRef<string | undefined>(undefined)
   const baseline = useRef('')
   const revision = useRef(0)
   const writing = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [deleting, setDeleting] = useState<AnnouncementInfo | null>(null)
+  const [deleting, setDeleting] = useState<{ id: string; name: string; revision?: string } | null>(null)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
@@ -123,8 +123,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
         const result = await api.get_announcements()
         if (!mounted || started !== revision.current || writing.current) return
         if (!result.ok || !Array.isArray(result.announcements)) throw new Error(catalogFor(commandsText).announcements.loadFailed)
-        savedRevision.current = result.revision
-        setSaved(result.announcements)
+        setSnapshot(result)
         setLoadError('')
       } catch {
         if (mounted && started === revision.current) setLoadError(catalogFor(commandsText).announcements.refreshFailed)
@@ -137,6 +136,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
   }, [active])
 
   function edit(next: Draft) {
+    editRevision.current = snapshot?.revision
     baseline.current = next.id ? JSON.stringify(next) : ''
     setDraft(next)
     setNotice('')
@@ -148,7 +148,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     setNotice('')
   }
 
-  async function persist(payload: AnnouncementInput[], success: string) {
+  async function persist(payload: AnnouncementInput[], success: string, expectedRevision: string | undefined) {
     writing.current = true
     revision.current += 1
     setBusy(true)
@@ -156,16 +156,15 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     setNotice('')
     try {
       const api = await waitForBridge()
-      const result = await api.save_announcements(payload, savedRevision.current)
+      const result = await api.save_announcements(payload, expectedRevision)
       if (!result.ok) throw new Error(result.error || text.saveFailed)
       // The write has committed. Until fresh IDs load, prevent a retry or a new
       // collection write based on stale rows from duplicating/removing that save.
       setDraft(null)
-      setSaved(null)
+      setSnapshot(null)
       const refreshed = await api.get_announcements()
       if (!refreshed.ok) throw new Error(text.statusFailed)
-      savedRevision.current = refreshed.revision
-      setSaved(refreshed.announcements)
+      setSnapshot(refreshed)
       setDraft(null)
       setNotice(success)
     } catch (reason) {
@@ -190,7 +189,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     }
     const payload = saved.map((item) => item.id === draft.id ? entry : savedInput(item))
     if (!draft.id) payload.push(entry)
-    void persist(payload, text.saved)
+    void persist(payload, text.saved, editRevision.current)
   }
 
   const current = saved?.find((item) => item.id === draft?.id)
@@ -246,7 +245,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
           {saved.map((item) => item.id === draft?.id ? <div key={item.id}>{editor}</div> : <article className="announcement-row" role="row" key={item.id}>
             <div className="announcement-cell announcement-enabled" role="cell" data-label={text.columnEnabled}>
               <Switch checked={item.enabled} disabled={busy || Boolean(draft)} ariaLabel={fmt(text.enableNamed, { name: item.name })}
-                onCheckedChange={(enabled) => void persist(saved.map((entry) => ({ ...savedInput(entry), ...(entry.id === item.id ? { enabled } : {}) })), fmt(enabled ? text.namedEnabled : text.namedDisabled, { name: item.name }))}>
+                onCheckedChange={(enabled) => void persist(saved.map((entry) => ({ ...savedInput(entry), ...(entry.id === item.id ? { enabled } : {}) })), fmt(enabled ? text.namedEnabled : text.namedDisabled, { name: item.name }), snapshot?.revision)}>
                 <span className="visually-hidden">{item.enabled ? text.enabled : text.disabled}</span>
               </Switch>
             </div>
@@ -265,7 +264,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
             <div className="announcement-cell announcement-actions" role="cell" data-label={text.actions}>
               <div className="row-actions">
                 <button className="secondary" disabled={busy || Boolean(draft)} onClick={() => edit(fromSaved(item))}>{text.edit}</button>
-                <button className="ghost destructive" disabled={busy || Boolean(draft)} onClick={() => setDeleting(item)}>{text.delete}</button>
+                <button className="ghost destructive" disabled={busy || Boolean(draft)} onClick={() => setDeleting({ id: item.id, name: item.name, revision: snapshot?.revision })}>{text.delete}</button>
               </div>
             </div>
           </article>)}
@@ -275,7 +274,7 @@ export default function AnnouncementsPanel({ active }: { active: boolean }) {
     {deleting && <Confirmation title={fmt(text.deleteTitle, { name: deleting.name })} description={text.deleteDescription} confirmLabel={text.delete} danger
       onCancel={() => setDeleting(null)} onConfirm={() => {
         setDeleting(null)
-        if (saved) void persist(saved.filter((item) => item.id !== deleting.id).map(savedInput), fmt(text.deleted, { name: deleting.name }))
+        if (saved) void persist(saved.filter((item) => item.id !== deleting.id).map(savedInput), fmt(text.deleted, { name: deleting.name }), deleting.revision)
       }} />}
   </section>
 }

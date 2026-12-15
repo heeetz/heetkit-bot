@@ -456,8 +456,10 @@ async def test_ai_setup_save_reload_validation_and_guide_use_authenticated_share
     # Saving only the instructions keeps a model another editor saved meanwhile.
     settings["max_answer_length"] = 150
     assert (await call("POST", "/v1/ops/save_ai_setup", json={"settings": settings}))[1]["ok"]
-    assert (await call("POST", "/v1/ops/save_ai_shared_instructions", json={"text": "Only text"}))[1]["ok"]
+    result = (await call("POST", "/v1/ops/save_ai_shared_instructions", json={"text": "Only text"}))[1]
+    assert result["ok"]
     saved = (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]
+    assert result["settings"] == saved
     assert (saved["shared_instructions"], saved["max_answer_length"]) == ("Only text", 150)
 
 

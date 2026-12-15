@@ -256,6 +256,8 @@ def test_desktop_ai_setup_and_guidance_share_atomic_profile_operations(tmp_path)
     bad = {**asdict(setup), "max_answer_length": 0}
     assert not bridge.call("save_ai_setup", {"settings": bad})["ok"]
     assert bridge.get_ai_setup()["settings"] == asdict(setup)
+    result = bridge.call("save_ai_shared_instructions", {"text": "Updated"})
+    assert result["ok"] and result["settings"] == {**asdict(setup), "shared_instructions": "Updated"}
 
 
 def test_desktop_adds_several_providers_with_distinct_keys(tmp_path):

@@ -41,7 +41,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
   const [twitchDraft, setTwitchDraft] = useState({ clientId: '', botUsername: '', botUserId: '', channel: '', channelUserId: '' })
   const [secretDraft, setSecretDraft] = useState('')
   const [callbackUrl, setCallbackUrl] = useState('')
-  const [authorizationExpires, setAuthorizationExpires] = useState<number | null>(null)
+  const [authorizationDeadline, setAuthorizationDeadline] = useState<number | null>(null)
   const [authorizationUrl, setAuthorizationUrl] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -57,14 +57,21 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
   const common = useCatalog(commonText)
   const [confirm, confirmation] = useConfirmation()
   const { fmt, plural } = useI18n()
+  const clearAuthorization = () => {
+    setAuthorizationDeadline(null)
+    setAuthorizationUrl('')
+    setCallbackUrl('')
+  }
   const refresh = async (resetDraft = true) => {
     const result = await getBrowserSetup()
     if (!result.ok) throw new Error(result.error ?? catalogFor(settingsText).server.unavailable)
     if (mountedRef.current) {
       setSetup(result)
       // A page reopened during an authorization keeps its Cancel and paste controls.
-      if (result.twitch.authorization_attempt === 'pending' && result.twitch.authorization_expires_in) {
-        setAuthorizationExpires((current) => current ?? result.twitch.authorization_expires_in ?? null)
+      if (result.twitch.authorization_attempt === 'pending') {
+        if (result.twitch.authorization_expires_in) setAuthorizationDeadline(Date.now() + result.twitch.authorization_expires_in * 1000)
+      } else {
+        clearAuthorization()
       }
       if (resetDraft) setTwitchDraft({
         clientId: result.twitch.client_id,
@@ -86,9 +93,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     mountedRef.current = active
     if (!active) {
       setSecretDraft('')
-      setCallbackUrl('')
-      setAuthorizationExpires(null)
-      setAuthorizationUrl('')
+      clearAuthorization()
       return
     }
     let mounted = true
@@ -98,17 +103,24 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     return () => { mounted = false; mountedRef.current = false }
   }, [active, retry])
   useEffect(() => {
-    if (!active || authorizationExpires === null || setup?.twitch.authorization_mode !== 'redirect') return
+    if (!active || authorizationDeadline === null) return
+    const redirect = setup?.twitch.authorization_mode === 'redirect'
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
       try {
         const result = await getBrowserSetup()
         if (disposed) return
+        if (!result.ok) throw new Error(result.error ?? catalogFor(settingsText).server.unavailable)
         const attempt = result.twitch.authorization_attempt
+        if (!redirect && attempt === 'pending' && result.twitch.authorization_expires_in) {
+          setAuthorizationDeadline(Date.now() + result.twitch.authorization_expires_in * 1000)
+          return
+        }
         if (attempt && attempt !== 'pending') {
-          setAuthorizationExpires(null)
-          setAuthorizationUrl('')
+          clearAuthorization()
+          setNotice('')
+          setError('')
           setSetup(result)
           const current = catalogFor(settingsText).server
           if (attempt === 'completed') {
@@ -126,9 +138,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
       }
       if (!disposed) timer = setTimeout(() => void poll(), 2500)
     }
-    timer = setTimeout(() => void poll(), 1000)
+    timer = setTimeout(() => void poll(), redirect ? 1000 : Math.max(0, authorizationDeadline - Date.now()))
     return () => { disposed = true; clearTimeout(timer) }
-  }, [active, authorizationExpires, setup?.twitch.authorization_mode])
+  }, [active, authorizationDeadline, setup?.twitch.authorization_mode])
 
   const updateDraft = (field: keyof typeof twitchDraft, value: string) => {
     draftDirty.current = true
@@ -271,7 +283,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     if (!mountedRef.current) return
     setAuthorizationUrl(url.toString())
     window.open(url.toString(), '_blank', 'noopener,noreferrer')
-    setAuthorizationExpires(result.expires_in ?? 300)
+    setAuthorizationDeadline(Date.now() + (result.expires_in ?? 300) * 1000)
     setNotice(setup?.twitch.authorization_mode === 'redirect'
       ? text.redirectReady
       : text.pasteReady)
@@ -283,8 +295,11 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     return run('oauth:complete', async () => {
     if (!value) throw new Error(text.pasteCallback)
     const result = await (await waitForBridge()).complete_twitch_authorization(value)
-    if (!result.ok) throw new Error(result.error ?? text.completeFailed)
-    setAuthorizationExpires(null)
+    if (!result.ok) {
+      await refresh(false)
+      throw new Error(result.error ?? text.completeFailed)
+    }
+    setAuthorizationDeadline(null)
     await refresh(false)
     setNotice(text.authCompleted)
     })
@@ -295,7 +310,7 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
     return run('oauth:cancel', async () => {
     const result = await (await waitForBridge()).cancel_twitch_authorization()
     if (!result.ok) throw new Error(result.error ?? text.cancelFailed)
-    setAuthorizationExpires(null)
+    setAuthorizationDeadline(null)
     setNotice(text.cancelled)
     })
   }
@@ -368,9 +383,9 @@ function ServerSettings({ active, status }: { active: boolean; status: AppStatus
             <button className="primary" disabled={Boolean(busy) || !setup.twitch.client_id} onClick={() => void beginAuthorization()}>{busy === 'oauth:begin' ? tw.opening : tw.connectTwitch}</button>
           </div>
           <p className="settings-hint">{tw.serverIdentityHint}</p>
-          {authorizationExpires !== null && <>
+          {authorizationDeadline !== null && <>
             {authorizationUrl && <a className="secondary" href={authorizationUrl} target="_blank" rel="noopener noreferrer">{tw.openAuthorization}</a>}
-            <p className="settings-hint">{plural(tw.expires, Math.ceil(authorizationExpires / 60))} {setup.twitch.authorization_mode === 'redirect' ? tw.expiresRedirect : tw.expiresPaste}</p>
+            <p className="settings-hint">{plural(tw.expires, Math.max(0, Math.ceil((authorizationDeadline - Date.now()) / 60000)))} {setup.twitch.authorization_mode === 'redirect' ? tw.expiresRedirect : tw.expiresPaste}</p>
             {setup.twitch.authorization_mode !== 'redirect' && <label className="form-field">{tw.callbackField}<input type="password" autoComplete="off" maxLength={16384} value={callbackUrl} onChange={(event) => setCallbackUrl(event.target.value)} placeholder={tw.callbackPlaceholder} /></label>}
             <div className="credential-actions">
               {setup.twitch.authorization_mode !== 'redirect' && <button className="primary" disabled={Boolean(busy) || !callbackUrl.trim()} onClick={() => void completeAuthorization()}>{busy === 'oauth:complete' ? tw.checking : tw.completeAuthorization}</button>}

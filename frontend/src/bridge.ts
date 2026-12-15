@@ -796,7 +796,7 @@ export interface PythonApi {
   get_ai_provider_settings(): Promise<AIProviderSettingsResponse>
   get_ai_setup(): Promise<AISetupResponse>
   save_ai_setup(settings: AISetupSettings): Promise<ActionResult>
-  save_ai_shared_instructions(text: string | null): Promise<ActionResult>
+  save_ai_shared_instructions(text: string | null): Promise<AISetupResponse>
   get_auto_replies(): Promise<AutoReplyResponse>
   save_auto_replies(settings: AutoReplySettings): Promise<AutoReplyResponse>
   get_reply_interval(): Promise<ActionResult & { seconds?: number }>

@@ -554,3 +554,38 @@ test('failed key storage clears the sensitive draft and allows a retry', async (
   await expect(dialog).toHaveCount(0)
   await expect(setup.getByRole('button', { name: 'Test DeepSeek 2' })).toBeEnabled()
 })
+
+for (const edited of [false, true]) {
+  test('instructions save reconciles a remote provider with a ' + (edited ? 'dirty' : 'clean') + ' draft', async ({ page, context }) => {
+    await server(context)
+    const other = await context.newPage()
+    for (const tab of [page, other]) {
+      await signIn(tab)
+      await navigate(tab, 'AI')
+      await navigate(tab, 'AI setup')
+      await expect(tab.getByLabel('Primary model', { exact: true })).toBeVisible()
+    }
+    const setup = page.locator('#ai-models')
+    const model = setup.getByLabel('Primary model', { exact: true })
+    if (edited) await model.fill('local-model')
+    await selectOption(other.getByLabel('Primary provider'), 'deepseek')
+    const saved = other.waitForResponse('**/v1/ops/save_ai_setup')
+    await other.getByRole('button', { name: 'Save AI setup' }).click()
+    await saved
+    const instructions = await openAIBehaviorSection(page, 'Shared instructions')
+    await instructions.getByLabel('Shared AI instructions', { exact: true }).fill('New instructions')
+    await instructions.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(instructions.getByRole('status')).toBeVisible()
+    await closeAIBehavior(page)
+    if (edited) {
+      await expect(model).toHaveValue('local-model')
+      await expect(setup.getByRole('button', { name: 'Save AI setup' })).toBeDisabled()
+      await expect(setup.getByRole('alert')).toBeVisible()
+      await setup.getByRole('button', { name: 'Cancel AI edits' }).click()
+    }
+    await expect(setup.getByRole('alert')).toHaveCount(0)
+    await expect(setup.getByLabel('Primary provider')).toHaveAttribute('data-value', 'deepseek')
+    await expect(model).toHaveValue('deepseek-flash')
+    await expect(setup.getByRole('button', { name: 'Cancel AI edits' })).toBeDisabled()
+  })
+}

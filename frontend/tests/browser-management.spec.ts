@@ -79,7 +79,24 @@ test('401 expiration removes editors and their drafts; failed logout still remov
   api.fail('/v1/session/logout')
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Sign in to server' })).toBeVisible()
-  await expect(page.getByRole('status')).toContainText('server did not confirm')
+  await expect(page.getByRole('alert')).toBeVisible()
+})
+
+test('rejected logout_all clears local access and warns about revocation', async ({ page }) => {
+  await server(page)
+  await signIn(page)
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/v1/session/logout_all', async (route) => {
+    await pending
+    await route.fulfill({ status: 400, json: { ok: false } })
+  })
+  await page.getByRole('button', { name: 'Sign out on all devices' }).click()
+  await expect(page.getByLabel('Administrator token')).toBeVisible()
+  expect(await page.evaluate(() => [sessionStorage, localStorage].map(storage => storage.getItem('heetkit.session')))).toEqual([null, null])
+  expect(await page.getByRole('status').count()).toBe(0)
+  release()
+  await expect(page.getByRole('alert')).toBeVisible()
 })
 
 test('Playground keeps a late result private after logout', async ({ page }) => {

@@ -1195,7 +1195,8 @@ class ApplicationManagement:
         """Change only the shared instructions; a provider or model saved meanwhile stays."""
         from app.config.ai_setup import effective_ai_setup
         current = asdict(effective_ai_setup(self._backend.application.settings))
-        return await self._save_ai_setup({**current, "shared_instructions": text})
+        result = await self._save_ai_setup({**current, "shared_instructions": text})
+        return self.get_ai_setup() if result["ok"] else result
 
     @operation(access="admin", passthrough_errors=True)
     async def save_ai_connection(self, connection_id: object = None, provider: object = None, label: object = "",
