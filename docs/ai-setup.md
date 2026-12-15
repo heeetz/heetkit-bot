@@ -195,7 +195,8 @@ chat configured. One pair is a question and its successfully delivered answer.
 3. Set **Stored pairs** to 1–500 per viewer per channel. The default is 100.
 4. Set **Pairs in context** to 1–50, up to the stored-pair limit. The default is 5.
 5. Select **Save memory limits**. **A lower stored-pair limit immediately deletes older pairs
-   above the new limit, including in recovery copies.**
+   above the new limit, including in recovery copies.** The limit is saved first; if it cannot
+   be saved, nothing is deleted.
 
 **Check:** Reopen the AI page and check that the switch and both limits show your saved
 values. In chat, try an allowed follow-up about an earlier answer from the same

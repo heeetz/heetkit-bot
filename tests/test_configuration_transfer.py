@@ -14,6 +14,7 @@ import pytest
 
 from app.channel_sets import parse_limits
 from app.app_settings import AIModelPair, AppSettingsStore
+from app.runtime_paths import FILTER_NAMES
 from app.configuration_transfer import (
     GROUPS,
     ConfigurationTransfer, MAX_ARCHIVE, MAX_CONFIGURATION, pack_configuration, unpack_configuration,
@@ -857,6 +858,9 @@ async def test_restrictions_import_without_a_channel_and_join_the_first_channel(
     store = target.app.services.command_restrictions
     assert [(rule.twitch_user_id, rule.channel_id) for rule in store.list()] == [("123", None)]
     assert store.match("200", "123", "ask")
+    # Unassigned rules travel on to the next profile.
+    assert [rule["twitch_user_id"] for rule in unpack_configuration(
+        target.export(None, ["restrictions"])["archive_base64"])[0]["restrictions"]] == ["123"]
     # Connecting a channel assigns the unassigned rules to it.
     store.migrate_ai_blocks(target.app.services.ai_user_blocks, "555")
     assert [rule.channel_id for rule in store.list()] == ["555"]
@@ -951,6 +955,7 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
     source.custom.save({"name": "otherchannel", "enabled": True, "responses": ["Hi"], "permission": "USER",
                         "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
     assert management.set_reply_interval(7)["ok"]
+    source.app.services.filter_manager.replace_blocked_words(["appliedunsaved"])
     # Export the connected channel's commands while another set stays loaded.
     payload, _, _ = unpack_configuration(source.export("200", ["commands", "limits"])["archive_base64"])
     assert set(payload) == {"commands", "custom_commands", "cooldown_priority", "reply_interval"}
@@ -958,6 +963,7 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
     assert "otherchannel" not in {item["name"] for item in payload["custom_commands"]}
     assert payload["reply_interval"] == 5
     assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    assert not source.app.services.filter_manager.filter_message("appliedunsaved")
     # A load that fails half way puts the previous set back instead of mixing two channels.
     reload = source.app.message_triggers.reload
     source.app.message_triggers.reload = lambda: (_ for _ in ()).throw(OSError())
@@ -981,9 +987,16 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
                         "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
     target.state.save_profile_instructions("Destination instructions.")
     encoded = source.export(None, None)["archive_base64"]
+    filter_file = target.channel_file.filters / FILTER_NAMES[0]
+    filter_file.parent.mkdir(parents=True, exist_ok=True)
+    filter_file.write_text("# kept comment\n", encoding="utf-8")
+    profile_bytes = target.config_file.path.read_bytes()
     preview = target.preview(encoded)
     target.apply(encoded, preview["preview_token"], True, ["limits"])
     assert target.app.limits.reply_interval_seconds == 7
+    # Unselected groups keep their files byte for byte, comments included.
+    assert filter_file.read_text(encoding="utf-8") == "# kept comment\n"
+    assert target.config_file.path.read_bytes() == profile_bytes
     assert target.custom.get_by_name("keepme") is not None
     assert target.state.profile_instructions == "Destination instructions."
     # A partial archive keeps every section it does not carry.

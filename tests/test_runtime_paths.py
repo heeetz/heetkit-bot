@@ -3,11 +3,14 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from sqlalchemy.engine import make_url
 
 from app.app_settings import AppSettingsStore
 from app.config_file import LEGACY_FILES, ConfigFile
 from app.custom_commands import CustomCommandStore
+from app.errors import UserError
 from app.channel_sets import CHANNELS_DIR, UNASSIGNED, prepare_channel_set
 from app.runtime_paths import DEFAULT_FILTERS, DEFAULT_TRIGGERS, RuntimePaths, prepare_runtime_data
 from app.runtime_state import RuntimeState
@@ -124,6 +127,19 @@ def test_profile_wide_commands_and_filters_move_into_the_channel_set_once(tmp_pa
     prepare_channel_set(paths.config, "200")
     assert list(paths.config.glob("backup-channels*")) == [backup]
     assert json.loads((channel / "config.json").read_text(encoding="utf-8")) == moved
+
+
+def test_future_profile_is_refused_before_its_sections_are_copied(tmp_path: Path) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    document = {**json.loads(paths.config_file.read_text(encoding="utf-8")), "schema_version": 99,
+                "commands": {"ping": {"enabled": False}}}
+    paths.config_file.write_text(json.dumps(document), encoding="utf-8")
+    original = paths.config_file.read_bytes()
+    with pytest.raises(UserError):
+        prepare_channel_set(paths.config, "200")
+    assert paths.config_file.read_bytes() == original
+    assert not (paths.config / CHANNELS_DIR / "200").exists()
 
 
 def test_first_channel_takes_the_unassigned_set_and_another_starts_from_defaults(tmp_path: Path) -> None:

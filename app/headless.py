@@ -83,6 +83,10 @@ class HeadlessLogFilter(logging.Filter):
             return True
         if record.name == "app.headless":
             return True
+        if kind == "management.failed":
+            record.msg, record.args = "Management operation failed: %s (%s)", (record.event_operation, record.event_error)
+            record.exc_info = record.exc_text = record.stack_info = None
+            return True
         if kind in {
             "twitch.subscribe", "twitch.connected", "twitch.recovered", "twitch.disconnected",
             "twitch.auth_required", "twitch.failed", "twitch.shutdown",

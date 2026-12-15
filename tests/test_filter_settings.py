@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.runtime_paths import FILTER_NAMES
+
 from app.filter_settings import (
     apply_filter_settings,
     evaluate_filter_settings,
@@ -116,6 +118,28 @@ def test_failed_multi_file_save_restores_previous_files(tmp_path: Path, monkeypa
     assert (tmp_path / "blocked_phrases.txt").read_text(encoding="utf-8") == "old phrase\n"
     assert not manager.filter_message("old word")
     assert manager.filter_message("new word")
+
+
+def test_failed_rollback_restores_other_files_and_keeps_the_unrestored_backup(tmp_path: Path, monkeypatch) -> None:
+    _files(tmp_path, "old word\n", "old phrase\n", "old.*\n")
+    manager = FilterManager()
+    load_filters_from_directory(manager, tmp_path)
+    original_replace, calls = Path.replace, []
+
+    def failing(self: Path, target: Path):
+        calls.append(Path(target).name)
+        if Path(target).name == "blocked_patterns.txt" or calls.count("blocked_words.txt") == 2:
+            raise PermissionError("denied")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing)
+    payload = {"words": ["new word"], "phrases": ["new phrase"], "patterns": ["new.*"]}
+    with pytest.raises(PermissionError):
+        save_filter_settings(manager, validate_filter_input(payload), tmp_path)
+
+    assert (tmp_path / "blocked_phrases.txt").read_text(encoding="utf-8") == "old phrase\n"
+    leftovers = [path for path in tmp_path.iterdir() if path.name not in FILTER_NAMES]
+    assert [path.read_text(encoding="utf-8") for path in leftovers] == ["old word\n"]
 
 
 def test_unreadable_file_shows_active_rules_and_error(tmp_path: Path) -> None:

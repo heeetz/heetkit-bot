@@ -332,6 +332,13 @@ async def test_nm_caps_are_enforced_on_writes_and_settings_for_each_scope(tmp_pa
         with pytest.raises(OSError):
             await database.configure_memory_limits(2, 1, persist=failed_save)
         assert repository.policy.stored == 1
+        await database.configure_memory_limits(3, 1)
+        for index in range(3):
+            await memory.save_exchange("123", f"kept-{index}", "answer", channel_id="100")
+        before = len(await stored(database, AIMemoryEntry))
+        with pytest.raises(OSError):
+            await database.configure_memory_limits(1, 1, persist=failed_save)
+        assert len(await stored(database, AIMemoryEntry)) == before and repository.policy.stored == 3
     finally:
         await database.close()
 

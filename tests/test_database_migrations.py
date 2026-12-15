@@ -192,6 +192,19 @@ def test_fresh_schema_and_missing_constraints_are_detected(tmp_path):
         migrations.initialize_schema(path, now=NOW)
 
 
+def test_partial_identity_index_is_not_accepted_as_uniqueness(tmp_path):
+    path = tmp_path / "partial.db"
+    migrations.initialize_schema(path, now=NOW)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE users RENAME TO old_users")
+        connection.execute(migrations.SCHEMA_2_SQL[0].replace(", UNIQUE(channel_id, twitch_user_id)", ""))
+        connection.execute("DROP TABLE old_users")
+        connection.execute("CREATE UNIQUE INDEX ix_partial ON users(channel_id, twitch_user_id) WHERE channel_id <> ''")
+        connection.commit()
+        with pytest.raises(migrations.DatabaseMigrationError, match="identity"):
+            migrations._validate_schema(connection, migrations.SCHEMA_VERSION)
+
+
 def test_active_sqlite_writer_refuses_migration_without_backup(tmp_path):
     path = tmp_path / "synthetic.db"
     seed(path)

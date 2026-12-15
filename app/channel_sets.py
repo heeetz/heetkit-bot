@@ -142,6 +142,9 @@ def _move_global_data(config_dir: Path, target: Path) -> None:
     sections = {name: document[name] for name in CHANNEL_SECTIONS if name in document}
     if not sections and not legacy_filters.is_dir():
         return
+    if sections:
+        # Refuse a profile the final save would refuse before copying anything out of it.
+        profile.checked(profile.path.read_bytes(), {})
     backup = new_backup_dir(config_dir, BACKUP_NAME)
     if profile.path.exists():
         shutil.copy2(profile.path, backup / CONFIG_NAME)
