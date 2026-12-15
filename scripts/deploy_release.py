@@ -11,12 +11,14 @@ import ast
 from contextlib import closing, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -37,6 +39,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 BRANCH = re.compile(r"(?!main$)(?!.*\.\.)(?!.*//)[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?<![./])")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 LOCAL = "http://127.0.0.1:8765"
+PROJECT = "heetkit"
 VOLUME = "heetkit_profile"
 MODES = {"manual", "disabled", "always_on", "stream_only"}
 
@@ -69,27 +72,23 @@ def private_file(path):
     return path
 
 
-def host_lock_dir():
-    return Path.home() / ".local" / "state" / "heetkit-deploy"
-
-
 @contextmanager
 def deployment_lock(state):
     import fcntl  # Linux only; keep synthetic tests importable on Windows.
 
     require(state.is_absolute() and not state.is_symlink(), "Expected an absolute private state directory")
-    # The project and volume are host-wide, so another state directory must not deploy at once.
-    shared = host_lock_dir()
-    for folder in (state, shared):
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        require(not folder.is_symlink() and folder.stat().st_uid == os.getuid()
-                and not stat.S_IMODE(folder.stat().st_mode) & 0o077,
-                "Deployment state must be owned by the operator and mode 700")
-    with (state / "deploy.lock").open("a") as lock, (shared / (VOLUME + ".lock")).open("a") as host:
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(not state.is_symlink() and state.stat().st_uid == os.getuid()
+            and not stat.S_IMODE(state.stat().st_mode) & 0o077,
+            "Deployment state must be owned by the operator and mode 700")
+    with (state / "deploy.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as host:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            # Linux abstract sockets share a name across users and disappear on close.
+            host.bind(f"\0heetkit-deploy:{PROJECT}:{VOLUME}")
+        except OSError as exc:
+            if exc.errno not in (errno.EAGAIN, errno.EADDRINUSE):
+                raise
             raise DeployError("Another deployment holds the host lock") from None
         yield
 
@@ -253,7 +252,7 @@ class Deployment:
         return json.loads(run(args))
 
     def compose(self, path, *args):
-        return run(["docker", "compose", "--project-name", "heetkit", "-f", path, *args], timeout=90)
+        return run(["docker", "compose", "--project-name", PROJECT, "-f", path, *args], timeout=90)
 
     def inspect(self, container):
         return self.command_json(["docker", "inspect", container])[0]
@@ -336,7 +335,7 @@ class Deployment:
         env = private_file(Path(self.config["env_file"]))
         files = [Path(path) for path in self.config["compose_files"]]
         require(files and all(path.is_absolute() and path.is_file() for path in files), "Expected existing absolute Compose inputs")
-        args = ["docker", "compose", "--project-name", "heetkit", "--env-file", env]
+        args = ["docker", "compose", "--project-name", PROJECT, "--env-file", env]
         for path in files:
             args.extend(["-f", path])
         model = self.command_json([*args, "config", "--format", "json"])
@@ -386,7 +385,7 @@ class Deployment:
                 info["HostConfig"].get("ReadonlyRootfs", False) == bot.get("read_only", False) and
                 not info["HostConfig"].get("Privileged"), "Running user or filesystem protections differ from Compose")
         labels = info["Config"]["Labels"]
-        require(labels["com.docker.compose.project"] == "heetkit" and labels["com.docker.compose.service"] == "bot",
+        require(labels["com.docker.compose.project"] == PROJECT and labels["com.docker.compose.service"] == "bot",
                 "Existing container project identity mismatch")
         self.was_running = info["State"]["Running"]
         require(set(self.owners()) == ({self.old} if self.was_running else set()), "Another running container shares the profile")
