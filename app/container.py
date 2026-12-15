@@ -111,12 +111,32 @@ class Application:
         self.load_command_set(connected)
 
     def load_command_set(self, key: str, *, for_export: bool = False) -> None:
-        """Load another channel's set, kept until the connected channel changes."""
+        """Load another channel's set, kept until the connected channel changes.
+
+        A failed load puts the previous set back, so the running bot never keeps a mix
+        of two channels. ``for_export`` loads a set only for a snapshot: no saved
+        selection, no auto-reply or announcement timer changes.
+        """
         config = self.channel_config
         prepare_channel_set(config.root.parent, key)
-        save_selection(config.root, config.connected, key)
-        if key == config.key:
-            return
+        if key != config.key:
+            previous = config.key
+            try:
+                self._switch_command_set(key, for_export)
+            except BaseException:
+                if config.key != previous:
+                    try:
+                        self._switch_command_set(previous, for_export)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Could not restore the previous command set")
+                raise
+            if not for_export:
+                logging.getLogger(__name__).info("Loaded the command set of the configured channel")
+        if not for_export:
+            save_selection(config.root, config.connected, key)
+
+    def _switch_command_set(self, key: str, for_export: bool) -> None:
+        config = self.channel_config
         with config.lock:
             config.key = key
             if not for_export:
@@ -134,9 +154,8 @@ class Application:
         manager.replace_blocked_phrases([])
         manager.replace_blocked_patterns([])
         self._load_filters()
-        if self.announcement_scheduler is not None:
+        if self.announcement_scheduler is not None and not for_export:
             self.announcement_scheduler.reset()
-        logging.getLogger(__name__).info("Loaded the command set of the configured channel")
 
     async def shutdown(self) -> None:
         try:

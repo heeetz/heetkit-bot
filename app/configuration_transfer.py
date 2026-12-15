@@ -509,13 +509,13 @@ class ConfigurationTransfer:
                                     or channel not in channel_set_keys(self.channel_file.root)):
             raise UserError("management.unknown_command_set")
         other = channel not in (None, loaded)
-        if other:
-            # Load the other set for the snapshot only; nothing runs between the two loads.
-            self.app.load_command_set(channel, for_export=True)
         try:
+            if other:
+                # Load the other set for the snapshot only; nothing runs between the two loads.
+                self.app.load_command_set(channel, for_export=True)
             return self._export(groups, other)
         finally:
-            if other:
+            if other and self.channel_file.key != loaded:
                 self.app.load_command_set(loaded, for_export=True)
 
     def _export(self, groups, other):

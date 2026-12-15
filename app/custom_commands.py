@@ -226,6 +226,9 @@ class CustomCommandStore:
     def __init__(self, config: ConfigFile, built_in_names: set[str], *, namespace_lock=None,
                  creation_order: CommandCreationOrder | None = None) -> None:
         self._section = config.section("custom_commands")
+        self._config = config
+        # The channel set the commands in memory came from; a channel file follows switches.
+        self._loaded_key = getattr(config, "key", None)
         self._built_in_names = built_in_names | {"optout"}
         self._builtin_names_provider: Callable[[], set[str]] | None = None
         self._lock = namespace_lock if namespace_lock is not None else RLock()
@@ -325,6 +328,7 @@ class CustomCommandStore:
         self._lookup = {name: command.id for command in commands.values() for name in (command.name, *command.aliases)}
 
     def _load(self) -> None:
+        self._loaded_key = getattr(self._config, "key", None)
         try:
             payload = self._section.load()
         except FileNotFoundError:
@@ -354,9 +358,14 @@ class CustomCommandStore:
 
     def _write(self, commands: dict[str, CustomCommand], installed: tuple[str, ...] | None = None) -> None:
         installed = self.installed_defaults if installed is None else installed
-        self._section.save(self.payload(commands.values(), installed),
-                           recovered=self.payload(self._commands.values(), self.installed_defaults),
-                           version=SCHEMA_VERSION)
+        with self._config.lock:
+            # A save that raced a channel switch (a counter in a worker thread) must not
+            # write the previous channel's commands into the newly loaded channel's file.
+            if getattr(self._config, "key", None) != self._loaded_key:
+                raise ValueError("custom commands belong to another channel set")
+            self._section.save(self.payload(commands.values(), installed),
+                               recovered=self.payload(self._commands.values(), self.installed_defaults),
+                               version=SCHEMA_VERSION)
 
     @staticmethod
     def payload(commands, installed: tuple[str, ...]) -> dict[str, object]:
