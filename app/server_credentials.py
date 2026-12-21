@@ -9,6 +9,7 @@ import os
 import re
 import stat
 import tempfile
+from collections import Counter
 from pathlib import Path
 from threading import RLock
 
@@ -121,6 +122,23 @@ class ServerCredentialManager(CredentialManager):
     def __init__(self, external, store: ServerCredentialStore) -> None:
         super().__init__(external, store=store)
         self.validation = {name: "not_tested" for name in CredentialName}
+        self._generation: Counter[str] = Counter()
+
+    def reset_validation(self, name: str) -> None:
+        self._generation[name] += 1
+        self.validation[name] = "not_tested"
+
+    async def test(self, name: object, *, http_client, twitch_client_id: str) -> None:
+        parsed = self.parse_name(name)
+        generation = self._generation[parsed]
+        try:
+            await super().test(parsed, http_client=http_client, twitch_client_id=twitch_client_id)
+        except CredentialError:
+            if generation == self._generation[parsed]:
+                self.validation[parsed] = "validation_failed"
+            raise
+        if generation == self._generation[parsed]:
+            self.validation[parsed] = "valid"
 
     def effective_value(self, name: CredentialName) -> str | None:
         # Unlike Desktop's fallback ordering, server external inputs cannot be
@@ -158,10 +176,10 @@ class ServerCredentialManager(CredentialManager):
     def replace(self, name: object, value: object) -> None:
         parsed = self.check_managed(name)
         self._store.replace(parsed, self._store.validate(value))
-        self.validation[parsed] = "not_tested"
+        self.reset_validation(parsed)
 
     def remove(self, name: object) -> bool:
         parsed = self.check_managed(name)
         changed = self._store.remove(parsed)
-        self.validation[parsed] = "not_tested"
+        self.reset_validation(parsed)
         return changed

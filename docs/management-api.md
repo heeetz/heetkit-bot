@@ -221,11 +221,12 @@ Sign in with the management token. The panel exchanges it for a session token an
 never stores the management token. By default the session lives in this tab's
 `sessionStorage`: it survives reload, ends when the tab closes or after one hour, and a
 restart invalidates it. **Remember me on this device** keeps it in `localStorage`
-instead: it lasts 30 days after the last use (renewed at most once a day), survives
+instead: it lasts 7 days after the last use (renewed at most once a day), survives
 restarts and is shared by this browser's tabs for the same origin. **Sign out on all
-devices** revokes every session; replacing the management token invalidates all
-remembered sessions. At most eight sessions exist; a new one replaces the session
-closest to expiry. Session tokens never enter URLs or cookies.
+devices** revokes the other sessions and signs out this device; replacing the management
+token invalidates all remembered sessions. At most eight sessions exist. A new sign-in
+is refused until an active session ends, while expired sessions are removed. Session
+tokens never enter URLs or cookies.
 Sign out clears local drafts immediately and revokes the server session when reachable.
 
 Use loopback HTTP (or an SSH tunnel), or the explicitly configured private HTTPS
@@ -351,9 +352,17 @@ All panel operations use `POST /v1/ops/<name>` with a JSON object. Unknown names
 return 404 and unknown arguments return 400. Writes persist and apply immediately
 unless noted. Sessions use `POST /v1/session`, `GET /v1/session`, `POST /v1/session/logout` and
 `POST /v1/session/logout_all`. The administrator creates a session with `{}` (one hour)
-or `{"remember": true}` (30 days, sliding); `GET` returns the session's remaining
-`expires_in`; logout revokes the current session and `logout_all` every session, each
-with `{}`.
+or `{"remember": true}` (7 days, sliding); `GET` returns the session's remaining
+`expires_in`. Both logout endpoints accept `{}`. Logout revokes the current session.
+`logout_all` revokes every session for the caller's identity, including the current session.
+
+Channel editors receive `command_set` with their data. Send that same string as
+`expected_command_set` when applying, saving, deleting, enabling or resetting commands
+(including Ask), reactions, announcements, filters, auto-replies, command restrictions,
+reply intervals or cooldown priorities. A missing or invalid key returns HTTP 400.
+If the loaded set changed, the operation returns `management.command_set_changed`
+before writing. Keep the draft and switch back to its channel before retrying.
+Copy uses the confirmed `source` and `target` keys.
 
 | Operation | Arguments | Notes |
 |---|---|---|
@@ -370,12 +379,12 @@ with `{}`.
 | `get_ai_memory_limits`, `save_ai_memory_limits` | Read returns `stored`, `context` | save requires integer `stored` 1–500 and `context` 1–50, no greater than stored; shared transactional prune/persist on both hosts |
 | `get_ai_playground_result`, `cancel_ai_playground` | `request_id` | inspect/cancel only the initiating bearer's current test; completed results include safe `generation` provider/model/thinking/fallback/search metadata |
 | `get_snapshot` | Combined `status` and `ai_status` for browser polling | ? |
-| `get_management_setup`, `get_about_info` | Effective non-secret setup status (including fixed management/callback URLs, `authorization_mode` and this session's `authorization_attempt`) / shared application metadata | ? |
+| `get_management_setup`, `get_about_info` | Effective non-secret setup status (including fixed management/callback URLs, `authorization_mode` and this session's `authorization_attempt` with `authorization_expires_in` seconds while pending) / shared application metadata | ? |
 | `update_server_twitch_settings` | `client_id`, `bot_username`, `bot_user_id`, `channel`, `channel_user_id` | save/apply after stopping the old session |
 | `replace_credential` | `name` (`twitch_client_secret`, `gemini_api_key`, `deepseek_api_key` or `openai_api_key`), `value` | browser-managed credentials only |
 | `remove_credential`, `test_credential` | `name` | remove the browser value / check the effective value against its provider |
-| `begin_twitch_authorization` | `{}` | checks application credentials, stops the old session and returns Twitch's `url`, `expires_in` (300 seconds) |
-| `complete_twitch_authorization` | `callback_url` | authenticated paste completion for this session and the fixed configured redirect, returning no tokens; default local and configured HTTPS modes complete through GET `/oauth/callback` |
+| `begin_twitch_authorization` | `{}` | checks application credentials and returns Twitch's `url`, `expires_in` (300 seconds); the running bot and its saved authorization stay until Twitch returns a code |
+| `complete_twitch_authorization` | `callback_url` | authenticated paste completion for this session and the fixed configured redirect, returning no tokens; stops the old session only to save the new authorization, and a failed exchange keeps the old one; default local and configured HTTPS modes complete through GET `/oauth/callback` |
 | `cancel_twitch_authorization` | `{}` | cancels this session's pending attempt |
 | `get_app_status` | Running, Twitch connection state, session uptime, account/channel and `operation` policy/monitor status | ? |
 | `export_configuration` | optional `channel` (channel settings key; default: the loaded ones) and `sections` (list of `commands`, `triggers`, `announcements`, `filters`, `restrictions`, `limits`, `auto_replies`, `personalities`, `ai`; default: all) | returns `filename` and ZIP `archive_base64` |
@@ -391,13 +400,13 @@ with `{}`.
 | `reset_command_settings`, `remove_builtin_command`, `restore_builtin_command` | `command_name`. Reset accepts `preserve_enabled: true` to keep the enabled state. Factory administrative permission floors remain enforced. | ? |
 | `apply_command_settings`, `reset_all_builtin_commands` | Apply uses the same settings as Save for the session. Reset all restores factory settings and responses and accepts `preserve_enabled: true` to keep each enabled state. | ? |
 | `get_custom_commands` | Commands, allowed template variables and permissions. Optional `creation_order` orders entries created in the profile alongside chat reactions. | ? |
-| `get_announcements`, `save_announcements` | Read: saved schedules plus transient `status` (`next_run_at`, `last_sent_at`, `last_outcome`, `eligible_messages`). Save: complete `announcements` list, at most 50 | each has UUID `id` (null/omitted for new rows), `name` (80 UTF-8 bytes), `enabled`, `messages` (1–30 single lines, 450 UTF-8 bytes each), `message_mode` (`single`/`random`), optional `delivery_mode` (`regular`/`highlighted`, defaults to `regular` for older clients/archives), `interval_seconds` (60–86400), `min_messages` (0–1000), `stream_availability` (`anytime`/`live_only`/`offline_only`). Saved edits restart full intervals; both hosts enforce announcement availability. Highlighted sends use the configured user token and channel accent; 401/403 produce `authorization_required`/`permission_denied`, without Regular fallback. Body limit: 768 KiB. See [announcements](commands.md#scheduled-announcements). |
+| `get_announcements`, `save_announcements` | Read: saved schedules plus transient `status` (`next_run_at`, `last_sent_at`, `last_outcome`, `eligible_messages`) and the list `revision`. Save: complete `announcements` list, at most 50; supply the returned `revision` to reject stale edits | each has UUID `id` (null/omitted for new rows), `name` (80 UTF-8 bytes), `enabled`, `messages` (1–30 single lines, 450 UTF-8 bytes each), `message_mode` (`single`/`random`), optional `delivery_mode` (`regular`/`highlighted`, defaults to `regular` for older clients/archives), `interval_seconds` (60–86400), `min_messages` (0–1000), `stream_availability` (`anytime`/`live_only`/`offline_only`). Saved edits restart full intervals; both hosts enforce announcement availability. Highlighted sends use the configured user token and channel accent; 401/403 produce `authorization_required`/`permission_denied`, without Regular fallback. Body limit: 768 KiB. See [announcements](commands.md#scheduled-announcements). |
 | `save_custom_command` | `command` object in the existing command format: `name`, `enabled`, `responses`, `permission`, `per_user_seconds`, `global_seconds`, `aliases` | an existing `id` edits that command; existing optional response-mode/burst fields are supported |
 | `delete_custom_command` | `identifier` (saved command ID) | ? |
 | `get_ai_status` | AI availability, enablement, memory, model and active personality | ? |
 | `set_ai_enabled`, `set_ai_memory_enabled` | Boolean `enabled` | ? |
 | `get_ai_provider_settings` | Active `provider_id`, selected/fallback models, presets and credential status, no secret values | ? |
-| `get_ai_setup`, `save_ai_setup` | Read: typed primary/fallback selections, connection status, documented capabilities, default shared instructions and retained restrictions. Save: `settings` containing `primary`, nullable `fallback` (each `provider`, `model`, `thinking`, `search`), `cross_provider_acknowledged`, `max_question_length` (1–4000), `max_answer_length` (1–450), nullable `shared_instructions` (empty is deliberate), and `provider_drafts`. Atomic non-secret save | credential operations remain separate. Imported cross-provider routing requires a fresh acknowledgement. |
+| `get_ai_setup`, `save_ai_setup` | Read: typed primary/fallback selections, connection status, documented capabilities, default shared instructions and retained restrictions. Save: `settings` containing `primary`, nullable `fallback` (each `provider`, `model`, `thinking`, `search`), `cross_provider_acknowledged`, `max_question_length` (1–4000), `max_answer_length` (1–450), nullable `shared_instructions` (empty is deliberate), and `provider_drafts`. Atomic non-secret save. `save_ai_shared_instructions` takes `text` and changes only the shared instructions | credential operations remain separate. Imported cross-provider routing requires a fresh acknowledgement. |
 | `get_setup_guide`, `save_setup_guide` | Profile-local dismiss/resume and optional-AI skip preferences. Save requires boolean `dismissed`, `ai_skipped` | this does not configure or authorize Twitch. |
 | `discover_ai_models` | Optional `provider` (otherwise active) | bounded discovery with that provider's configured key, returns `provider_id` and `models`. An empty list is valid; listing does not prove generation/tool access and never changes saved models |
 | `save_ai_connection`, `remove_ai_connection` | Save: optional `connection_id` (omit to add), `provider` (`gemini`, `deepseek`, `openai`, `custom`) for a new one, `label` (40 characters), `api_key` (required for a new hosted provider, empty keeps the saved key), custom only `base_url` and `private_network`. Remove: `connection_id` | at most 20 providers; a key already used by another provider is refused (`ai_connections.duplicate_key`); `private_network` needs `HEETKIT_CUSTOM_AI_PRIVATE_NETWORKS=true` on Server and the [address rules](ai-setup.md#custom-server-addresses-and-private-networks) apply; a new custom host or port removes its key unless one is entered. Keys go to `auth/server_credentials.json` and appear only as status in `get_ai_setup` `providers`. Removing a provider used by the saved setup is allowed; its requests then report the provider as unavailable. `replace_credential` accepts only the fixed names, so it sets the key of the first provider of each type only |
@@ -435,9 +444,9 @@ Playground controls are ephemeral and return promptly; generation runs separatel
 from the serialized HTTP operation lock, with one slot per application and a 60-second
 deadline. The same shared pipeline and applied/saved settings serve Desktop and Server.
 There are no Twitch sends, viewer history/activity writes or command cooldowns.
-Only the initiating bearer can inspect/cancel its current request. Browser logout,
-session expiry or eviction revokes result access and requests cancellation immediately;
-expiry does not require another HTTP request. Direct administrator-bearer tests remain
+Only the initiating bearer can inspect/cancel its current request. Browser logout or
+session expiry revokes result access and requests cancellation immediately.
+Expiry does not require another HTTP request. Direct administrator-bearer tests remain
 owned by that bearer until replaced, explicitly logged out or shut down.
 
 Leaving the AI page requests cancellation. Closing a browser tab without signing out
@@ -612,7 +621,8 @@ plus cancellation grace before the existing bounded core shutdown proceeds.
 Errors use safe fixed text: 400 rejected input/operation, 401 authentication required,
 403 untrusted Host/browser origin, 404 unknown resource, 405 unsupported method,
 413 body limit, 415 content type, 429 request limit, 500 operation/storage failure,
-503 missing/oversized frontend asset, 504 deadline. After a timeout or disconnect, inspect current state before retrying:
+503 missing/oversized frontend asset, 504 deadline (with the operation's own timeout code
+when it has one). A 500 is logged with the operation name and exception type only. After a timeout or disconnect, inspect current state before retrying:
 an operation may already have committed. The token authenticates the administrator;
 it does not defend an exposed service against network denial of service.
 

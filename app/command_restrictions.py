@@ -220,38 +220,63 @@ class CommandRestrictionStore:
             if rules != self._rules:
                 self._save(rules)
 
-    def copy_channel(self, source: str, target: str) -> None:
-        """Replace the target channel's rules with copies of the source channel's rules."""
+    def copy_channel(self, source: str, target: str, publish=None) -> None:
+        """Replace the target channel's rules with copies of the source channel's rules.
+
+        ``publish`` runs after the new policy is validated and before it is written; it
+        returns an undo callable that runs if the write fails, so both change together.
+        """
         with self._lock:
             now = utcnow()
             kept = tuple(rule for rule in self._rules if rule.active(now) and rule.channel_id != target)
-            copies = tuple(replace(rule, id=uuid4().hex, channel_id=target, legacy_ai=False)
+            # An unresolved migrated AI block stays a legacy rule: only those may lack a user ID.
+            copies = tuple(replace(rule, id=uuid4().hex, channel_id=target)
                            for rule in kept if rule.channel_id == source and rule.scope == "channel")
             if len(kept) + len(copies) > MAX_RULES:
                 raise UserError("command_restrictions.most_1000_active_restrictions_supported")
-            self._save((*kept, *copies))
+            rules = (*kept, *copies)
+            encoded = self.encode(rules)
+            undo = publish() if publish is not None else None
+            try:
+                self._write(encoded, rules)
+            except BaseException:
+                if undo is not None:
+                    undo()
+                raise
 
     def remove(self, identifier: object) -> None:
         with self._lock:
             self.get(identifier)
             self._save(tuple(rule for rule in self._rules if rule.id != identifier and rule.active(utcnow())))
 
-    def _save(self, rules: tuple[CommandRestriction, ...]) -> None:
-        def payload(rows):
-            return {"version": 2, "restrictions": [{**asdict(row), "command_ids": list(row.command_ids)} for row in rows]}
-        encoded = json.dumps(payload(rules), ensure_ascii=True, allow_nan=False, indent=2) + "\n"
-        if len(encoded.encode("utf-8")) > MAX_FILE_BYTES:
+    @staticmethod
+    def _payload(rules) -> dict:
+        return {"version": 2, "restrictions": [{**asdict(row), "command_ids": list(row.command_ids)} for row in rules]}
+
+    @classmethod
+    def encode(cls, rules: tuple[CommandRestriction, ...]) -> bytes:
+        """The stored file for ``rules``; raises UserError for what loading would refuse."""
+        for row in cls._payload(rules)["restrictions"]:
+            parse_restriction(row)
+        encoded = (json.dumps(cls._payload(rules), ensure_ascii=True, allow_nan=False, indent=2) + "\n").encode("utf-8")
+        if len(encoded) > MAX_FILE_BYTES:
             raise UserError("command_restrictions.private_restriction_policy_exceeds_storage_limit")
+        return encoded
+
+    def _save(self, rules: tuple[CommandRestriction, ...]) -> None:
+        self._write(self.encode(rules), rules)
+
+    def _write(self, encoded: bytes, rules: tuple[CommandRestriction, ...]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self._path.parent,
+            with tempfile.NamedTemporaryFile(mode="wb", dir=self._path.parent,
                     prefix=f".{self._path.name}.", suffix=".tmp", delete=False) as output:
                 temporary = Path(output.name)
                 output.write(encoded)
                 output.flush()
                 os.fsync(output.fileno())
-            preserve_settings_recovery(self._path, payload(self._rules), version=2)
+            preserve_settings_recovery(self._path, self._payload(self._rules), version=2)
             temporary.replace(self._path)
             self._rules = rules
         finally:

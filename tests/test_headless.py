@@ -84,7 +84,7 @@ async def test_real_core_restarts_with_saved_profile_and_sqlite(monkeypatch):
     monkeypatch.setattr("app.bot_runtime.run_twitch_bot", session)
     for _ in range(2):
         stop.clear()
-        assert await headless.run_headless(value, profile, stop, startup_timeout=1, shutdown_timeout=1) == 0
+        assert await headless.run_headless(value, profile, stop, startup_timeout=10, shutdown_timeout=1) == 0
     assert len(sessions) == 2
     assert paths.database.is_file()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from datetime import timedelta, timezone
 from dataclasses import asdict
@@ -92,19 +93,19 @@ class ApplicationManagement:
         except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError) as error:
             return error_result(error, fallback="management.configuration_rejected_check_zip_format_limits")
 
-    @operation(write=True,
+    @operation(access="read",
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
                validation_failure="webview_host.configuration_transfer_failed_inspect_current_settings")
     async def export_configuration(self, channel: object = None, sections: object = None) -> dict[str, object]:
         return await self._configuration_action("export", channel, sections)
 
-    @operation(write=True, max_body=TRANSFER_BODY,
+    @operation(access="read", max_body=TRANSFER_BODY,
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
                validation_failure="webview_host.configuration_transfer_failed_inspect_current_settings")
     async def preview_configuration_import(self, archive_base64: object) -> dict[str, object]:
         return await self._configuration_action("preview", archive_base64)
 
-    @operation(write=True, max_body=TRANSFER_BODY,
+    @operation(access="admin", max_body=TRANSFER_BODY,
                failure="webview_host.configuration_transfer_failed_inspect_current_settings",
                validation_failure="webview_host.configuration_transfer_failed_inspect_current_settings")
     async def apply_configuration_import(
@@ -112,33 +113,46 @@ class ApplicationManagement:
     ) -> dict[str, object]:
         return await self._configuration_action("apply", archive_base64, preview_token, confirmed, sections)
 
-    @operation("set_ai_memory_enabled", write=True)
+    @operation("set_ai_memory_enabled", access="write")
     async def _save_ai_memory_enabled(self, enabled: bool) -> None:
         """Persist and apply AI memory as one backend-loop transaction."""
         if self._app_settings is not None:
             self._app_settings.update_ai_memory(enabled=enabled)
         self._backend.application.services.runtime_state.set_ai_memory_enabled(enabled)
 
-    @operation(write=True,
+    @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
-    async def _save_ai_memory_limits(self, stored: object, context: object) -> None:
+    async def _save_ai_memory_limits(self, stored: object, context: object) -> dict[str, object]:
         """Persist and prune count settings on the shared backend loop."""
         if self._app_settings is None:
             raise UserRuntimeError("management.profile_settings_not_configured")
-        await self._backend.application.database.configure_memory_limits(stored, context,
-            persist=lambda: self._app_settings.update_ai_memory_limits(stored=stored, context=context))
-        settings = self._backend.application.settings
-        settings.ai_history_max_entries = stored
-        settings.ai_context_max_entries = context
+        app = self._backend.application
+        committed = False
 
-    @operation(write=False)
+        def persist():
+            nonlocal committed
+            saved = self._app_settings.update_ai_memory_limits(stored=stored, context=context).ai
+            app.settings.ai_history_max_entries = saved.history_max_entries
+            app.settings.ai_context_max_entries = saved.context_max_entries
+            committed = True
+
+        try:
+            await app.database.configure_memory_limits(stored, context, persist=persist)
+        except (Exception, asyncio.CancelledError):
+            if not committed:
+                raise
+            # Retention will retry pruning under the already committed policy.
+            return {**self.get_ai_memory_limits(), "pruning_pending": True}
+        return {**self.get_ai_memory_limits(), "pruning_pending": False}
+
+    @operation(access="read")
     def get_ai_memory_limits(self) -> dict[str, object]:
         settings = self._backend.application.settings
         return {"ok": True, "stored": settings.ai_history_max_entries,
                 "context": settings.ai_context_max_entries}
 
-    @operation(write=True,
+    @operation(access="read",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _get_analytics(self, days: int = 7) -> dict[str, object]:
@@ -196,14 +210,14 @@ class ApplicationManagement:
                 "providers": [{"name": name, "metrics": values} for name, values in sorted(providers.items())],
                 **{key: snapshot[key] for key in ("metadata", "enabled", "available", "pending", "dropped", "write_failures")}}
 
-    @operation(write=True,
+    @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _configure_analytics(self, enabled: bool) -> dict[str, object]:
         await self._backend.application.services.analytics.configure(enabled)
         return {"ok": True}
 
-    @operation(write=True,
+    @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _configure_leaderboard_counting(self, enabled: bool) -> dict[str, object]:
@@ -216,7 +230,7 @@ class ApplicationManagement:
         active, _ = twitch.leaderboard_connection() if getattr(twitch, "leaderboards", None) else (None, None)
         return active or verified_user_id(getattr(app.settings, "twitch_channel_user_id", None))
 
-    @operation(write=True,
+    @operation(access="read",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _get_leaderboards(self):
@@ -231,7 +245,7 @@ class ApplicationManagement:
             return {"ok": False, "error_code": "management.twitch_channel_changed_refresh_leaderboards", "error_params": {}}
         return {"ok": True, "leaderboards": snapshot}
 
-    @operation(write=True, passthrough_errors=True,
+    @operation(access="write", passthrough_errors=True,
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _save_leaderboard_settings(self, channel_id, exclusions):
@@ -243,7 +257,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True}
 
-    @operation(write=True,
+    @operation(access="write",
                failure="webview_host.management_operation_unavailable_check_profile_storage",
                validation_failure="webview_host.check_selected_window_confirmation_memory_limits")
     async def _reset_analytics(self, confirmed: bool) -> dict[str, object]:
@@ -252,7 +266,7 @@ class ApplicationManagement:
         await self._backend.application.services.analytics.reset()
         return {"ok": True}
 
-    @operation(write=False)
+    @operation(access="read")
     def get_blocked_ai_users(self) -> dict[str, object]:
         services = self._backend.application.services
         if getattr(services, "command_restrictions", None) is not None:
@@ -285,7 +299,7 @@ class ApplicationManagement:
         return verified_user_id(config.key if config is not None else None) or verified_user_id(
             application.services.settings.twitch_channel_user_id)
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_command_restrictions(self) -> dict[str, object]:
         try:
             services = self._backend.application.services
@@ -303,7 +317,7 @@ class ApplicationManagement:
         except (OSError, ValueError):
             return {"ok": False, "error_code": "management.could_not_load_private_restrictions_check", "error_params": {}}
 
-    @operation(write=True, passthrough_errors=True,
+    @operation(access="write", passthrough_errors=True,
                failure="webview_host.could_not_save_private_restriction_check",
                validation_failure="webview_host.could_not_save_private_restriction_check",
                timeout_failure="webview_host.saving_restriction_timed_out_cancelled_refresh",
@@ -316,6 +330,8 @@ class ApplicationManagement:
             username = normalize_ai_username(data["username"])
             services = self._backend.application.services
             channel_id = self._restriction_channel()
+            config = getattr(self._backend.application, "channel_config", None)
+            original_set = config.key if config is not None else None
             store = services.command_restrictions
             scope = data.get("scope", "channel")
             if scope not in ("channel", "global_ai"):
@@ -331,10 +347,12 @@ class ApplicationManagement:
                     raise UserError("management.configure_verified_numeric_twitch_channel_id")
                 configured_channel = channel_id
                 user_id = await self._resolve_management_user(username, channel_id)
-                if configured_channel != self._restriction_channel():
+                if config is None and configured_channel != self._restriction_channel():
                     raise UserError("management.configured_channel_changed_during_lookup_refresh")
                 if scope == "global_ai":
                     channel_id = None
+            if config is not None and config.key != original_set:
+                raise UserError("management.command_set_changed")
             store.save({**data, "username": username, "scope": scope}, channel_id=channel_id, user_id=user_id,
                        valid_command_ids={command["id"] for command in self._restriction_commands()})
         except ValueError as error:
@@ -356,7 +374,7 @@ class ApplicationManagement:
             raise UserError("management.could_not_resolve_login_verified_twitch")
         return user_id
 
-    @operation(write=True, passthrough_errors=True,
+    @operation(access="read", passthrough_errors=True,
                failure="webview_host.privacy_management_could_not_complete_refresh",
                validation_failure="webview_host.privacy_management_could_not_complete_refresh")
     async def _get_opt_outs(self, query="", offset=0, limit=50) -> dict[str, object]:
@@ -370,7 +388,7 @@ class ApplicationManagement:
         except Exception:
             return {"ok": False, "error_code": "management.could_not_load_opt_outs_check", "error_params": {}}
 
-    @operation(write=True, passthrough_errors=True,
+    @operation(access="write", passthrough_errors=True,
                failure="webview_host.privacy_management_could_not_complete_refresh",
                validation_failure="webview_host.privacy_management_could_not_complete_refresh")
     async def _add_opt_out(self, username: object) -> dict[str, object]:
@@ -386,7 +404,7 @@ class ApplicationManagement:
             return {"ok": False, "error_code": "management.opt_out_could_not_complete_refresh", "error_params": {}}
         return await self._get_opt_outs()
 
-    @operation(write=True, passthrough_errors=True,
+    @operation(access="write", passthrough_errors=True,
                failure="webview_host.privacy_management_could_not_complete_refresh",
                validation_failure="webview_host.privacy_management_could_not_complete_refresh")
     async def _withdraw_opt_out(self, twitch_user_id: object, confirmed: object) -> dict[str, object]:
@@ -400,7 +418,7 @@ class ApplicationManagement:
             return {"ok": False, "error_code": "management.withdrawal_could_not_complete_refresh_retry", "error_params": {}}
         return await self._get_opt_outs()
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def remove_command_restriction(self, restriction_id: object) -> dict[str, object]:
         try:
             self._backend.application.services.command_restrictions.remove(restriction_id)
@@ -410,7 +428,7 @@ class ApplicationManagement:
             return error_result(error)
         return self.get_command_restrictions()
 
-    @operation(write=True)
+    @operation(access="write")
     async def _block_ai_user(self, username: object) -> None:
         username = normalize_ai_username(username)
         services = self._backend.application.services
@@ -427,7 +445,7 @@ class ApplicationManagement:
         if getattr(services, "command_restrictions", None) is not None:
             services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, services.settings.twitch_channel_user_id)
 
-    @operation(write=True)
+    @operation(access="write")
     def unblock_ai_user(self, username: object) -> dict[str, object]:
         try:
             username = normalize_ai_username(username)
@@ -448,7 +466,7 @@ class ApplicationManagement:
             return error_result(error)
         return self.get_blocked_ai_users()
 
-    @operation("update_ai_language_settings", write=True)
+    @operation("update_ai_language_settings", access="write")
     async def _save_ai_response_language(
         self, mode: object, allowed_languages: object, fallback_language: object,
     ) -> None:
@@ -460,7 +478,7 @@ class ApplicationManagement:
         )
         self._backend.application.settings.ai_response_language = updated.ai.response_language
 
-    @operation(write=False)
+    @operation(access="read")
     def get_app_status(self) -> dict[str, object]:
         application = self._backend.application
         runtime_state = application.services.runtime_state
@@ -469,6 +487,7 @@ class ApplicationManagement:
             "running": running,
             "twitch_connected": runtime_state.twitch_connected,
             "twitch_connection_state": runtime_state.twitch_connection_state,
+            "raid_subscription_degraded": runtime_state.raid_subscription_degraded,
             "twitch_recovery": runtime_state.twitch_recovery,
             "uptime_seconds": uptime,
             "channel": application.settings.twitch_channel,
@@ -477,7 +496,7 @@ class ApplicationManagement:
             "account": application.settings.twitch_bot_username,
         }
 
-    @operation(write=False)
+    @operation(access="read")
     def get_about_info(self) -> dict[str, str]:
         return {
             "application_name": APPLICATION_NAME, "application_subtitle": APPLICATION_SUBTITLE,
@@ -487,7 +506,7 @@ class ApplicationManagement:
             "third_party_notices_url": EXTERNAL_LINKS["third_party_notices"],
         }
 
-    @operation(write=False)
+    @operation(access="read")
     def get_commands(self) -> dict[str, object]:
         application = self._backend.application
         runtime_state = application.services.runtime_state
@@ -538,7 +557,7 @@ class ApplicationManagement:
             "commands": commands,
         }
 
-    @operation(write=False)
+    @operation(access="read")
     def get_custom_commands(self) -> dict[str, object]:
         application = self._backend.application
         server = getattr(getattr(getattr(application, "services", None), "runtime_state", None), "server_runtime", False)
@@ -560,11 +579,11 @@ class ApplicationManagement:
         return {"ok": True, "triggers": [trigger.to_json() for trigger in triggers],
                 "revision": trigger_revision(triggers)}
 
-    @operation(write=False)
+    @operation(access="read")
     def get_message_triggers(self) -> dict[str, object]:
         return self._trigger_snapshot(self._backend.application.dispatcher._message_triggers.list())
 
-    @operation(write=True, passthrough_errors=True, max_body=TRIGGERS_BODY)
+    @operation(access="write", passthrough_errors=True, max_body=TRIGGERS_BODY)
     def save_message_triggers(self, triggers: object, revision: str | None = None) -> dict[str, object]:
         try:
             saved = self._backend.application.dispatcher._message_triggers.save(triggers, revision=revision)
@@ -574,17 +593,18 @@ class ApplicationManagement:
             return error_result(error)
         return self._trigger_snapshot(saved)
 
-    @operation(write=False, failure="webview_host.could_not_read_announcement_status")
+    @operation(access="read", failure="webview_host.could_not_read_announcement_status")
     async def _get_announcements(self) -> dict[str, object]:
         scheduler = self._backend.application.announcement_scheduler
-        return {"ok": True, "announcements": scheduler.snapshot()}
+        return {"ok": True, "announcements": scheduler.snapshot(),
+                "revision": self._backend.application.announcements.revision()}
 
-    @operation(write=True, max_body=ANNOUNCEMENTS_BODY,
+    @operation(access="write", max_body=ANNOUNCEMENTS_BODY,
                failure="webview_host.could_not_save_announcements_reopen_commands")
-    async def _save_announcements(self, announcements: object) -> dict[str, object]:
+    async def _save_announcements(self, announcements: object, revision: str) -> dict[str, object]:
         application = self._backend.application
         try:
-            application.announcements.save(announcements)
+            application.announcements.save(announcements, revision=revision)
         except OSError:
             return {"ok": False, "error_code": "management.could_not_save_announcements_check_profile", "error_params": {}}
         except ValueError as error:
@@ -593,7 +613,7 @@ class ApplicationManagement:
         self._logger.info("Announcement settings saved", extra={"event_kind": "settings.announcements"})
         return {"ok": True}
 
-    @operation(write=False)
+    @operation(access="read")
     def get_filters(self) -> dict[str, object]:
         application = self._backend.application
         return get_filter_settings(application.services.filter_manager, application.filters_directory)
@@ -614,7 +634,7 @@ class ApplicationManagement:
             self._backend.application.services.filter_manager, text, source, payload
         )
 
-    @operation(write=True)
+    @operation(access="write")
     def save_custom_command(self, command: object) -> dict[str, object]:
         try:
             if isinstance(command, dict) and "stream_availability" in command and not self._backend.application.services.runtime_state.server_runtime:
@@ -628,7 +648,7 @@ class ApplicationManagement:
         self._logger.info("Custom command saved name=%s", saved.name)
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def delete_custom_command(self, identifier: str) -> dict[str, object]:
         try:
             self._backend.application.custom_commands.delete(identifier)
@@ -692,7 +712,7 @@ class ApplicationManagement:
             parsed_permission,
         )
 
-    @operation(write=True)
+    @operation(access="write")
     def apply_command_settings(
         self,
         command_name: str,
@@ -731,7 +751,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def save_command_settings(
         self,
         command_name: str,
@@ -775,7 +795,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="admin")
     def reset_command_settings(self, command_name: str, preserve_enabled: bool = False) -> dict[str, object]:
         if type(preserve_enabled) is not bool:
             return {"ok": False, "error_code": "management.preserve_enabled_must_be_a_boolean", "error_params": {}}
@@ -817,7 +837,7 @@ class ApplicationManagement:
             raise UserError("management.reactivate_removed_must_be_a_boolean")
         return options
 
-    @operation(write=True)
+    @operation(access="write")
     def remove_builtin_command(self, command_name: str) -> dict[str, object]:
         try:
             self._backend.application.services.runtime_state.remove_builtin_command(command_name)
@@ -830,11 +850,11 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="admin")
     def restore_builtin_command(self, command_name: str) -> dict[str, object]:
         return self.reset_command_settings(command_name)
 
-    @operation(write=True)
+    @operation(access="write")
     def save_builtin_enabled(self, command_name: str, enabled: object) -> dict[str, object]:
         if type(enabled) is not bool:
             return {"ok": False, "error_code": "announcements.enabled_must_be_a_boolean", "error_params": {}}
@@ -851,7 +871,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="admin")
     def reset_all_builtin_commands(self, preserve_enabled: bool = False) -> dict[str, object]:
         if type(preserve_enabled) is not bool:
             return {"ok": False, "error_code": "management.preserve_enabled_must_be_a_boolean", "error_params": {}}
@@ -863,7 +883,7 @@ class ApplicationManagement:
             return {"ok": False, "error_code": "management.could_not_restore_factory_command_settings", "error_params": {}}
         return {"ok": True}
 
-    @operation(write=False)
+    @operation(access="read")
     def get_ai_status(self) -> dict[str, object]:
         application = self._backend.application
         runtime_state = application.services.runtime_state
@@ -878,7 +898,7 @@ class ApplicationManagement:
                       else getattr(application.settings, provider_type(application.settings.ai_provider) + "_model")),
         }
 
-    @operation(write=False)
+    @operation(access="read")
     def get_personalities(self) -> dict[str, object]:
         runtime_state = self._backend.application.services.runtime_state
         current, saved = runtime_state.get_personality_settings_snapshot()
@@ -903,7 +923,7 @@ class ApplicationManagement:
             ],
         }
 
-    @operation(write=True)
+    @operation(access="write")
     def apply_profile_instructions(self, prompt: object) -> dict[str, object]:
         try:
             self._backend.application.services.runtime_state.apply_profile_instructions(prompt)
@@ -912,7 +932,7 @@ class ApplicationManagement:
         self._log_profile_instructions_action("apply")
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def save_profile_instructions(self, prompt: object) -> dict[str, object]:
         try:
             self._backend.application.services.runtime_state.save_profile_instructions(prompt)
@@ -924,7 +944,7 @@ class ApplicationManagement:
         self._log_profile_instructions_action("save")
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def reset_profile_instructions(self) -> dict[str, object]:
         try:
             self._backend.application.services.runtime_state.reset_profile_instructions()
@@ -952,7 +972,7 @@ class ApplicationManagement:
             raise UserError("announcements.enabled_must_be_a_boolean")
         return enabled
 
-    @operation(write=True)
+    @operation(access="write")
     def set_ai_enabled(self, enabled: object) -> dict[str, object]:
         try:
             parsed_enabled = self._validate_toggle(enabled)
@@ -975,7 +995,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def apply_personality(self, personality: object, prompt: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -997,7 +1017,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def create_personality(self, name: object, prompt: object) -> dict[str, object]:
         try:
             name = self._backend.application.services.runtime_state.create_ai_personality(name, prompt)
@@ -1008,7 +1028,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True, "name": name}
 
-    @operation(write=True)
+    @operation(access="write")
     def rename_personality(self, personality: object, name: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -1021,7 +1041,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True, "name": name}
 
-    @operation(write=True)
+    @operation(access="write")
     def delete_personality(self, personality: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -1034,7 +1054,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def set_active_personality(self, personality: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -1047,7 +1067,7 @@ class ApplicationManagement:
             return error_result(error)
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def save_personality(self, personality: object, prompt: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -1072,7 +1092,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=True)
+    @operation(access="write")
     def reset_personality(self, personality: object) -> dict[str, object]:
         try:
             if not isinstance(personality, str):
@@ -1096,7 +1116,7 @@ class ApplicationManagement:
         )
         return {"ok": True}
 
-    @operation(write=False)
+    @operation(access="read")
     def get_ai_language_settings(self) -> dict[str, object]:
         language = self._backend.application.settings.ai_response_language
         return {
@@ -1108,7 +1128,7 @@ class ApplicationManagement:
             "active_policy": build_response_language_instruction(language),
         }
 
-    @operation(write=False)
+    @operation(access="read")
     def get_ai_provider_settings(self, provider: object = None) -> dict[str, object]:
         if self._app_settings is None:
             return {"ok": False, "error_code": "management.desktop_settings_not_configured", "error_params": {}}
@@ -1157,7 +1177,7 @@ class ApplicationManagement:
         order = list(AI_PROVIDERS)
         return sorted(items, key=lambda item: order.index(item["type"]))
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_ai_setup(self) -> dict[str, object]:
         from app.config.ai_setup import effective_ai_setup
         from app.config.ai_capabilities import KNOWN_MODELS, model_capabilities
@@ -1176,7 +1196,7 @@ class ApplicationManagement:
                 "default_shared_instructions": SHARED_AI_INSTRUCTIONS,
                 "retained_restrictions": "Local request and full-output checks remain enabled: prompt/secret extraction, sexual or fetish content, abuse of minors or protected traits, self-harm, threats/harassment/private data, restricted real-world political/violent events and illegal-substance instructions may be blocked. Profile filters, language policy, transport limits and provider policies also apply. Editing the shared text does not disable these checks."}
 
-    @operation(write=True, passthrough_errors=True, max_body=AI_SETUP_BODY, failure="webview_host.could_not_save_ai_setup_reload")
+    @operation(access="write", passthrough_errors=True, max_body=AI_SETUP_BODY, failure="webview_host.could_not_save_ai_setup_reload")
     async def _save_ai_setup(self, settings: object) -> dict[str, object]:
         try:
             updated = self._app_settings.update_ai_setup(settings)
@@ -1189,7 +1209,15 @@ class ApplicationManagement:
         self._logger.info("AI setup saved", extra={"event_kind": "settings.ai", "event_action": "save"})
         return {"ok": True}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True, max_body=AI_SETUP_BODY, failure="webview_host.could_not_save_ai_setup_reload")
+    async def _save_ai_shared_instructions(self, text: object) -> dict[str, object]:
+        """Change only the shared instructions; a provider or model saved meanwhile stays."""
+        from app.config.ai_setup import effective_ai_setup
+        current = asdict(effective_ai_setup(self._backend.application.settings))
+        result = await self._save_ai_setup({**current, "shared_instructions": text})
+        return self.get_ai_setup() if result["ok"] else result
+
+    @operation(access="admin", passthrough_errors=True)
     async def save_ai_connection(self, connection_id: object = None, provider: object = None, label: object = "",
                                  api_key: object = None, base_url: object = None,
                                  private_network: object = False) -> dict[str, object]:
@@ -1231,12 +1259,23 @@ class ApplicationManagement:
                 if any(other != connection_id and credentials.effective_value(credentials.ai_key_name(other)) == entered
                        for other in listed):
                     raise UserError("ai_connections.duplicate_key")
+                previous_key = credentials.effective_value(name)
                 credentials.replace(name, entered)
-            elif existing is None or (kind == "custom" and existing["base_url"]
-                    and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
-                # A new connection never inherits a leftover key; a new custom origin drops the old one.
-                key_removed = credentials.remove(name) and existing is not None
-            self._app_settings.save_ai_connection(connection)
+                try:
+                    self._app_settings.save_ai_connection(connection)
+                except BaseException:
+                    # The new key must never be published with the old address (or the reverse).
+                    if previous_key:
+                        credentials.replace(name, previous_key)
+                    else:
+                        credentials.remove(name)
+                    raise
+            else:
+                if existing is None or (kind == "custom" and existing["base_url"]
+                        and custom_base_url_origin(existing["base_url"]) != custom_base_url_origin(connection.base_url)):
+                    # A new connection never inherits a leftover key; a new custom origin drops the old one.
+                    key_removed = credentials.remove(name) and existing is not None
+                self._app_settings.save_ai_connection(connection)
         except ValueError as error:
             return error_result(error)
         finally:
@@ -1244,7 +1283,7 @@ class ApplicationManagement:
         self._logger.info("AI provider saved", extra={"event_kind": "settings.ai", "event_action": "save"})
         return {"ok": True, "id": connection_id, "key_removed": key_removed}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="admin", passthrough_errors=True)
     async def remove_ai_connection(self, connection_id: object) -> dict[str, object]:
         credentials = self._credential_manager
         if credentials is None:
@@ -1284,7 +1323,7 @@ class ApplicationManagement:
             names.setdefault(settings.twitch_channel_user_id, settings.twitch_channel)
         return names
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_command_sets(self) -> dict[str, object]:
         config = self._backend.application.channel_config
         names = self._command_set_names()
@@ -1297,7 +1336,7 @@ class ApplicationManagement:
             raise UserError("management.unknown_command_set")
         return key
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def select_command_set(self, key: object) -> dict[str, object]:
         try:
             self._backend.application.load_command_set(self._command_set_key(key))
@@ -1307,9 +1346,12 @@ class ApplicationManagement:
             return error_result(error)
         return self.get_command_sets()
 
-    @operation(write=True, passthrough_errors=True)
-    def copy_command_set(self, target: object, confirmed: object) -> dict[str, object]:
-        """Replace another channel's set with the loaded one; the replaced set is backed up."""
+    @operation(access="write", passthrough_errors=True)
+    def copy_command_set(self, target: object, confirmed: object, source: str) -> dict[str, object]:
+        """Replace another channel's set with the loaded one; the replaced set is backed up.
+
+        ``source`` is the set the user confirmed; a switch since then refuses the copy.
+        """
         config = self._backend.application.channel_config
         try:
             target = self._command_set_key(target)
@@ -1318,17 +1360,24 @@ class ApplicationManagement:
             if confirmed is not True:
                 raise UserError("management.confirm_command_set_copy")
             with config.lock:
-                copy_channel_set(config.root.parent, config.key, target)
+                if source != config.key:
+                    raise UserError("management.command_set_changed_review_copy")
+                def copy_set():
+                    return copy_channel_set(config.root.parent, config.key, target)
                 # Blocked users travel with the set; rules for all channels need no copy.
+                # The new rules are validated first and the set comes back if they cannot be saved.
                 if verified_user_id(config.key) and verified_user_id(target):
-                    self._backend.application.services.command_restrictions.copy_channel(config.key, target)
+                    self._backend.application.services.command_restrictions.copy_channel(
+                        config.key, target, publish=copy_set)
+                else:
+                    copy_set()
         except OSError:
             return {"ok": False, "error_code": "management.could_not_copy_command_set", "error_params": {}}
         except ValueError as error:
             return error_result(error)
         return self.get_command_sets()
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_auto_replies(self) -> dict[str, object]:
         app = self._backend.application
         with app.channel_config.lock:
@@ -1336,7 +1385,7 @@ class ApplicationManagement:
             settings = app.dispatcher.auto_replies.settings.model_dump()
         return {"ok": True, "command_set": key, "name": self._command_set_names().get(key, ""), "settings": settings}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def save_auto_replies(self, settings: object) -> dict[str, object]:
         app = self._backend.application
         controller = app.dispatcher.auto_replies
@@ -1351,21 +1400,21 @@ class ApplicationManagement:
             return error_result(error)
         return self.get_auto_replies()
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_reply_interval(self) -> dict[str, object]:
         return {"ok": True, "seconds": self._backend.application.limits.reply_interval_seconds}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def set_reply_interval(self, seconds: object) -> dict[str, object]:
         """Save to the loaded channel set, then apply to the limiter that spaces every bot message."""
         limits = self._save_limits(seconds, _UNCHANGED, "management.could_not_save_reply_interval")
         return limits if isinstance(limits, dict) else {"ok": True, "seconds": limits.reply_interval_seconds}
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_cooldown_priority(self) -> dict[str, object]:
         return {"ok": True, "roles": asdict(self._backend.application.limits.cooldown_priority)}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def set_cooldown_priority(self, roles: object) -> dict[str, object]:
         """Save to the loaded channel set, then apply to the dispatcher's live settings."""
         limits = self._save_limits(_UNCHANGED, roles, "management.could_not_save_cooldown_priority")
@@ -1387,12 +1436,12 @@ class ApplicationManagement:
             return error_result(error)
         return limits
 
-    @operation(write=False, passthrough_errors=True)
+    @operation(access="read", passthrough_errors=True)
     def get_setup_guide(self) -> dict[str, object]:
         ai = self._app_settings.snapshot().ai
         return {"ok": True, "dismissed": ai.setup_guide_dismissed, "ai_skipped": ai.setup_guide_ai_skipped}
 
-    @operation(write=True, passthrough_errors=True)
+    @operation(access="write", passthrough_errors=True)
     def save_setup_guide(self, dismissed: object, ai_skipped: object) -> dict[str, object]:
         try:
             self._app_settings.update_setup_guide(dismissed, ai_skipped)

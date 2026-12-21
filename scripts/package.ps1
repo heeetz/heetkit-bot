@@ -80,6 +80,7 @@ if (-not $stagingDirectory.StartsWith($temporaryRoot, [StringComparison]::Ordina
     throw "Refusing to create a staging directory outside the system temporary directory."
 }
 
+$partialOutput = $null
 try {
     New-Item -ItemType Directory -Path $stagingDirectory | Out-Null
 
@@ -128,13 +129,16 @@ try {
     }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
+    # Build beside the destination and move it in without overwriting, so a failure
+    # never deletes an archive another run created at the same path.
+    $partialOutput = "$resolvedOutput.$([guid]::NewGuid().ToString('N')).partial"
     [IO.Compression.ZipFile]::CreateFromDirectory(
         $stagingDirectory,
-        $resolvedOutput,
+        $partialOutput,
         [IO.Compression.CompressionLevel]::Optimal,
         $false
     )
-    $archive = [IO.Compression.ZipFile]::OpenRead($resolvedOutput)
+    $archive = [IO.Compression.ZipFile]::OpenRead($partialOutput)
     try {
         $archiveEntries = @(
             $archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/").TrimEnd("/") }
@@ -153,11 +157,12 @@ try {
     } finally {
         $archive.Dispose()
     }
+    [IO.File]::Move($partialOutput, $resolvedOutput)
 
     Write-Host "Created developer source archive (not an application release): $resolvedOutput"
 } catch {
-    if (Test-Path -LiteralPath $resolvedOutput) {
-        Remove-Item -LiteralPath $resolvedOutput -Force
+    if ($partialOutput -and (Test-Path -LiteralPath $partialOutput)) {
+        Remove-Item -LiteralPath $partialOutput -Force
     }
     throw
 } finally {

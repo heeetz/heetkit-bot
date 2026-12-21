@@ -1,13 +1,17 @@
 """Focused migration and reset behavior for the platform runtime root."""
 
 import json
+import shutil
 from pathlib import Path
+
+import pytest
 
 from sqlalchemy.engine import make_url
 
 from app.app_settings import AppSettingsStore
 from app.config_file import LEGACY_FILES, ConfigFile
 from app.custom_commands import CustomCommandStore
+from app.errors import UserError
 from app.channel_sets import CHANNELS_DIR, UNASSIGNED, prepare_channel_set
 from app.runtime_paths import DEFAULT_FILTERS, DEFAULT_TRIGGERS, RuntimePaths, prepare_runtime_data
 from app.runtime_state import RuntimeState
@@ -123,7 +127,51 @@ def test_profile_wide_commands_and_filters_move_into_the_channel_set_once(tmp_pa
 
     prepare_channel_set(paths.config, "200")
     assert list(paths.config.glob("backup-channels*")) == [backup]
+    assert not (channel / "filters.migrating").exists()
     assert json.loads((channel / "config.json").read_text(encoding="utf-8")) == moved
+
+
+def test_interrupted_filter_move_is_redone_on_the_next_start(tmp_path: Path, monkeypatch) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    paths.filters.mkdir()
+    for name in ("blocked_words.txt", "blocked_phrases.txt"):
+        (paths.filters / name).write_text(f"own {name}\n", encoding="utf-8")
+    copytree = shutil.copytree
+    def interrupted(source, destination, **kwargs):
+        if CHANNELS_DIR not in Path(destination).parts:
+            return copytree(source, destination, **kwargs)
+        Path(destination).mkdir(parents=True)
+        shutil.copy2(Path(source) / "blocked_words.txt", destination)
+        raise OSError("power loss")
+    monkeypatch.setattr(shutil, "copytree", interrupted)
+    with pytest.raises(OSError):
+        prepare_channel_set(paths.config, "200")
+    monkeypatch.setattr(shutil, "copytree", copytree)
+    prepare_channel_set(paths.config, "200")
+    filters = paths.config / CHANNELS_DIR / "200" / "filters"
+    assert (filters / "blocked_phrases.txt").read_text(encoding="utf-8") == "own blocked_phrases.txt\n"
+    assert not paths.filters.exists()
+
+
+@pytest.mark.parametrize("filters_only", [False, True])
+def test_future_profile_is_refused_before_migration(tmp_path: Path, filters_only) -> None:
+    paths = RuntimePaths(tmp_path / "profile")
+    prepare_runtime_data("sqlite+aiosqlite:///:memory:", paths=paths)
+    document = {"schema_version": 99}
+    if filters_only:
+        paths.filters.mkdir(exist_ok=True)
+        (paths.filters / "blocked_patterns.txt").write_bytes(b"rule")
+    else:
+        document["commands"] = {"ping": {"enabled": False}}
+    paths.config_file.write_text(json.dumps(document), encoding="utf-8")
+    original = paths.config_file.read_bytes()
+    with pytest.raises(UserError):
+        prepare_channel_set(paths.config, "200")
+    assert paths.config_file.read_bytes() == original
+    if filters_only:
+        assert (paths.filters / "blocked_patterns.txt").read_bytes() == b"rule"
+    assert not (paths.config / CHANNELS_DIR / "200").exists()
 
 
 def test_first_channel_takes_the_unassigned_set_and_another_starts_from_defaults(tmp_path: Path) -> None:

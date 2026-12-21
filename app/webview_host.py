@@ -360,7 +360,7 @@ class DesktopOperations(ApplicationManagement):
         self._prepared_update: Path | None = None
         self._update_progress: dict[str, object] = {}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_desktop_startup(self) -> dict[str, object]:
         if self._relaunch_ready is not None:
             try:
@@ -406,7 +406,7 @@ class DesktopOperations(ApplicationManagement):
             )
             raise BridgeOperationTimedOut(operation) from error
 
-    @operation(write=True, hosts=(DESKTOP,), failure="webview_host.configuration_transfer_failed_inspect_current_settings")
+    @operation(access="read", hosts=(DESKTOP,), failure="webview_host.configuration_transfer_failed_inspect_current_settings")
     def export_configuration(self, channel: object = None, sections: object = None) -> dict[str, object]:
         # pywebview deliberately disables browser downloads. Use a native Save
         # dialog for this explicit action instead of enabling arbitrary downloads.
@@ -465,7 +465,7 @@ class DesktopOperations(ApplicationManagement):
             )
 
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def block_ai_user(self, username: object) -> dict[str, object]:
         try:
             self._wait_for_backend(
@@ -487,11 +487,11 @@ class DesktopOperations(ApplicationManagement):
             return {"ok": False, "error_code": "webview_host.could_not_save_ai_user_block", "error_params": {}}
         return self.get_blocked_ai_users()
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_profile_info(self) -> dict[str, str]:
         return {"path": str(self._profile_root)}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def check_for_updates(self) -> dict[str, object]:
         if not self._desktop_operation.acquire(blocking=False):
             return {"ok": False, "current_version": application_version(), "error_code": "webview_host.desktop_update_already_progress", "error_params": {}}
@@ -550,11 +550,11 @@ class DesktopOperations(ApplicationManagement):
             self._prepared_update = None
         self._update_progress = {}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_desktop_update_progress(self) -> dict[str, object]:
         return self._update_progress
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="admin", hosts=(DESKTOP,))
     def prepare_desktop_update(self, version: object) -> dict[str, object]:
         if not self._desktop_operation.acquire(blocking=False):
             return {"ok": False, "error_code": "webview_host.desktop_update_restart_already_progress", "error_params": {}}
@@ -591,11 +591,11 @@ class DesktopOperations(ApplicationManagement):
                 self._update_progress = {}
             self._desktop_operation.release()
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="admin", hosts=(DESKTOP,))
     def finish_desktop_update(self, version: object) -> dict[str, object]:
         return self._schedule_desktop_relaunch(version, update_requested=True)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def restart_desktop(self) -> dict[str, object]:
         return self._schedule_desktop_relaunch()
 
@@ -630,7 +630,7 @@ class DesktopOperations(ApplicationManagement):
         finally:
             self._desktop_operation.release()
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def open_profile_folder(self) -> dict[str, object]:
         """Open only this desktop's selected profile, never a frontend-supplied path."""
         try:
@@ -651,7 +651,7 @@ class DesktopOperations(ApplicationManagement):
             return {"ok": False, "error_code": "webview_host.could_not_open_profile_folder_system", "error_params": {}}
         return {"ok": True}
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def open_external_link(self, destination: object) -> dict[str, object]:
         if not isinstance(destination, str) or destination not in (*EXTERNAL_LINKS, "twitch_authorization"):
             return {"ok": False, "error_code": "webview_host.external_link_not_available", "error_params": {}}
@@ -672,14 +672,10 @@ class DesktopOperations(ApplicationManagement):
         return {"ok": True}
 
 
-    def _filter_action(self, payload: object, *, save: bool) -> dict[str, object]:
+    async def _filter_action(self, payload: object, *, save: bool) -> dict[str, object]:
         action = "save" if save else "apply"
         try:
-            self._wait_for_backend(
-                self._change_filters(payload, save=save),
-                operation=f"{action} filters",
-                timeout=BRIDGE_SETTINGS_TIMEOUT_SECONDS,
-            )
+            await self._change_filters(payload, save=save)
         except FilterValidationError as error:
             return {
                 **error_result(error),
@@ -687,22 +683,22 @@ class DesktopOperations(ApplicationManagement):
             }
         except ValueError as error:
             return error_result(error)
-        except (OSError, BridgeOperationTimedOut):
+        except OSError:
             self._logger.exception("Could not %s filters", action)
             return {"ok": False, "error_code": "webview_host.could_not_filters", "error_params": {"action": str(action)}}
         self._logger.info("Global filters %s", "saved" if save else "applied")
         return {"ok": True}
 
-    @operation(write=True, hosts=(DESKTOP,))
-    def apply_filters(self, payload: object) -> dict[str, object]:
-        return self._filter_action(payload, save=False)
+    @operation(access="write", hosts=(DESKTOP,))
+    async def apply_filters(self, payload: object) -> dict[str, object]:
+        return await self._filter_action(payload, save=False)
 
-    @operation(write=True, hosts=(DESKTOP,))
-    def save_filters(self, payload: object) -> dict[str, object]:
-        return self._filter_action(payload, save=True)
+    @operation(access="write", hosts=(DESKTOP,))
+    async def save_filters(self, payload: object) -> dict[str, object]:
+        return await self._filter_action(payload, save=True)
 
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def test_filters(
         self, text: object, source: object, payload: object = None
     ) -> dict[str, object]:
@@ -723,22 +719,22 @@ class DesktopOperations(ApplicationManagement):
             return {"ok": False, "error_code": "webview_host.filter_test_timed_out_try_again", "error_params": {}}
 
 
-    @operation(write=True, hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
+    @operation(access="write", hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
                timeout_failure="webview_host.playground_control_timed_out_try_again")
     async def start_ai_playground(self, prompt: object) -> dict[str, object]:
         return self._backend.application.ai_playground.start(prompt)
 
-    @operation(write=True, hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
+    @operation(access="read", hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
                timeout_failure="webview_host.playground_control_timed_out_try_again")
     async def get_ai_playground_result(self, request_id: object) -> dict[str, object]:
         return self._backend.application.ai_playground.get(request_id)
 
-    @operation(write=True, hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
+    @operation(access="write", hosts=(DESKTOP,), failure="ai_playground.playground_unavailable_try_again",
                timeout_failure="webview_host.playground_control_timed_out_try_again")
     async def cancel_ai_playground(self, request_id: object) -> dict[str, object]:
         return self._backend.application.ai_playground.cancel(request_id)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def set_ai_memory_enabled(self, enabled: object) -> dict[str, object]:
         try:
             parsed_enabled = self._validate_toggle(enabled)
@@ -772,13 +768,13 @@ class DesktopOperations(ApplicationManagement):
         return {"ok": True}
 
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_interface_language(self) -> dict[str, object]:
         if self._app_settings is None:
             return {"ok": True, "language": DEFAULT_INTERFACE_LANGUAGE}
         return {"ok": True, "language": self._app_settings.snapshot().interface.language}
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def set_interface_language(self, language: object) -> dict[str, object]:
         if self._app_settings is None:
             return {"ok": False, "error_code": "management.desktop_settings_not_configured", "error_params": {}}
@@ -793,7 +789,7 @@ class DesktopOperations(ApplicationManagement):
             refresh()
         return {"ok": True}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_app_settings(self) -> dict[str, object]:
         if self._app_settings is None:
             return {"ok": False, "error_code": "management.desktop_settings_not_configured", "error_params": {}}
@@ -809,7 +805,7 @@ class DesktopOperations(ApplicationManagement):
             },
         }
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def update_app_settings(
         self,
         start_minimized: object,
@@ -840,11 +836,11 @@ class DesktopOperations(ApplicationManagement):
         )
         return {"ok": True}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_twitch_settings(self) -> dict[str, object]:
         return self._twitch_setup.desktop_get_twitch_settings()
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="admin", hosts=(DESKTOP,))
     def update_twitch_settings(
         self,
         target_channel: object,
@@ -864,12 +860,12 @@ class DesktopOperations(ApplicationManagement):
     def _twitch_cleanup_requires_restart(self) -> bool:
         return self._twitch_setup.cleanup_requires_restart()
 
-    @operation(write=False, hosts=(DESKTOP,), failure="twitch_setup.lookup_failed",
+    @operation(access="read", hosts=(DESKTOP,), failure="twitch_setup.lookup_failed",
                timeout_failure="twitch_setup.lookup_failed")
     async def lookup_twitch_user_ids(self, client_id: object, logins: object) -> dict[str, object]:
         return await self._twitch_setup.lookup_user_ids(client_id=client_id, logins=logins)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def save_twitch_preset(
         self,
         preset_id: object,
@@ -880,15 +876,15 @@ class DesktopOperations(ApplicationManagement):
         return self._twitch_setup.desktop_save_twitch_preset(
             preset_id, display_name, target_channel, target_channel_user_id)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def delete_twitch_preset(self, preset_id: object) -> dict[str, object]:
         return self._twitch_setup.desktop_delete_twitch_preset(preset_id)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def reconnect_twitch(self) -> dict[str, object]:
         return self._twitch_setup.desktop_reconnect_twitch()
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def update_ai_language_settings(
         self, mode: object, allowed_languages: object, fallback_language: object,
     ) -> dict[str, object]:
@@ -913,7 +909,7 @@ class DesktopOperations(ApplicationManagement):
         return {"ok": True}
 
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def discover_ai_models(self, provider: object = None) -> dict[str, object]:
         from app.config.ai_models import validate_ai_provider
         from app.services.ai_provider import AIModelDiscoveryError
@@ -943,34 +939,34 @@ class DesktopOperations(ApplicationManagement):
             return {"ok": False, "error_code": "webview_host.could_not_discover_ai_models", "error_params": {}}
         return {"ok": True, "models": models, "provider_id": selected}
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_credentials(self) -> dict[str, object]:
         return self._twitch_setup.desktop_get_credentials()
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="admin", hosts=(DESKTOP,))
     def replace_credential(self, name: object, value: object) -> dict[str, object]:
         return self._twitch_setup.desktop_replace_credential(name, value)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="admin", hosts=(DESKTOP,))
     def remove_credential(self, name: object) -> dict[str, object]:
         return self._twitch_setup.desktop_remove_credential(name)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def test_credential(self, name: object) -> dict[str, object]:
         return self._twitch_setup.desktop_test_credential(name)
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_recent_logs(self, after_id: int = 0, limit: int = 200, snapshot: bool = False) -> dict[str, object]:
         safe_after_id = after_id if type(after_id) is int and after_id >= 0 else 0
         safe_limit = limit if type(limit) is int else 200
         safe_limit = min(200, max(1, safe_limit))
         return self._log_buffer.activity(after_id=safe_after_id, limit=safe_limit, snapshot=snapshot is True and safe_after_id == 0)
 
-    @operation(write=False, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def get_recent_commands(self) -> dict[str, object]:
         return {"ok": True, "entries": self._log_buffer.recent_commands()}
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="read", hosts=(DESKTOP,))
     def export_activity(self, entry_ids: object) -> dict[str, object]:
         """Save only retained events selected by the confirmed view, via a native dialog."""
         import json
@@ -1007,7 +1003,7 @@ class DesktopOperations(ApplicationManagement):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def start_bot(self) -> dict[str, object]:
         if self._app_settings is not None and self._twitch_setup_requires_restart(
             self._app_settings.snapshot().twitch
@@ -1043,7 +1039,7 @@ class DesktopOperations(ApplicationManagement):
         self._save_paused(False)
         return {"ok": True, "changed": started}
 
-    @operation(write=True, hosts=(DESKTOP,))
+    @operation(access="write", hosts=(DESKTOP,))
     def stop_bot(self) -> dict[str, object]:
         try:
             stopped = self._wait_for_backend(
@@ -1096,7 +1092,7 @@ class WebUIBridge(DesktopOperations):
             return error_result(error)
         try:
             method = getattr(self, operation.attribute)
-            result = method(**arguments)
+            result = operation.invoke(method, arguments, self)
             if isawaitable(result):
                 result = self._wait_for_backend(result, operation=name, timeout=operation.timeout)
             return result if isinstance(result, dict) else {"ok": True}

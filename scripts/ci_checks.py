@@ -36,10 +36,11 @@ BROWSER_AREAS = (
      "components/CommandRestrictions.tsx components/OptOutManagement.tsx i18n/commands.ts",
      "browser-commands browser-announcements browser-analytics"),
     ("pages/AnalyticsPage.tsx pages/analytics.css i18n/analytics.ts", "browser-analytics"),
-    ("pages/FiltersPage.tsx i18n/filters.ts", "browser-filters"),
+    # browser-server covers the real Server persistence of Filters and Settings.
+    ("pages/FiltersPage.tsx i18n/filters.ts", "browser-filters browser-server"),
     ("pages/SettingsPage.tsx components/ConfigurationTransfer.tsx components/SetupChecklist.tsx "
      "components/TwitchSecretField.tsx components/TwitchSetupInstructions.tsx components/settings-layout.css i18n/settings.ts",
-     "browser-settings browser-configuration-transfer desktop-startup"),
+     "browser-settings browser-configuration-transfer desktop-startup browser-server"),
     ("pages/AboutPage.tsx i18n/about.ts", "about browser-about"),
 )
 PAGE_INTEGRATION_TESTS = "browser-management browser-i18n browser-dashboard"
@@ -281,15 +282,23 @@ def check_inputs(root: Path = ROOT, *, metadata_only: bool = False) -> None:
 
 
 def browser_command(files: list[str] | None, shard: str = "") -> list[str]:
+    def file_pattern(name: str) -> str:
+        return r"[/\\]".join(map(re.escape, name.split("/"))) + "$"
+
     if files == []:
         raise ValueError("An empty browser selection cannot run")
-    filters = [r"[/\\]".join(map(re.escape, name.split("/"))) + "$" for name in sorted(set(files or []))]
+    filters = [file_pattern(name) for name in sorted(set(files or []))]
     sharding = []
     if shard:
         if not re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", shard) or int(shard.split("/")[0]) > int(shard.split("/")[1]):
             raise ValueError("Expected a browser shard such as 1/3")
         if shard != "1/1":
             sharding = [f"--shard={shard}"]
+            # Shard only the tests that don't need the Windows runtime.
+            if files is None:
+                filters = [rf"^(?!.*[/\\]{file_pattern(SERVER_TEST)}).*"]
+            elif SERVER_TEST in files:
+                filters.remove(file_pattern(SERVER_TEST))
     return ["node", "node_modules/@playwright/test/cli.js", "test", "--reporter=line,junit", "--workers=2",
             "--trace=retain-on-failure", *sharding, *filters]
 
@@ -377,8 +386,12 @@ def main() -> int:
             if plan.orchestration:
                 summary("- Orchestration tests: " + ("included in the Python suite" if plan.reasons["python"] else "focused input job"))
     elif args.mode == "browser":
-        return subprocess.call(browser_command(json.loads(os.environ["BROWSER_FILES"]), os.environ.get("BROWSER_SHARD", "")),
-                               cwd=ROOT / "frontend")
+        files = json.loads(os.environ["BROWSER_FILES"])
+        shard = os.environ.get("BROWSER_SHARD", "")
+        result = subprocess.call(browser_command(files, shard), cwd=ROOT / "frontend")
+        if not result and shard.startswith("1/") and shard != "1/1" and (files is None or SERVER_TEST in files):
+            return subprocess.call(browser_command([SERVER_TEST]), cwd=ROOT / "frontend")
+        return result
     elif args.mode == "inputs":
         check_inputs(metadata_only=args.metadata_only)
     elif args.mode == "frontend-output":

@@ -62,8 +62,10 @@ export default function AIMemoryLimits({ active, toggle, onDirty }: {
     try {
       const result = await (await waitForBridge()).save_ai_memory_limits(n, m)
       if (!result.ok) throw new Error(result.error || text.saveFailed)
-      setSaved([n, m])
-      setNotice(text.saved)
+      setSaved([result.stored, result.context])
+      setStored(String(result.stored))
+      setContext(String(result.context))
+      setNotice(result.pruning_pending ? text.pruningPending : text.saved)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : text.saveFailed)
     } finally {

@@ -116,6 +116,7 @@ class AutoReplies:
         self._lines: dict[str, deque[_BufferedLine]] = {}
         self._sent: dict[str, deque[tuple[str | None, str]]] = {}
         self._completed: dict[str, deque[float]] = defaultdict(deque)
+        self._delivery: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: dict[str, asyncio.Event] = {}
         self._pending: dict[str, tuple[str, asyncio.Task]] = {}
         self._disabled = 0
@@ -147,7 +148,14 @@ class AutoReplies:
         for channel, lines in self._lines.items():
             self._lines[channel] = deque((line for line in lines if line[1] != user_id), maxlen=lines.maxlen)
 
-    def note_ask(self, context: "CommandContext", question: str, answer: str, outgoing: str) -> None:
+    async def send_ask(self, context: "CommandContext", question: str, answer: str, outgoing: str) -> bool:
+        async with self._delivery[context.message.channel_id]:
+            if not await context.send_reply(outgoing):
+                return False
+            self._note_ask(context, question, answer, outgoing)
+            return True
+
+    def _note_ask(self, context: "CommandContext", question: str, answer: str, outgoing: str) -> None:
         """Count a delivered !ask answer toward the auto-reply budget and keep it as chat context."""
         message, settings = context.message, self.settings
         channel = message.channel_id
@@ -193,8 +201,11 @@ class AutoReplies:
                 parent = ChatLine(login, body[:limit], is_parent=True)
 
         # A viewer can opt out while the parent lookup is in flight.
+        # Filters may have changed since a line was buffered.
         lines = [ChatLine(line.login, line.text[:limit]) for _, uid, line in previous
-                 if not self._excluded(context, uid, line.login)]
+                 if not self._excluded(context, uid, line.login)
+                 and services.filter_manager.evaluate_message(line.text).allowed
+                 and services.ai_request_policy.check(line.text) == PolicyDecision.ALLOW]
         if parent:
             if lines and lines[-1] == ChatLine(parent.login, parent.text):
                 lines.pop()
@@ -313,16 +324,15 @@ class AutoReplies:
             if direct:
                 self._defer(context, line, trigger)
             return False
-        if pending is None:
-            self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
+        # Every admitted attempt, deferred ones included, starts the viewer's pause.
+        self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
 
         from app.commands.ai import valid_envelope
 
         self._busy[channel] = asyncio.Event()
         disabled = self._disabled
-        delivered = False
         try:
-            with privacy_log_scope(True):
+            with privacy_log_scope(True, count_metrics=True):
                 stream = {}
                 if trigger == "random":
                     stream["addressed_to_streamer"] = True
@@ -340,23 +350,22 @@ class AutoReplies:
                             web_search=settings.web_search, **stream)
                 except TimeoutError:
                     return True
-                if (session.active and disabled == self._disabled and state.ai_enabled
-                        and reply.is_available and reply.status == "success" and valid_envelope(reply.text)):
-                    if pending is not None:
-                        if self._excluded(context, user_id, login):
-                            return True
-                        self._cooldowns.check_and_record(key, user_id, policy, defer_global=True)
+                async with self._delivery[channel]:
+                    # Recheck eligibility after generation and any in-flight !ask send.
+                    if (not session.active or disabled != self._disabled or not state.ai_enabled
+                            or not reply.is_available or reply.status != "success" or not valid_envelope(reply.text)
+                            or self._excluded(context, user_id, login) or self._channel_delay(channel)):
+                        return True
                     sender = context.reply_sender()
-                    delivered = await sender.reply(reply.text)
-                    if delivered and disabled == self._disabled and channel in self._lines:
+                    if not await sender.reply(reply.text):
+                        return True
+                    self._cooldowns.record_global(key, policy)
+                    self._completed[channel].append(self._clock())
+                    if disabled == self._disabled and channel in self._lines:
                         self._lines[channel].append((self._clock(), bot_id, ChatLine(bot_login, reply.text)))
                         if bot_id == channel:
                             sent = self._sent.setdefault(channel, deque(maxlen=20))
                             sent.append((sender.last_message_id, reply.text.strip()))
         finally:
-            # Only a sent reply starts the channel pause and counts toward the limit.
-            if delivered:
-                self._cooldowns.record_global(key, policy)
-                self._completed[channel].append(self._clock())
             self._busy.pop(channel).set()
         return True

@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, Mock
 
 import aiohttp
 import pytest
+
+from app.headless import HeadlessLogFilter
 from aiohttp import web
 
 from app import headless
@@ -22,6 +24,7 @@ from app.config.profile_settings import apply_ai_app_settings
 from app.config.settings import Settings
 from app.container import build_application
 from app.management_api import ManagementAPI, ManagementConfig, load_management_token
+from app.operations import CHANNEL_WRITES
 from app.runtime_paths import RuntimePaths, prepare_runtime_data
 from app.utils.logging import RecentLogBuffer, OperatorActivityHandler, event_metadata
 from app.services.contracts import AIGenerationDetails, AIReply
@@ -70,6 +73,8 @@ async def api(unused_tcp_port):
         async def call(method, path, **kwargs):
             if method == "POST" and path.startswith("/v1/ops/") and "json" not in kwargs and "data" not in kwargs:
                 kwargs["json"] = {}
+            if path.removeprefix("/v1/ops/") in CHANNEL_WRITES and isinstance(kwargs.get("json"), dict):
+                kwargs["json"] = {"expected_command_set": "200", **kwargs["json"]}
             async with client.request(method, f"http://127.0.0.1:{unused_tcp_port}" + path, **kwargs) as response:
                 return response.status, await response.json(), response.headers
         yield server, call
@@ -92,6 +97,10 @@ async def test_authentication_origin_host_and_private_surface(api):
         assert TOKEN not in json.dumps(body)
     status, body, headers = await call("POST", "/v1/ops/get_app_status")
     assert status == 200 and body["account"] == "syntheticbot"
+    state = server.runtime.application.services.runtime_state
+    for degraded in (True, False):
+        state.set_raid_subscription_degraded(degraded)
+        assert (await call("POST", "/v1/ops/get_snapshot"))[1]["status"]["raid_subscription_degraded"] is degraded
     assert headers["Cache-Control"] == "no-store"
     assert "Access-Control-Allow-Origin" not in headers
     for path in ("/v1/ops/get_credentials", "/v1/ops/_backend", "/v1/ops/open_profile_folder", "/v1/ops/not_an_operation"):
@@ -104,17 +113,33 @@ async def test_authentication_origin_host_and_private_surface(api):
         assert TOKEN not in json.dumps(body)
 
 
+@pytest.mark.parametrize("operation,payload,field", [
+    ("copy_command_set", {"target": "300", "confirmed": True}, "source"),
+    ("save_announcements", {"announcements": []}, "revision"),
+])
+@pytest.mark.parametrize("null", [False, True])
+async def test_required_edit_preconditions(api, operation, payload, field, null):
+    _, call = api
+    arguments = {**payload, field: None} if null else payload
+    assert (await call("POST", f"/v1/ops/{operation}", json=arguments))[0] == 400
+
+
 async def test_announcements_authenticated_settings_status_and_shared_monitor(api):
     from app.announcements import AnnouncementStore
     from uuid import uuid4
     server, call = api
     assert (await call("POST", "/v1/ops/get_announcements", headers={"Authorization": ""}))[0] == 401
-    assert (await call("POST", "/v1/ops/get_announcements"))[1] == {"ok": True, "announcements": []}
+    loaded = (await call("POST", "/v1/ops/get_announcements"))[1]
+    assert loaded["ok"] and loaded["announcements"] == [] and len(loaded["revision"]) == 64
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 60, "min_messages": 1,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [raw]}))[1]["ok"]
-    row = (await call("POST", "/v1/ops/get_announcements"))[1]["announcements"][0]
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [raw], "revision": loaded["revision"]}))[1]["ok"]
+    _, conflict, _ = await call("POST", "/v1/ops/save_announcements",
+                                 json={"announcements": [], "revision": loaded["revision"]})
+    assert conflict["error_code"] == "announcements.announcements_changed_reload_them_before"
+    current = (await call("POST", "/v1/ops/get_announcements"))[1]
+    row = current["announcements"][0]
     assert {key: value for key, value in row.items() if key != "status"} == raw
     assert row["status"]["next_run_at"] is None
     assert not server.policy._monitoring  # Manual disconnected does not poll
@@ -122,13 +147,14 @@ async def test_announcements_authenticated_settings_status_and_shared_monitor(ap
     assert saved.list()[0].to_json() == raw
     for payload in ({"announcements": [{**raw, "interval_seconds": 1}]},
                     {"announcements": [{**raw, "status": {}}]}, {"announcements": [raw], "extra": True}):
-        assert (await call("POST", "/v1/ops/save_announcements", json=payload))[0] == 400
+        assert (await call("POST", "/v1/ops/save_announcements", json={**payload, "revision": current["revision"]}))[0] == 400
     # Collection bounds permit more than the ordinary 64 KiB body, still bounded.
     large = [{**raw, "id": str(uuid4()), "messages": ["x" * 450] * 30, "message_mode": "random"} for _ in range(6)]
     assert len(json.dumps({"announcements": large})) > 65536
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": large}))[1]["ok"]
-    assert len((await call("POST", "/v1/ops/get_announcements"))[1]["announcements"]) == 6
-    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": []}))[1]["ok"]
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": large, "revision": current["revision"]}))[1]["ok"]
+    current = (await call("POST", "/v1/ops/get_announcements"))[1]
+    assert len(current["announcements"]) == 6
+    assert (await call("POST", "/v1/ops/save_announcements", json={"announcements": [], "revision": current["revision"]}))[1]["ok"]
 
 
 async def test_analytics_private_scoped_windows_controls_and_memory_limits(api):
@@ -160,7 +186,8 @@ async def test_analytics_private_scoped_windows_controls_and_memory_limits(api):
         assert (await call("POST", "/v1/ops/get_analytics", json=payload))[0] == 400
     for stored, context in ((0, 1), (501, 1), (10, 51), (5, 6), (True, 1), (10, "2")):
         assert (await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": stored, "context": context}))[0] == 400
-    assert (await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": 10, "context": 2}))[1]["ok"]
+    response = await call("POST", "/v1/ops/save_ai_memory_limits", json={"stored": 10, "context": 2})
+    assert response[1] == {"ok": True, "stored": 10, "context": 2, "pruning_pending": False}
     assert (await call("POST", "/v1/ops/get_ai_memory_limits"))[1] == {"ok": True, "stored": 10, "context": 2}
     saved = AppSettingsStore(ConfigFile(RuntimePaths.default().config_file)).snapshot().ai
     assert (saved.history_max_entries, saved.context_max_entries) == (10, 2)
@@ -283,6 +310,16 @@ async def test_command_restrictions_authenticated_identity_errors_private_notes_
     raw = {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": "PRIVATE RESTRICTION NOTE"}
     assert (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw},
                        headers={"Authorization": ""}))[0] == 401
+    async def switch_during_lookup(_):
+        app.load_command_set("777")
+        return "123"
+
+    with monkeypatch.context() as lookup:
+        lookup.setattr(app.services.twitch, "resolve_user_id", switch_during_lookup)
+        conflict = (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw}))[1]
+        assert conflict["error_code"] == "management.command_set_changed"
+        assert not app.services.command_restrictions.list()
+        app.load_command_set("200")
     unresolved = (await call("POST", "/v1/ops/save_command_restriction", json={"data": raw}))[1]
     assert not unresolved["ok"] and unresolved["error_code"] == "management.could_not_resolve_login_verified_twitch"
     monkeypatch.setattr(app.services.twitch, "resolve_user_id", AsyncMock(return_value="123"))
@@ -434,6 +471,38 @@ async def test_ai_setup_save_reload_validation_and_guide_use_authenticated_share
     settings["shared_instructions"] = "🙂" * 20000
     assert (await call("POST", "/v1/ops/save_ai_setup", json={"settings": settings}))[1]["ok"]
     assert (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]["shared_instructions"] == "🙂" * 20000
+    # Saving only the instructions keeps a model another editor saved meanwhile.
+    settings["max_answer_length"] = 150
+    assert (await call("POST", "/v1/ops/save_ai_setup", json={"settings": settings}))[1]["ok"]
+    result = (await call("POST", "/v1/ops/save_ai_shared_instructions", json={"text": "Only text"}))[1]
+    assert result["ok"]
+    saved = (await call("POST", "/v1/ops/get_ai_setup"))[1]["settings"]
+    assert result["settings"] == saved
+    assert (saved["shared_instructions"], saved["max_answer_length"]) == ("Only text", 150)
+
+
+async def test_channel_writes_reject_a_stale_editor(api):
+    server, call = api
+    initial = (await call("POST", "/v1/ops/get_app_status"))[1]["command_set"]
+    app = server.runtime.application
+    app.load_command_set("777")
+    before = server.service.get_commands()
+    for name, payload in (
+        ("save_builtin_enabled", {"command_name": "ping", "enabled": False}),
+        ("save_filters", {"payload": {"words": ["blocked"], "phrases": [], "patterns": []}}),
+        ("set_ai_enabled", {"enabled": False}),
+        ("set_reply_interval", {"seconds": 0}),
+        ("save_auto_replies", {"settings": {"mentions": True}}),
+        ("save_announcements", {"announcements": [], "revision": app.announcements.revision()}),
+        ("save_message_triggers", {"triggers": []}),
+        ("save_command_restriction", {"data": {"username": "viewer", "command_ids": [],
+                                              "expires_at": None, "note": ""}}),
+    ):
+        status, result, _ = await call("POST", "/v1/ops/" + name, json={**payload, "expected_command_set": initial})
+        assert status == 400 and result["error_code"] == "management.command_set_changed", name
+    assert server.service.get_commands() == before
+    assert server.service.get_reply_interval()["seconds"] == 5
+    assert not server.service.get_auto_replies()["settings"]["mentions"]
 
 
 async def test_auto_reply_settings_follow_the_loaded_channel(api):
@@ -456,9 +525,9 @@ async def test_auto_reply_settings_follow_the_loaded_channel(api):
 async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     server, call = api
     limiter = server.runtime.application.services.twitch.output_limiter
-    assert (await call("POST", "/v1/ops/get_reply_interval"))[1] == {"ok": True, "seconds": 5}
+    assert (await call("POST", "/v1/ops/get_reply_interval"))[1] == {"ok": True, "command_set": "200", "seconds": 5}
     status, result, _ = await call("POST", "/v1/ops/set_reply_interval", json={"seconds": 0})
-    assert status == 200 and result == {"ok": True, "seconds": 0}
+    assert status == 200 and result == {"ok": True, "command_set": "200", "seconds": 0}
     assert limiter.interval == 0 and limiter.try_acquire() and limiter.try_acquire()
     assert server.runtime.application.channel_config.load("limits")["reply_interval_seconds"] == 0
     status, result, _ = await call("POST", "/v1/ops/set_reply_interval", json={"seconds": 61})
@@ -472,7 +541,7 @@ async def test_role_cooldowns_save_and_apply_to_the_running_dispatcher(api):
              "vip": {"enabled": False, "cooldown_seconds": 0.0},
              "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
     status, result, _ = await call("POST", "/v1/ops/set_cooldown_priority", json={"roles": roles})
-    assert status == 200 and result == {"ok": True, "roles": roles}
+    assert status == 200 and result == {"ok": True, "command_set": "200", "roles": roles}
     assert settings.cooldown_priority.moderator.cooldown_seconds == 10
     assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["roles"] == roles
     assert server.runtime.application.channel_config.load("limits")["cooldown_priority"] == roles
@@ -533,7 +602,7 @@ async def test_playground_routes_authenticate_and_isolate_the_shared_slot(api):
         assert (await call("POST", "/v1/ops/start_ai_playground", json=payload, headers=owner))[0] == 400
 
 
-@pytest.mark.parametrize("reason", ["logout", "expiry", "eviction", "shutdown"])
+@pytest.mark.parametrize("reason", ["logout", "expiry", "capacity", "shutdown"])
 async def test_playground_session_end_revokes_results_and_cancels_once(api, monkeypatch, reason):
     server, call = api
     monkeypatch.setattr("app.management_api.MAX_SESSIONS", 1)
@@ -560,8 +629,11 @@ async def test_playground_session_end_revokes_results_and_cancels_once(api, monk
     shutdown = None
     if reason == "logout":
         assert (await call("POST", "/v1/session/logout", json={}, headers=headers))[0] == 200
-    elif reason == "eviction":
-        assert (await call("POST", "/v1/session", json={}))[0] == 200
+    elif reason == "capacity":
+        status, rejected, _ = await call("POST", "/v1/session", json={})
+        assert status == 400 and rejected["error_code"] == "management_api.session_limit_reached_sign_out_first"
+        assert not cleaning.is_set() and not control.task.cancelling()
+        assert (await call("POST", "/v1/session/logout", json={}, headers=headers))[0] == 200
     elif reason == "shutdown":
         shutdown = asyncio.create_task(server.close())
     await asyncio.wait_for(cleaning.wait(), 2)
@@ -725,7 +797,7 @@ async def test_operations_endpoint_validates_names_fields_and_method(api):
     assert (await call("GET", "/v1/ops/get_app_status"))[0] == 404
 
 
-async def test_operation_mode_auth_validation_persistence_and_disabled_start(api, monkeypatch):
+async def test_operation_mode_auth_validation_persistence_and_disabled_start(api, monkeypatch, caplog):
     server, call = api
     for headers, expected in (({"Authorization": ""}, 401), ({"Origin": "http://evil.test"}, 403)):
         assert (await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"}, headers=headers))[0] == expected
@@ -752,8 +824,12 @@ async def test_operation_mode_auth_validation_persistence_and_disabled_start(api
     def fail(*args, **kwargs):
         raise OSError("private-path-sentinel")
     monkeypatch.setattr("app.config_file.os.replace", fail)
-    status, result, _ = await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"})
+    with caplog.at_level("ERROR", logger="app.management_api"):
+        status, result, _ = await call("POST", "/v1/ops/set_bot_mode", json={"mode": "always_on"})
     assert status == 500 and "private-path-sentinel" not in json.dumps(result)
+    [record] = [record for record in caplog.records if getattr(record, "event_kind", "") == "management.failed"]
+    assert (record.event_operation, record.event_error) == ("set_bot_mode", "OSError")
+    assert HeadlessLogFilter().filter(record) and "private-path-sentinel" not in record.getMessage()
     assert server.policy.mode == "disabled" and store._section.path.read_bytes() == original
 
 
@@ -1032,6 +1108,16 @@ async def test_partial_connections_headers_and_operation_deadlines_are_bounded(a
     monkeypatch.setattr(server.service, "_save_ai_memory_enabled", slow_operation)
     monkeypatch.setattr("app.management_api.REQUEST_SECONDS", 0.05)
     assert (await call("POST", "/v1/ops/set_ai_memory_enabled", json={"enabled": True}))[0] == 504
+    from dataclasses import replace
+    from app.management_api import OPERATIONS
+
+    monkeypatch.setattr("app.management_api.REQUEST_SECONDS", 2)
+    name = "save_command_restriction"
+    monkeypatch.setitem(OPERATIONS, name, replace(OPERATIONS[name], timeout=0.05))
+    monkeypatch.setattr(server.service, "_save_command_restriction", lambda data: asyncio.sleep(0.3))
+    raw = {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": ""}
+    status, result, _ = await call("POST", "/v1/ops/save_command_restriction", json={"data": raw})
+    assert (status, result["error_code"]) == (504, "webview_host.saving_restriction_timed_out_cancelled_refresh")
     assert not server.lock.locked()
 
 
@@ -1297,8 +1383,11 @@ async def test_browser_session_origin_expiry_revocation_and_capacity(api):
     assert (await call("POST", "/v1/session", json={}, headers=browser))[0] == 401
     assert (await call("POST", "/v1/session/logout", json={}, headers=browser))[0] == 200
     assert (await call("POST", "/v1/ops/get_app_status", headers=browser))[0] == 401
-    for _ in range(9):
+    for _ in range(8):
         _, body, _ = await call("POST", "/v1/session", json={}, headers=headers)
+    assert len(server.sessions) == 8
+    status, rejected, _ = await call("POST", "/v1/session", json={}, headers=headers)
+    assert status == 400 and rejected["error_code"] == "management_api.session_limit_reached_sign_out_first"
     assert len(server.sessions) == 8
     token = body["token"]
     digest = hashlib.sha256(token.encode()).digest()
@@ -1319,7 +1408,7 @@ async def test_remembered_session_survives_restart_slides_and_ends_with_the_toke
         assert (await call("POST", "/v1/session", json=payload))[0] == 400
     _, tab, _ = await call("POST", "/v1/session", json={"remember": False})
     status, remembered, _ = await call("POST", "/v1/session", json={"remember": True})
-    assert status == 200 and remembered["expires_in"] == 30 * 86400 and tab["expires_in"] == 3600
+    assert status == 200 and remembered["expires_in"] == 7 * 86400 and tab["expires_in"] == 3600
     stored = json.loads(server.sessions_file.read_text())
     assert remembered["token"] not in json.dumps(stored) and len(stored["sessions"]) == 1
     assert os.name != "posix" or server.sessions_file.stat().st_mode & 0o077 == 0
@@ -1327,20 +1416,47 @@ async def test_remembered_session_survives_restart_slides_and_ends_with_the_toke
     digest = hashlib.sha256(remembered["token"].encode()).digest()
     # Use after more than a day slides the expiry forward and saves it.
     server.sessions[digest] -= 2 * 86400
-    assert (await call("GET", "/v1/session", headers=browser))[1]["expires_in"] > 30 * 86400 - 5
+    assert (await call("GET", "/v1/session", headers=browser))[1]["expires_in"] > 7 * 86400 - 5
 
     def restarted(token=TOKEN):
         return ManagementAPI(server.runtime, ManagementConfig(token, port=server.config.port), RecentLogBuffer(),
                              policy=server.policy)
     assert set(restarted().sessions) == {digest}
     assert restarted("rotated_management_token_" + "y" * 32).sessions == {}
+    server.sessions_file.write_text(json.dumps({"admin": server._administrator_digest(),
+        "sessions": {digest.hex(): time.time() + 8 * 86400}}), encoding="utf-8")
+    assert restarted().sessions == {}
+    assert json.loads(server.sessions_file.read_text())["sessions"] == {}
     server.sessions_file.write_text("{broken", encoding="utf-8")
     assert restarted().sessions == {}
     server._save_remembered()
+    other = hashlib.sha256(tab["token"].encode()).digest()
+    assert other in server.sessions
     assert (await call("POST", "/v1/session/logout_all", json={}, headers=browser))[0] == 200
+    assert (await call("GET", "/v1/session", headers=browser))[0] == 401
     assert not server.sessions and restarted().sessions == {}
     for token in (tab["token"], remembered["token"]):
         assert (await call("GET", "/v1/session", headers={"Authorization": "Bearer " + token}))[0] == 401
+
+
+async def test_slow_model_discovery_does_not_block_a_read(api, monkeypatch):
+    server, call = api
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_discovery(provider=None):
+        entered.set()
+        await release.wait()
+        return {"ok": True, "models": []}
+
+    monkeypatch.setattr(server.operations, "discover_ai_models", slow_discovery)
+    discovery = asyncio.create_task(call("POST", "/v1/ops/discover_ai_models", json={}))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        status, _, _ = await asyncio.wait_for(call("POST", "/v1/ops/get_snapshot", json={}), timeout=1)
+        assert status == 200
+    finally:
+        release.set()
+    assert (await discovery)[0] == 200
 
 
 async def test_session_queued_before_logout_cannot_mutate(api):

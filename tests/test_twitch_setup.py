@@ -10,7 +10,7 @@ import pytest
 
 from app.app_settings import AppSettingsStore
 from app.config.settings import Settings
-from app.credentials import CredentialManager, CredentialName
+from app.credentials import CredentialError, CredentialManager, CredentialName
 from app.server_credentials import ServerCredentialManager, ServerCredentialStore
 from app.twitch_setup import DesktopOAuth, ServerOAuth, TwitchSetup
 from app.config_file import ConfigFile
@@ -84,3 +84,39 @@ def test_secret_change_preserves_host_apply_timing_and_uses_shared_probe(setup):
     assert asyncio.run(verify()) == {"ok": True}
     assert len(requests) == 1
     assert b"client_secret=synthetic-new-secret" in requests[0].content
+
+
+@pytest.mark.parametrize("setup", ["server"], indirect=True)
+@pytest.mark.parametrize("change", ["replace", "remove", "client_id"])
+@pytest.mark.parametrize("rejected", [False, True])
+def test_server_credential_probe_cannot_publish_after_change(setup, change, rejected):
+    _, service = setup
+    name = CredentialName.TWITCH_CLIENT_SECRET
+
+    async def verify():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def probe(request):
+            started.set()
+            await release.wait()
+            return httpx.Response(401 if rejected else 200)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(probe)) as client:
+            service.runtime.application.http_client = client
+            checking = asyncio.create_task(service.test_credential(name))
+            await asyncio.wait_for(started.wait(), timeout=5)
+            if change == "client_id":
+                await service.save_twitch(client_id="other-client", bot_username="testbot",
+                    bot_user_id="100", channel="testchannel", channel_user_id="200")
+            else:
+                await service.change_credential(name, "synthetic-replacement-secret", remove=change == "remove")
+            release.set()
+            if rejected:
+                with pytest.raises(CredentialError):
+                    await checking
+            else:
+                assert await checking == {"ok": True}
+
+    asyncio.run(verify())
+    assert service.credentials.server_status(name)["validation_status"] == "not_tested"

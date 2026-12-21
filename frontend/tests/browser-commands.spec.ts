@@ -46,7 +46,14 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
   await edit.click()
   const templates = editor.getByRole('textbox', { name: 'Responses' })
   await expect(templates).toHaveValue('Hello, {sender}!\nWelcome, {args}!')
+  api.setStatus({ command_set: '300' })
+  await page.waitForResponse('**/v1/ops/get_command_sets')
   await templates.fill('Edited message {count}')
+  await save.click()
+  await expect(editor.getByRole('alert').first()).toBeVisible()
+  await expect(templates).toHaveValue('Edited message {count}')
+  expect(api.calls.filter(({ path }) => path === writePath).at(-1)?.body).toMatchObject({ expected_command_set: '200' })
+  api.setStatus({ command_set: '200' })
   await editor.getByRole('button', { name: 'Close editor' }).click()
   await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Cancel' }).click()
   await expect(templates).toHaveValue('Edited message {count}')
@@ -65,7 +72,7 @@ test('Commands renders the catalog and creates, edits and deletes a custom comma
   await remove.click()
   await deletion.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(edit).toHaveCount(0)
-  expect(api.calls.find(({ path }) => path === '/v1/ops/delete_custom_command')?.body).toEqual({ identifier: 'saved-command' })
+  expect(api.calls.find(({ path }) => path === '/v1/ops/delete_custom_command')?.body).toEqual({ expected_command_set: '200', identifier: 'saved-command' })
 })
 
 test('the Russian command list keeps the response readable at mid widths', async ({ page }) => {
@@ -164,9 +171,9 @@ test('Limits saves role cooldowns and the reply interval together', async ({ pag
   await expect(dialog).toHaveCount(0)
   expect(api.calls.filter(({ path }) => path.endsWith('/set_cooldown_priority') || path.endsWith('/set_reply_interval'))
     .map(({ path, body }) => [path, body])).toEqual([
-    ['/v1/ops/set_cooldown_priority', { roles: { moderator: { enabled: true, cooldown_seconds: 15 },
+    ['/v1/ops/set_cooldown_priority', { expected_command_set: '200', roles: { moderator: { enabled: true, cooldown_seconds: 15 },
       vip: { enabled: false, cooldown_seconds: 0 }, subscriber: { enabled: false, cooldown_seconds: 0 } } }],
-    ['/v1/ops/set_reply_interval', { seconds: 12 }],
+    ['/v1/ops/set_reply_interval', { expected_command_set: '200', seconds: 12 }],
   ])
 })
 
@@ -186,7 +193,7 @@ test('channel settings load another channel and copy to it after confirmation', 
   await page.getByRole('dialog', { name: 'Replace the settings of synthetic_channel?' })
     .getByRole('button', { name: 'Replace settings' }).click()
   await expect(page.getByText('Settings copied to synthetic_channel.')).toBeVisible()
-  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true })
+  expect(api.calls.find(({ path }) => path === '/v1/ops/copy_command_set')?.body).toEqual({ target: '200', confirmed: true, source: '300' })
 })
 
 test('opt-out history pages through more than one page of users', async ({ page }) => {
@@ -243,7 +250,7 @@ test('Server restrictions use the authenticated management endpoints and exact p
   await panel.getByLabel('Twitch username').fill('httpviewer')
   await panel.getByRole('button', { name: 'Save restriction' }).click()
   await expect(panel.getByText('httpviewer', { exact: true })).toBeVisible()
-  expect(api.calls.find((call) => call.path === '/v1/ops/save_command_restriction')?.body).toEqual({ data: {
+  expect(api.calls.find((call) => call.path === '/v1/ops/save_command_restriction')?.body).toEqual({ expected_command_set: '200', data: {
     username: 'httpviewer', command_ids: [], expires_at: null, note: '', scope: 'channel',
   } })
   await page.setViewportSize({ width: 1180, height: 500 })
@@ -255,7 +262,7 @@ test('Server restrictions use the authenticated management endpoints and exact p
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(panel.getByText('httpviewer', { exact: true })).toHaveCount(0)
-  expect(api.calls.find((call) => call.path === '/v1/ops/remove_command_restriction')?.body).toEqual({ restriction_id: 'http-restriction' })
+  expect(api.calls.find((call) => call.path === '/v1/ops/remove_command_restriction')?.body).toEqual({ expected_command_set: '200', restriction_id: 'http-restriction' })
 })
 
 test('Burst enforces its permission floor and keeps delivery settings when toggled', async ({ page }) => {

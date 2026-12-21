@@ -28,6 +28,31 @@ def workflow(name):
     return yaml.load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
 
+@pytest.mark.parametrize("name", ["quick", "full-validation"])
+@pytest.mark.parametrize("failure", [2, 3])
+def test_python_install_stops_at_failed_dependency(name, failure):
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        pytest.skip("PowerShell required")
+    steps = workflow(name)["jobs"]["python"]["steps"]
+    install = next(step["run"] for step in steps if "packaging/python-bootstrap.txt" in step.get("run", ""))
+    script = """
+$script:calls = 0
+function python {
+    $script:calls++
+    $global:LASTEXITCODE = [int]($script:calls -eq %d)
+}
+try {
+%s
+} catch {
+    exit $script:calls
+}
+exit 0
+""" % (failure, install)
+    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script], timeout=30)
+    assert result.returncode == failure
+
+
 @pytest.mark.parametrize("paths,expected", [
     (["README.md", "docs/development.md"], (False, False, True)),
     (["AGENTS.md", "CLAUDE.md", "DESIGN.md"], (False, False, True)),
@@ -101,6 +126,8 @@ def test_named_feature_and_changed_or_new_tests_are_combined_once(tmp_path):
     assert not re.search(new_scenario, "/checkout/tests/new[scenario].test.mtsx")
     with pytest.raises(ValueError, match="empty browser selection"):
         ci_checks.browser_command([])
+    # Filters alone still run the Server spec that covers their real persistence.
+    assert ci_checks.select_checks(["frontend/src/pages/FiltersPage.tsx"], root=tmp_path).outputs()["server"] == "true"
 
 
 def test_every_mapped_browser_spec_and_source_exists():

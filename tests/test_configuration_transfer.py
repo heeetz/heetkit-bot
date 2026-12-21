@@ -14,6 +14,7 @@ import pytest
 
 from app.channel_sets import parse_limits
 from app.app_settings import AIModelPair, AppSettingsStore
+from app.runtime_paths import FILTER_NAMES
 from app.configuration_transfer import (
     GROUPS,
     ConfigurationTransfer, MAX_ARCHIVE, MAX_CONFIGURATION, pack_configuration, unpack_configuration,
@@ -24,7 +25,7 @@ from app.filter_settings import apply_filter_settings, save_filter_settings, val
 from app.management import ApplicationManagement
 from app.runtime_paths import FILTER_NAMES
 from app.webview_host import DESKTOP_OPERATIONS, WebUIBridge
-from app.config_file import ConfigFile
+from app.config_file import CONFIG_VERSION, ConfigFile
 from config_helpers import read_section, write_section
 
 
@@ -857,6 +858,9 @@ async def test_restrictions_import_without_a_channel_and_join_the_first_channel(
     store = target.app.services.command_restrictions
     assert [(rule.twitch_user_id, rule.channel_id) for rule in store.list()] == [("123", None)]
     assert store.match("200", "123", "ask")
+    # Unassigned rules travel on to the next profile.
+    assert [rule["twitch_user_id"] for rule in unpack_configuration(
+        target.export(None, ["restrictions"])["archive_base64"])[0]["restrictions"]] == ["123"]
     # Connecting a channel assigns the unassigned rules to it.
     store.migrate_ai_blocks(target.app.services.ai_user_blocks, "555")
     assert [rule.channel_id for rule in store.list()] == ["555"]
@@ -937,9 +941,77 @@ async def test_auto_replies_optional_channel_transfer_and_adoption(profiles):
         target.preview(pack_configuration({"auto_replies": {"web_search": 1}}))
     with pytest.raises(ValueError):
         target.preview(pack_configuration({"auto_replies": {"random_mode": "unknown"}}))
-    assert panel.copy_command_set("200", True)["ok"]
+    assert panel.copy_command_set("200", True, "300")["ok"]
     panel.select_command_set("200")
     assert panel.get_auto_replies()["settings"]["replies"]
+
+
+async def test_filters_import_keeps_unsaved_settings_out_of_later_saves(profiles):
+    target = profiles("partial")
+    state = target.state
+    original = state.get_command_settings("followage")
+    state.apply_command_settings("followage", enabled=not original.enabled)
+    state.apply_profile_instructions("Temporary instructions")
+    encoded = profiles("source").export()["archive_base64"]
+    target.apply(encoded, target.preview(encoded)["preview_token"], True, ["filters"])
+    assert state.get_command_settings("followage").enabled != original.enabled
+    assert state.profile_instructions == "Temporary instructions"
+    other = state.get_command_settings("ask")
+    state.save_command_settings("ask", enabled=not other.enabled, cooldown=other.cooldown, permission=other.permission)
+    state.create_ai_personality("Saved", "Be brief.")
+    restored = profiles("partial").state
+    assert restored.get_command_settings("ask").enabled != other.enabled
+    assert restored.get_command_settings("followage") == original
+    assert restored.profile_instructions != "Temporary instructions"
+
+
+async def test_import_resets_scheduler_only_for_selected_announcements(profiles, monkeypatch):
+    from unittest.mock import Mock
+    target = profiles("scheduler")
+    reset = Mock()
+    monkeypatch.setattr(target.app.announcement_scheduler, "reset", reset)
+    encoded = target.export()["archive_base64"]
+    for groups in (["filters"], ["announcements"]):
+        target.apply(encoded, target.preview(encoded)["preview_token"], True, groups)
+        assert reset.call_count == int("announcements" in groups)
+
+
+async def test_export_does_not_install_defaults_in_another_set(profiles):
+    transfer = profiles("readonly")
+    other = transfer.channel_file.root / "300"
+    other.mkdir()
+    config = other / "config.json"
+    original = json.dumps({"schema_version": CONFIG_VERSION}).encode()
+    config.write_bytes(original)
+    payload, _, _ = unpack_configuration(transfer.export("300")["archive_base64"])
+    assert config.read_bytes() == original
+    assert list(other.iterdir()) == [config]
+    assert payload["custom_commands"] == []
+
+
+async def test_export_never_redirects_concurrent_count(profiles, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    transfer = profiles("counter")
+    panel = ApplicationManagement(transfer.app, transfer.settings)
+    transfer.custom.save({"name": "shared", "enabled": True, "responses": ["{count}"], "permission": "USER",
+                          "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
+    identifier = transfer.custom.get_by_name("shared").id
+    assert panel.select_command_set("300")["ok"]
+    assert panel.select_command_set("200")["ok"]
+    assert panel.copy_command_set("300", True, "200")["ok"]
+    locked = transfer.locked
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def count_before_snapshot():
+            pool.submit(transfer.custom.change_count, identifier).result(timeout=5)
+            return locked()
+        monkeypatch.setattr(transfer, "locked", count_before_snapshot)
+        payload, _, _ = unpack_configuration(transfer.export("300", ["commands"])["archive_base64"])
+    assert next(item for item in payload["custom_commands"] if item["id"] == identifier).get("count", 0) == 0
+    assert transfer.custom.get_by_name("shared").count == 1
+    assert panel.select_command_set("300")["ok"]
+    assert transfer.custom.get_by_name("shared").count == 0
+    assert panel.select_command_set("200")["ok"]
+    assert transfer.custom.get_by_name("shared").count == 1
 
 
 async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(profiles):
@@ -951,6 +1023,7 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
     source.custom.save({"name": "otherchannel", "enabled": True, "responses": ["Hi"], "permission": "USER",
                         "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
     assert management.set_reply_interval(7)["ok"]
+    source.app.services.filter_manager.replace_blocked_words(["appliedunsaved"])
     # Export the connected channel's commands while another set stays loaded.
     payload, _, _ = unpack_configuration(source.export("200", ["commands", "limits"])["archive_base64"])
     assert set(payload) == {"commands", "custom_commands", "cooldown_priority", "reply_interval"}
@@ -958,6 +1031,21 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
     assert "otherchannel" not in {item["name"] for item in payload["custom_commands"]}
     assert payload["reply_interval"] == 5
     assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    assert not source.app.services.filter_manager.filter_message("appliedunsaved")
+    # A load that fails half way puts the previous set back instead of mixing two channels.
+    reload = source.app.message_triggers.reload
+    source.app.message_triggers.reload = lambda: (_ for _ in ()).throw(OSError())
+    with pytest.raises(OSError):
+        source.app.load_command_set("200")
+    source.app.message_triggers.reload = reload
+    assert source.channel_file.key == "300" and source.custom.get_by_name("otherchannel") is not None
+    assert source.custom.get_by_name("fromsource") is None
+    # A counter saved after a switch it raced must not write this set into the other channel.
+    other = source.custom.get_by_name("otherchannel")
+    source.channel_file.key = "200"
+    with pytest.raises(ValueError):
+        source.custom.change_count(other.id)
+    source.channel_file.key = "300"
     with pytest.raises(ValueError):
         source.export("999", None)
     with pytest.raises(ValueError):
@@ -967,9 +1055,16 @@ async def test_export_picks_a_channel_and_sections_and_import_keeps_the_rest(pro
                         "per_user_seconds": 0, "global_seconds": 0, "aliases": []})
     target.state.save_profile_instructions("Destination instructions.")
     encoded = source.export(None, None)["archive_base64"]
+    filter_file = target.channel_file.filters / FILTER_NAMES[0]
+    filter_file.parent.mkdir(parents=True, exist_ok=True)
+    filter_file.write_text("# kept comment\n", encoding="utf-8")
+    profile_bytes = target.config_file.path.read_bytes()
     preview = target.preview(encoded)
     target.apply(encoded, preview["preview_token"], True, ["limits"])
     assert target.app.limits.reply_interval_seconds == 7
+    # Unselected groups keep their files byte for byte, comments included.
+    assert filter_file.read_text(encoding="utf-8") == "# kept comment\n"
+    assert target.config_file.path.read_bytes() == profile_bytes
     assert target.custom.get_by_name("keepme") is not None
     assert target.state.profile_instructions == "Destination instructions."
     # A partial archive keeps every section it does not carry.
@@ -1041,14 +1136,20 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
     finally:
         await restarted.shutdown()
 
-    assert management.copy_command_set("200", False)["ok"] is False
-    assert management.copy_command_set("300", True)["ok"] is False  # The loaded set itself.
+    bridge = WebUIBridge(type("Host", (), {"application": transfer.app})(), app_settings=transfer.settings)
+    for arguments in ({}, {"source": None}):
+        assert not bridge.call("copy_command_set", {"target": "200", "confirmed": True, **arguments})["ok"]
+        assert not list(transfer.config.glob("backup-channels-200*"))
+    assert management.copy_command_set("200", False, "300")["ok"] is False
+    assert management.copy_command_set("300", True, "300")["ok"] is False  # The loaded set itself.
+    # The confirmed source must still be the loaded set.
+    assert management.copy_command_set("200", True, "200")["error_code"] == "management.command_set_changed_review_copy"
     restrictions = transfer.restrictions
     restrictions.save({"username": "guestviewer", "command_ids": [], "expires_at": None, "note": "", "scope": "channel"},
                       channel_id="300", user_id="555", valid_command_ids=set())
     assert restrictions.set_channel == "300"
     assert management.get_command_restrictions()["channel_id"] == "300"
-    assert management.copy_command_set("200", True)["ok"]
+    assert management.copy_command_set("200", True, "300")["ok"]
     assert list(transfer.config.glob("backup-channels-200*"))
     management.select_command_set("200")
     assert transfer.custom.get_by_name("guest") is not None and transfer.custom.get_by_name("home") is None
@@ -1056,6 +1157,22 @@ async def test_command_set_picker_keeps_another_channels_set_until_the_connected
     assert transfer.app.services.twitch.output_limiter.interval == 9
     assert restrictions.set_channel == "200" and restrictions.match("200", "555", "ping")
     assert [row["channel_id"] for row in management.get_command_restrictions()["restrictions"]] == ["200"]
+
+    # A migrated username-only AI block copies as a rule the next start still loads,
+    # and a failed restriction write puts the replaced set back.
+    from uuid import uuid4
+    from app.command_restrictions import CommandRestriction, CommandRestrictionStore
+    restrictions._save((*restrictions._rules, CommandRestriction(
+        uuid4().hex, "200", None, "oldname", ("ask",), None, "", legacy_ai=True)))
+    assert management.copy_command_set("300", True, "200")["ok"]
+    assert [rule.username for rule in CommandRestrictionStore(restrictions._path).list()
+            if rule.channel_id == "300"] == ["guestviewer", "oldname"]
+    marker = transfer.app.channel_config.root / "300" / "marker"
+    marker.write_text("kept", encoding="utf-8")
+    before = restrictions._rules
+    restrictions._write = lambda *args: (_ for _ in ()).throw(OSError())
+    assert management.copy_command_set("300", True, "200")["ok"] is False
+    assert marker.read_text(encoding="utf-8") == "kept" and restrictions._rules == before
 
 
 async def test_a_1_7_1_profile_upgrades_into_the_connected_channel_without_losses(profiles):

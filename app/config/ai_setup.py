@@ -96,16 +96,18 @@ def effective_ai_setup(settings) -> AISetup:
     saved = getattr(settings, "ai_setup", None)
     if saved is not None:
         return saved
-    provider = getattr(settings, "ai_provider", "gemini")
+    # Defaults are per provider type; another connection of a type (``openai-a1b2c3``) uses them too.
+    connection = getattr(settings, "ai_provider", "gemini")
+    provider = provider_type(connection)
     if provider == "custom":  # Custom exists only with a saved setup.
-        provider = "gemini"
+        connection = provider = "gemini"
     thinking = "off" if provider == "deepseek" else "default"
     default_models = {"gemini": ("gemini-3.5-flash-lite", DEFAULT_GEMINI_FALLBACK_MODEL),
                       "deepseek": (DEFAULT_DEEPSEEK_MODEL, DEFAULT_DEEPSEEK_FALLBACK_MODEL),
                       "openai": (DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_FALLBACK_MODEL)}
-    primary = AIModelSelection(provider, getattr(settings, provider + "_model",
+    primary = AIModelSelection(connection, getattr(settings, provider + "_model",
         default_models[provider][0]), thinking)
-    fallback = AIModelSelection(provider, getattr(settings, provider + "_fallback_model",
+    fallback = AIModelSelection(connection, getattr(settings, provider + "_fallback_model",
         default_models[provider][1]), thinking)
     if provider == "gemini":
         from app.config.ai_capabilities import model_capabilities

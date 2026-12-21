@@ -1,6 +1,25 @@
 import { expect, test } from '@playwright/test'
 import { expectNoOverflow, navigate, server, signIn } from './browser-fixture'
 
+test('Filters keeps the original channel when polling switches before the first edit', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  await navigate(page, 'Filters')
+  await page.getByRole('button', { name: 'Edit filters', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit filters' })
+  const words = editor.getByRole('textbox', { name: 'Blocked words, one rule per line' })
+  await expect(words).toHaveValue('synthetic')
+  api.setStatus({ command_set: '300' })
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await words.fill('draft')
+  const saved = page.waitForRequest('**/v1/ops/save_filters')
+  await editor.getByRole('button', { name: 'Save filters' }).click()
+  expect((await saved).postDataJSON()).toMatchObject({ expected_command_set: '200' })
+  await expect(editor.getByRole('alert')).toBeVisible()
+  await expect(words).toHaveValue('draft')
+})
+
 test('Filters tests active rules, validates a draft and persists corrected rules', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
   const api = await server(page)
@@ -40,7 +59,7 @@ test('Filters tests active rules, validates a draft and persists corrected rules
   await expect(editor).toBeHidden()
   await expect(tester.getByRole('status')).toHaveCount(0)
   expect(api.calls.filter(({ path }) => path === '/v1/ops/save_filters').at(-1)?.body).toEqual({
-    payload: { words: ['new word'], phrases: [], patterns: ['^safe$', '^safe$', '^other$'] },
+    expected_command_set: '200', payload: { words: ['new word'], phrases: [], patterns: ['^safe$', '^safe$', '^other$'] },
   })
   await open.click()
   await expect(words).toHaveValue('new word')

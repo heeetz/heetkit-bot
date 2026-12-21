@@ -458,6 +458,9 @@ async def test_oauth_transactions_are_session_bound_cancelled_and_expiring(api, 
 async def test_oauth_supersession_denial_cancellation_and_provider_failure(api, twitch_provider, monkeypatch):
     server, call = api
     await configure(call)
+    # A working authorization survives attempts that are abandoned, denied or fail.
+    tokens = RuntimePaths.default().tokens
+    tokens.write_text('{"100":{"token":"synthetic","refresh":"synthetic"}}')
     old = await begin(call)
     current = await begin(call)
     assert (await call("/v1/ops/complete_twitch_authorization", {"callback_url": old}))[0] == 400
@@ -473,7 +476,8 @@ async def test_oauth_supersession_denial_cancellation_and_provider_failure(api, 
     monkeypatch.setattr("twitchio.authentication.oauth.OAuth.user_access_token", fail)
     status, result = await call("/v1/ops/complete_twitch_authorization", {"callback_url": callback})
     assert status == 400 and "private-code-sentinel" not in json.dumps(result)
-    assert not server.setup.pending and not RuntimePaths.default().tokens.exists()
+    assert not server.setup.pending and tokens.is_file()
+    assert server.setup.authorization_status != "validation_failed"
 
 
 async def test_running_secret_change_waits_for_token_flush_and_blocks_concurrent_start(api, monkeypatch):
@@ -672,6 +676,8 @@ async def test_callback_without_bearer_persists_and_scrubs_parameters(callback_s
     query = await callback_begin(call, first)
     assert (await call("/v1/ops/begin_twitch_authorization", {}, headers=second))[0] == 400
     assert (await call("/v1/ops/get_management_setup", {}, headers=second))[1]["twitch"]["authorization_attempt"] == "idle"
+    pending = (await call("/v1/ops/get_management_setup", {}, headers=first))[1]["twitch"]
+    assert pending["authorization_attempt"] == "pending" and 0 < pending["authorization_expires_in"] <= 300
     status, body, headers = await callback(query)
     assert status == 303 and headers["Location"] == "/oauth/result"
     assert headers["Cache-Control"] == "no-store" and headers["Referrer-Policy"] == "no-referrer"
@@ -745,7 +751,7 @@ async def test_rejected_requests_leave_login_session_and_valid_callback_capacity
     assert len(twitch_provider[1]) == 1 and not server.callback_active
 
 
-@pytest.mark.parametrize("reason", ["cancel", "logout", "expiry", "session_expiry", "session_eviction", "superseded", "identity"])
+@pytest.mark.parametrize("reason", ["cancel", "logout", "expiry", "session_expiry", "superseded", "identity"])
 async def test_callback_cannot_outlive_administrator_attempt(callback_server, twitch_provider, monkeypatch, reason):
     server, call, callback = callback_server
     await configure(call)
@@ -761,9 +767,6 @@ async def test_callback_cannot_outlive_administrator_attempt(callback_server, tw
         monkeypatch.setattr("app.twitch_setup.monotonic", lambda: deadline + 1)
     elif reason == "session_expiry":
         server.sessions[next(iter(server.sessions))] = 0
-    elif reason == "session_eviction":
-        for _ in range(8):
-            await call("/v1/session", {})
     elif reason == "superseded":
         await callback_begin(call, headers)
     else:

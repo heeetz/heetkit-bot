@@ -70,10 +70,12 @@ bash scripts/heetkit-token.sh show    # print the current token
 bash scripts/heetkit-token.sh reset   # new token, restart, print it once
 ```
 
-The script finds the running HeetKit container by its `management_token` secret,
-so it needs no paths. `reset` rewrites that file in place (a new file would stay
-invisible to the container), restarts the bot (a few seconds offline) and signs
-out every browser, including devices with **Remember me**. The token appears in
+The script finds the HeetKit container of the `heetkit` Compose project by its
+`management_token` secret, so it needs no paths; for another instance pass its
+project name as a second argument. `reset` rewrites that file in place (a new file
+would stay invisible to the container; a failed write puts the old token back),
+restarts the bot if it is running (a few seconds offline; a stopped bot stays
+stopped) and signs out every browser, including devices with **Remember me**. The token appears in
 your terminal; clear the scrollback on a shared screen. Do not run it during a
 release update.
 
@@ -403,8 +405,12 @@ the existing `HEETKIT_PLATFORM=linux/arm64`, `HEETKIT_SECRETS_DIR`,
 file-backed outside Git; no bearer appears in arguments, environment or output.
 The helper ignores inherited `HEETKIT_*`/`COMPOSE_*` overrides, checks resolved Compose
 against the actual container, and refuses a changed volume, command, environment,
-secret mount, public port or unexpected profile user. Use one stable state directory
-for the host lock. Do not edit Compose inputs, secrets or bot policy during deployment.
+secret mount, public port or unexpected profile user. Besides the lock in its state
+directory, it binds a Linux abstract Unix socket keyed by Compose project and volume.
+Run the helper in the host network namespace so all operators share the lock even with
+different home and state directories. The lock is released on exit. Do not edit Compose inputs,
+secrets or bot policy during deployment: a change detected after the backup stops the
+deployment before cutover and restarts the original container.
 
 On the host, with the checked helper version available:
 

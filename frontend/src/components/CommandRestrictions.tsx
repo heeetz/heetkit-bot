@@ -9,6 +9,7 @@ import { catalogFor, fmt, useCatalog, useI18n } from '../i18n/core'
 
 interface Props {
   active: boolean
+  commandSet?: string
   commands: CommandRestrictionChoice[]
 }
 
@@ -68,7 +69,7 @@ function remaining(expiresAt: string, now: number, text: typeof commandsText.en.
   return fmt(text.remainingSeconds, { seconds })
 }
 
-export default function CommandRestrictions({ active, commands }: Props) {
+export default function CommandRestrictions({ active, commandSet, commands }: Props) {
   const text = useCatalog(commandsText).restrictions
   const { dateTime } = useI18n()
   const durationOptions = [
@@ -82,6 +83,7 @@ export default function CommandRestrictions({ active, commands }: Props) {
   const [items, setItems] = useState<CommandRestriction[]>([])
   const [serverCommands, setServerCommands] = useState<CommandRestrictionChoice[] | null>(null)
   const [channelId, setChannelId] = useState<string | null | undefined>(undefined)
+  const [loadedCommandSet, setLoadedCommandSet] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
   useRestartDraft('User restrictions', Boolean(draft))
   const [query, setQuery] = useState('')
@@ -98,7 +100,7 @@ export default function CommandRestrictions({ active, commands }: Props) {
   const commandLabels = useMemo(() => new Map(commandChoices.map((command) => [command.id, command.label])), [commandChoices])
 
   const load = async () => {
-    if (pendingChange.current) return
+    if (pendingChange.current || draft || removeTarget) return
     const revision = ++loadRevision.current
     try {
       const api = await waitForBridge()
@@ -108,6 +110,7 @@ export default function CommandRestrictions({ active, commands }: Props) {
       setItems(result.restrictions)
       setServerCommands(result.commands)
       setChannelId(result.channel_id)
+      setLoadedCommandSet(result.command_set)
       setError('')
     } catch (reason) {
       if (revision !== loadRevision.current) return
@@ -115,10 +118,15 @@ export default function CommandRestrictions({ active, commands }: Props) {
     } finally { if (revision === loadRevision.current) setLoading(false) }
   }
 
+  const editing = Boolean(draft || removeTarget)
   useEffect(() => {
     if (active) void load()
     return () => { loadRevision.current++ }
-  }, [active])
+  }, [active, commandSet])
+  useEffect(() => {
+    if (editing) loadRevision.current++
+    else if (active && loadedCommandSet && loadedCommandSet !== commandSet && !error) void load()
+  }, [editing])
   useEffect(() => {
     // The initial list already owns the backend catalog. Refresh later command
     // mutations without replacing drafts or automatically hiding a load failure.
@@ -127,10 +135,10 @@ export default function CommandRestrictions({ active, commands }: Props) {
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNow(Date.now())
-      if (active && !draft) void load()
+      if (active) void load()
     }, 30_000)
     return () => window.clearInterval(timer)
-  }, [active, draft])
+  }, [active, editing])
 
   const filtered = items.filter((item) => `${item.username} ${item.twitch_user_id} ${item.channel_id} ${item.note} ${item.scope === 'global_ai' ? 'global AI all profile channels' : 'channel'} ${item.command_ids.map((id) => commandLabels.get(id) ?? id).join(' ')}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const newDraft = (): Draft => ({ username: '', allCommands: true, commandIds: [], expiryMode: 'permanent', duration: '86400', customDuration: '3600', localExpiry: '', note: '', scope: 'channel' })
@@ -157,9 +165,9 @@ export default function CommandRestrictions({ active, commands }: Props) {
       if (!draft.allCommands && draft.commandIds.length === 0) throw new Error(text.commandsRequired)
       if (data.note.length > 200) throw new Error(text.noteTooLong)
       if (/[\r\n]/.test(data.note)) throw new Error(text.noteOneLine)
-      const result = await (await waitForBridge()).save_command_restriction(data)
+      const result = await (await waitForBridge()).save_command_restriction(data, loadedCommandSet)
       if (!result.ok) throw new Error(result.error || text.saveFailed)
-      setItems(result.restrictions); setServerCommands(result.commands); setChannelId(result.channel_id); setDraft(null)
+      setItems(result.restrictions); setServerCommands(result.commands); setChannelId(result.channel_id); setLoadedCommandSet(result.command_set); setDraft(null)
     } catch (reason) { setError(reason instanceof Error ? reason.message : text.saveFailed) }
     finally { pendingChange.current = false; setBusy(false) }
   }
@@ -169,9 +177,9 @@ export default function CommandRestrictions({ active, commands }: Props) {
     loadRevision.current++
     setBusy(true); setError('')
     try {
-      const result = await (await waitForBridge()).remove_command_restriction(removeTarget.id)
+      const result = await (await waitForBridge()).remove_command_restriction(removeTarget.id, loadedCommandSet)
       if (!result.ok) throw new Error(result.error || text.removeFailed)
-      setItems(result.restrictions); setServerCommands(result.commands); setChannelId(result.channel_id); setRemoveTarget(null)
+      setItems(result.restrictions); setServerCommands(result.commands); setChannelId(result.channel_id); setLoadedCommandSet(result.command_set); setRemoveTarget(null)
     } catch (reason) {
       setRemoveTarget(null)
       setError(reason instanceof Error ? reason.message : text.removeFailed)

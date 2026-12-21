@@ -200,6 +200,7 @@ export const aiText = defineCatalog({
       maxAnswer: 'Maximum answer length',
       unsaved: 'Unsaved AI setup; saved settings still apply.',
       cancelEdits: 'Cancel AI edits',
+      setupConflict: 'AI settings changed elsewhere. Copy any edits you want to keep, then cancel your edits to load the latest settings.',
       cancelled: 'Model and length drafts cancelled. Saved credentials are unchanged.',
       save: 'Save AI setup',
       rejected: 'AI setup was rejected. Check model options and lengths.',
@@ -331,6 +332,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Could not load memory limits. Reopen AI to retry.',
       saveFailed: 'Could not save memory limits.',
       saved: 'Memory limits saved.',
+      pruningPending: 'Memory limits saved. Old pairs are still waiting to be removed.',
     },
     blocked: {
       title: 'AI access',
@@ -606,6 +608,7 @@ export const aiText = defineCatalog({
       maxAnswer: 'Максимальна довжина відповіді',
       unsaved: 'Незбережені налаштування AI; діють збережені.',
       cancelEdits: 'Скасувати',
+      setupConflict: 'Налаштування AI змінилися в іншому вікні. Скопіюйте потрібні зміни й скасуйте редагування, щоб завантажити актуальні налаштування.',
       cancelled: 'Чернетки моделей і лімітів скасовано. Збережені ключі не змінено.',
       save: 'Зберегти налаштування AI',
       rejected: 'Налаштування AI відхилено. Перевірте параметри моделей і ліміти.',
@@ -737,6 +740,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Не вдалося завантажити ліміти пам\'яті. Відкрийте AI знову.',
       saveFailed: 'Не вдалося зберегти ліміти пам\'яті.',
       saved: 'Ліміти пам\'яті збережено.',
+      pruningPending: 'Ліміти пам’яті збережено. Старі пари ще очікують на видалення.',
     },
     blocked: {
       title: 'Доступ до AI',
@@ -1012,6 +1016,7 @@ export const aiText = defineCatalog({
       maxAnswer: 'Максимальная длина ответа',
       unsaved: 'Несохраненная настройка AI; действуют сохраненные.',
       cancelEdits: 'Отменить',
+      setupConflict: 'Настройки AI изменились в другом окне. Скопируйте нужные изменения и отмените редактирование, чтобы загрузить актуальные настройки.',
       cancelled: 'Черновики моделей и лимитов отменены. Сохраненные ключи не изменены.',
       save: 'Сохранить настройку AI',
       rejected: 'Настройка AI отклонена. Проверьте параметры моделей и лимиты.',
@@ -1143,6 +1148,7 @@ export const aiText = defineCatalog({
       loadFailed: 'Не удалось загрузить лимиты памяти. Откройте AI снова.',
       saveFailed: 'Не удалось сохранить лимиты памяти.',
       saved: 'Лимиты памяти сохранены.',
+      pruningPending: 'Лимиты памяти сохранены. Старые пары пока не удалены.',
     },
     blocked: {
       title: 'Доступ к AI',

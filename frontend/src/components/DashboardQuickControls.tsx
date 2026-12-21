@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type AISetupResponse, type AIStatus, providerType, waitForBridge } from '../bridge'
 import { Select } from './Select'
 import { common } from '../i18n/common'
@@ -27,6 +27,7 @@ export default function DashboardQuickControls({ aiStatus, server, stream, mode,
   const [username, setUsername] = useState('')
   const [ignoreNotice, setIgnoreNotice] = useState('')
   const [ignoreError, setIgnoreError] = useState('')
+  const ignoreCommandSet = useRef('')
 
   const loadSetup = async () => {
     const result = await (await waitForBridge()).get_ai_setup()
@@ -88,10 +89,11 @@ export default function DashboardQuickControls({ aiStatus, server, stream, mode,
     setIgnoreError('')
     setIgnoreNotice('')
     try {
-      const result = await (await waitForBridge()).save_command_restriction({ username: login, command_ids: [], expires_at: null, note: '' })
+      const result = await (await waitForBridge()).save_command_restriction({ username: login, command_ids: [], expires_at: null, note: '' }, ignoreCommandSet.current)
       if (!result.ok) throw new Error(result.error ?? text.ignoreFailed)
       setIgnoreNotice(fmt(text.ignored, { name: login.toLowerCase() }))
       setUsername('')
+      ignoreCommandSet.current = ''
     } catch (reason) {
       setIgnoreError(reason instanceof Error ? reason.message : text.ignoreFailed)
     } finally {
@@ -126,7 +128,13 @@ export default function DashboardQuickControls({ aiStatus, server, stream, mode,
         <label className="dashboard-label" htmlFor="dashboard-ignore">{text.ignore}</label>
         <div className="dashboard-quick-ignore-row">
           <input id="dashboard-ignore" value={username} placeholder={text.ignorePlaceholder} autoComplete="off" spellCheck={false}
-            maxLength={26} disabled={busy === 'ignore'} onChange={(event) => { setUsername(event.target.value); setIgnoreNotice(''); setIgnoreError('') }} />
+            maxLength={26} disabled={busy === 'ignore' || !aiStatus} onFocus={() => {
+              if (!username) ignoreCommandSet.current = aiStatus!.command_set
+            }} onChange={(event) => {
+              setUsername(event.target.value)
+              setIgnoreNotice('')
+              setIgnoreError('')
+            }} />
           <button type="submit" className="secondary dashboard-icon-button" aria-label={text.ignoreAction} title={text.ignoreAction}
             disabled={!username.trim() || Boolean(busy)}>
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.8" /><path d="m5 15 10-10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>

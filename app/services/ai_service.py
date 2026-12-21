@@ -425,11 +425,12 @@ class SharedAIService:
                     text = self._smart_truncate(original_text, max_length)
                     if chat_context is not None:
                         text = " ".join(text.split())
-                        blocked = self._blocked_response_reply(text)
-                        if blocked is not None:
-                            return finish(blocked)
-                        if has_foreign_link(text, response.sources):
-                            return finish(AIReply("", False, "output_blocked", "protected_policy", "links"))
+                    # Truncation can create a blocked whole word ("catalog" -> "cat") on any path.
+                    blocked = self._blocked_response_reply(text)
+                    if blocked is not None:
+                        return finish(blocked)
+                    if has_foreign_link(text, response.sources):
+                        return finish(AIReply("", False, "output_blocked", "protected_policy", "links"))
                     return finish(AIReply(text, True))
             except asyncio.CancelledError:
                 operator_event(logger, "ai.logical_finish", "cancelled")

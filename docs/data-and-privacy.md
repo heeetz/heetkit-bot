@@ -56,14 +56,15 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 
 | Location | Stored data | Retention |
 | --- | --- | --- |
-| `config/config.json` | Commands and their `{count}` counters, settings (including the manual stop, reply interval and role cooldowns), prompts, triggers, schedules | Until changed/deleted; review personal text separately |
-| `config/channels/<set>/config.json` | AI auto-reply rules, streamer question mode, web search setting, limits and ignored logins | Until edited or deleted. Included in channel transfers |
+| `config/config.json` | Profile settings (including the manual stop), AI personalities and prompts | Until changed/deleted; review personal text separately |
+| `config/channels/<set>/config.json` | Commands and their `{count}` counters, reactions (triggers), announcements, AI auto-reply rules and ignored logins, reply interval and role cooldowns | Until edited or deleted. Included in channel transfers; review personal text separately |
+| `config/channels/<set>/filters/` | That channel's filter word, phrase and pattern lists | Until changed/deleted |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
 | `<database-name>.analytics.sqlite3` | Anonymous daily/hourly counters and coverage | 60 UTC calendar days |
 | `auth/twitchio_tokens.json` | Twitch access/refresh tokens | Until revoked/replaced/deleted |
 | `auth/server_credentials.json` | Browser-managed Server credentials/provider keys | Until removed/replaced |
-| `auth/management_sessions.json` | Server only: SHA-256 digests and expiry of remembered panel sessions plus a digest of the management token; no tokens; not exported | 30 days after last use, or until sign-out / token change |
+| `auth/management_sessions.json` | Server only: SHA-256 digests and expiry of remembered panel sessions plus a digest of the management token; no tokens; not exported | 7 days after last use, or until sign-out / token change |
 | `auth/ai_safety_salt` | Random secret for the OpenAI viewer safety identifier; not exported | Until deleted (a new one is created) |
 | OS keyring | Desktop secrets/provider keys | Separate from profile files |
 
@@ -80,8 +81,9 @@ exception prose. The live buffer is memory-only, capped at 500 entries / 1 MiB.
 need separate operator retention and deletion. HeetKit creates no application log files.
 
 Custom command [scripts](commands.md#scripts) send the addresses they build with `api()`,
-including viewer arguments placed in them, to those sites. HeetKit keeps no script
-output or API reply after the run.
+including viewer arguments placed in them, to those sites. HeetKit keeps no API reply
+after the run; the chat message a script sends appears in the activity log like any
+other bot message.
 
 For `!del`, HeetKit keeps the IDs (not the text) of the bot's last 10 chat messages in
 memory for up to 6 hours; a restart clears them.
@@ -155,6 +157,9 @@ for `!seen` and recent-viewer replies. It expires after 60 days without observed
 activity. First observed means first in this retained database, not first ever on Twitch.
 Leaderboards store counts by account, channel, UTC month and broadcast, without
 ordinary message bodies or individual event IDs. They follow presence retention.
+Leaderboard exclusions (`data/heetkit.db`, per channel) keep each excluded login and,
+once that viewer chats, their Twitch ID until you remove the exclusion. Retention,
+storage opt-out and offline deletion do not remove them; review them separately.
 
 Stream counts require consecutive observations of the same broadcast. Connection gaps,
 restarts and the final unconfirmed interval can leave partial coverage. The last
@@ -226,15 +231,16 @@ pick a channel and the sections to include. Channel sections are commands with t
 counters, chat reactions, AI auto-replies, announcements, filters, user restrictions and limits (role
 cooldowns and the reply interval); shared sections are AI personalities with instructions
 and AI settings. The import window lists the sections the ZIP carries; turn off the ones to
-keep. Selected sections replace the destination's; channel sections go into the loaded
-channel settings. The preview expires after ten minutes. Applied session edits transfer.
+keep. Selected sections replace the destination's; files of unselected sections stay
+untouched. Channel sections go into the loaded channel settings; exporting another
+channel does not change what the running bot uses. The preview expires after ten minutes. Applied session edits transfer.
 
 Keys, OAuth, management credentials, personal databases, opt-outs, private notes of user
 restrictions, machine paths and host preferences are excluded. An imported restriction
 replaces the loaded channel's restrictions and keeps the note of the same rule; restrictions
 on all channels with the same rule are replaced. Without a connected channel, channel
-restrictions are kept unassigned and the first connected channel takes them over, like
-the other channel settings. Text in configuration can still be
+restrictions are kept unassigned (and exported with the loaded channel) until the first
+connected channel takes them over, like the other channel settings. Text in configuration can still be
 private; protect the ZIP. Legacy AI blocks merge into restrictions on import.
 Exact replaced files remain in `config/import-backups/configuration-<unique-id>/` with a
 manifest. Remove unneeded copies yourself. Interrupted multi-file replacement can need

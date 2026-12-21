@@ -192,6 +192,19 @@ def test_fresh_schema_and_missing_constraints_are_detected(tmp_path):
         migrations.initialize_schema(path, now=NOW)
 
 
+def test_partial_identity_index_is_not_accepted_as_uniqueness(tmp_path):
+    path = tmp_path / "partial.db"
+    migrations.initialize_schema(path, now=NOW)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE users RENAME TO old_users")
+        connection.execute(migrations.SCHEMA_2_SQL[0].replace(", UNIQUE(channel_id, twitch_user_id)", ""))
+        connection.execute("DROP TABLE old_users")
+        connection.execute("CREATE UNIQUE INDEX ix_partial ON users(channel_id, twitch_user_id) WHERE channel_id <> ''")
+        connection.commit()
+        with pytest.raises(migrations.DatabaseMigrationError, match="identity"):
+            migrations._validate_schema(connection, migrations.SCHEMA_VERSION)
+
+
 def test_active_sqlite_writer_refuses_migration_without_backup(tmp_path):
     path = tmp_path / "synthetic.db"
     seed(path)
@@ -286,6 +299,39 @@ def test_recovery_privacy_actions_preserve_their_exact_scope_and_fixed_expiry(tm
     metadata = json.loads(manifest.read_text())
     assert metadata["expires_at"] == expiry
     assert metadata["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("crash", ["before swap", "after swap"])
+def test_interrupted_recovery_scrub_leaves_a_verifiable_snapshot(tmp_path, monkeypatch, crash):
+    path = tmp_path / "synthetic.db"
+    seed(path)
+    migrations.initialize_schema(path, now=datetime.now(timezone.utc))
+    folder, backup, manifest = migrations._recovery_paths(path, version=2)
+    rename = migrations.os.replace
+
+    def interrupted(source, destination):
+        if (crash == "before swap" and destination == backup
+                or crash == "after swap" and destination == manifest
+                and "pending_sha256" in json.loads(manifest.read_text())):
+            raise OSError("power loss")
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations.os, "replace", interrupted)
+        with pytest.raises(migrations.DatabaseMigrationError):
+            migrations.maintain_recovery(path, deleted=["123"])
+    pending = json.loads(manifest.read_text())
+    assert pending["pending_recovery_counts"]["users"] == 0
+    assert pending["counts"]["users"] == 1
+    migrations.maintain_recovery(path)
+    metadata = json.loads(manifest.read_text())
+    assert metadata["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
+    assert "pending_sha256" not in metadata
+    assert "pending_recovery_counts" not in metadata
+    assert metadata.get("recovery_counts", metadata["counts"])["users"] == read(backup, "SELECT COUNT(*) FROM users")[0][0]
+    assert sorted(item.name for item in folder.iterdir()) == ["schema-2.json", "schema-2.sqlite3"]
+    migrations.maintain_recovery(path, deleted=["123"])
+    assert read(backup, "SELECT COUNT(*) FROM users WHERE twitch_user_id='123'") == [(0,)]
 
 
 async def test_cancelled_startup_keeps_guard_until_migration_worker_finishes(tmp_path, monkeypatch):

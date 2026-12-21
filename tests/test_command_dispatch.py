@@ -174,6 +174,11 @@ async def test_ping_cooldown_is_enforced_per_user(
     ]
     cooldown_record = next(record for record in semantic_records if record.event_kind == "command.cooldown")
     assert cooldown_record.event_command == "ping"
+    # The same viewer in another channel of this bot has its own window.
+    other = FakeChatTransport("!ping", is_moderator=True)
+    other.message = replace(other.message, channel="otherchannel")
+    await dispatcher.dispatch(other.message, cast(ApplicationServices, object()))
+    assert other.replies == ["pong"]
     assert cooldown_record.event_username == "viewer"
     assert cooldown_record.event_retry_after_seconds > 0
 
@@ -1243,6 +1248,18 @@ async def test_raid_shoutout_follows_so_raid_settings(raid, viewers, outcome, me
     if messages:  # A repeated delivery of the same raid is not shouted out again.
         assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger) == "repeat"
         assert len(sent) == len(messages)
+        # The same raider raiding another channel of this bot is a new raid.
+        assert await raid_shoutout(services, "42", "raider", "Raider", viewers, logger=logger,
+                                   channel_id="other") == "sent"
+
+
+async def test_raid_greeting_dropped_by_twitch_is_a_failed_send() -> None:
+    _, _, services, _ = shoutout_setup(enabled=True, min_viewers=1)
+    class Dropping:
+        async def reply_sequence(self, contents, interval_ms):
+            return [SimpleNamespace(sent=False) for _ in contents]
+    services.twitch.chat_sender = lambda: Dropping()
+    assert await raid_shoutout(services, "42", "raider", "Raider", 5, logger=logging.getLogger("tests.raids")) == "send_failed"
 
 
 def test_raid_settings_persist_and_are_validated(tmp_path) -> None:
@@ -1261,3 +1278,16 @@ def test_raid_settings_persist_and_are_validated(tmp_path) -> None:
         state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "message": "Hi {sender}"})
     with pytest.raises(ValueError):
         state.apply_command_settings("so", raid={**RaidShoutout().to_json(), "repeat": 6})
+
+
+async def test_script_queue_is_capped_and_waiting_counts_toward_the_time_limit(monkeypatch):
+    from app import command_scripts
+    monkeypatch.setattr(command_scripts, "SCRIPT_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(command_scripts, "_slots", asyncio.Semaphore(0))
+    with pytest.raises(command_scripts.ScriptError) as waited:
+        await command_scripts.run_script("return 1", user="a", target="a", arguments="", channel="c")
+    assert waited.value.reason == "timeout"
+    monkeypatch.setattr(command_scripts, "_waiting", command_scripts.MAX_WAITING_SCRIPTS)
+    with pytest.raises(command_scripts.ScriptError) as busy:
+        await command_scripts.run_script("return 1", user="a", target="a", arguments="", channel="c")
+    assert busy.value.reason == "busy"

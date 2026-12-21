@@ -1,4 +1,5 @@
 import type { OperationTransport } from './operationClient'
+import { localizedError } from './i18n/errors'
 import { shell } from './i18n/app'
 import { catalogFor } from './i18n/core'
 import type { ActionResult } from './bridge'
@@ -14,10 +15,10 @@ const listeners = new Set<() => void>()
 const activeRequests = new Set<AbortController>()
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43,128}$/
 // A tab session survives reload in sessionStorage; "remember" keeps it in
-// localStorage for the server's sliding 30 days. Both are origin-scoped (port too).
+// localStorage for the server's sliding seven days. Both are origin-scoped (port too).
 const STORAGE_KEY = 'heetkit.session'
 const TAB_SESSION_SECONDS = 3600
-const REMEMBER_SECONDS = 30 * 86400
+const REMEMBER_SECONDS = 7 * 86400
 const storages = () => { try { return [window.sessionStorage, window.localStorage] } catch { return [] } }
 const forgetToken = () => { for (const storage of storages()) { try { storage.removeItem(STORAGE_KEY) } catch { /* Unavailable storage holds nothing. */ } } }
 
@@ -62,13 +63,15 @@ async function request<T>(method: 'GET' | 'POST', path: string, token: string, p
       if (token === sessionToken && token) clearSession('expired')
       throw new Error(transport().authRequired)
     }
-    if (response.status >= 500) throw new Error(transport().serverUnavailable)
+    const timeout = response.status === 504
+    if (response.status >= 500 && !timeout) throw new Error(transport().serverUnavailable)
     if (response.status === 429) throw new Error(transport().tooManyRequests)
     if (response.status === 403) throw new Error(transport().refused)
+    const invalidResponse = timeout ? transport().serverUnavailable : transport().invalidResponse
     const responseLimit = (path === '/v1/ops/get_message_triggers' ? 3 : 2) * 1024 * 1024
     if (response.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json'
       || Number(response.headers.get('Content-Length')) > responseLimit) {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
     }
     let data: unknown
     try {
@@ -76,10 +79,14 @@ async function request<T>(method: 'GET' | 'POST', path: string, token: string, p
       if (raw.length > responseLimit) throw new Error()
       data = JSON.parse(raw)
     } catch {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      throw new Error(transport().invalidResponse)
+      throw new Error(invalidResponse)
+    }
+    if (timeout) {
+      const { error_code, error_params } = data as ActionResult
+      throw new Error(localizedError({ error_code, error_params }) || transport().serverUnavailable)
     }
     if (!response.ok && (data as ActionResult).ok !== false) {
       throw new Error(transport().requestFailed)
@@ -111,11 +118,11 @@ const validExpiry = (value: unknown, maximum: number): value is number =>
 export async function loginBrowserSession(adminToken: string, remember = false): Promise<void> {
   if (!TOKEN_PATTERN.test(adminToken)) throw new Error(transport().invalidToken)
   const generation = sessionGeneration
-  const result = await request<{ ok: boolean; token?: string; expires_in?: number }>('POST', '/v1/session', adminToken, remember ? { remember: true } : {})
+  const result = await request<ActionResult & { token?: string; expires_in?: number }>('POST', '/v1/session', adminToken, remember ? { remember: true } : {})
   if (generation !== sessionGeneration) return
   if (!result.ok || !result.token || !TOKEN_PATTERN.test(result.token)
     || !validExpiry(result.expires_in, remember ? REMEMBER_SECONDS : TAB_SESSION_SECONDS)) {
-    throw new Error(transport().signInFailed)
+    throw new Error(localizedError(result) || transport().signInFailed)
   }
   forgetToken()
   try { (remember ? window.localStorage : window.sessionStorage).setItem(STORAGE_KEY, result.token) } catch { /* Without storage the session lasts until reload. */ }
@@ -141,10 +148,14 @@ export async function restoreBrowserSession(): Promise<void> {
 
 export async function logoutBrowserSession(everywhere = false): Promise<void> {
   const token = sessionToken
-  clearSession('signed_out')
-  if (token) {
-    try { await request('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {}) } catch { /* Local access is already cleared. */ }
-  }
+  clearSession()
+  if (!token) return
+  const generation = sessionGeneration
+  const result = await request<ActionResult>('POST', everywhere ? '/v1/session/logout_all' : '/v1/session/logout', token, {})
+    .catch(() => null)
+  if (generation !== sessionGeneration || sessionState.authenticated) return
+  sessionState = { authenticated: false, message: result?.ok === true ? 'signed_out' : 'signed_out_unconfirmed' }
+  for (const listener of listeners) listener()
 }
 
 export async function browserRequest<T>(method: 'GET' | 'POST', path: string, payload?: object): Promise<T> {

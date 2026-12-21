@@ -167,6 +167,7 @@ def save_filter_settings(
     staged: list[tuple[Path, Path]] = []
     backups: list[tuple[Path | None, Path]] = []
     replaced: list[tuple[Path | None, Path]] = []
+    kept: set[Path | None] = set()
     try:
         for filename, rules in zip(FILTER_NAMES, values):
             destination = directory / filename
@@ -203,16 +204,20 @@ def save_filter_settings(
             temporary.replace(destination)
             replaced.append(backups[len(replaced)])
     except OSError:
+        # Restore every file independently; a backup whose restore failed stays on disk.
         for backup, destination in reversed(replaced):
-            if backup is None:
-                destination.unlink(missing_ok=True)
-            else:
-                backup.replace(destination)
+            try:
+                if backup is None:
+                    destination.unlink(missing_ok=True)
+                else:
+                    backup.replace(destination)
+            except OSError:
+                kept.add(backup)
         raise
     finally:
         for temporary, _ in staged:
             temporary.unlink(missing_ok=True)
         for backup, _ in backups:
-            if backup is not None:
+            if backup is not None and backup not in kept:
                 backup.unlink(missing_ok=True)
     apply_filter_settings(manager, parsed)

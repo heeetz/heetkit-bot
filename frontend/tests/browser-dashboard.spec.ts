@@ -30,6 +30,18 @@ test('Dashboard renders recent commands in local time and Stop pauses offline au
   await expect(page.getByRole('heading', { name: 'Logs', level: 1 })).toBeVisible()
 })
 
+test('Raid subscription recovery clears the warning while chat stays connected', async ({ page }) => {
+  await page.clock.install()
+  const api = await server(page, {}, { raid_subscription_degraded: true })
+  await signIn(page)
+  const session = page.getByRole('article', { name: 'Bot session' })
+  await expect(session.getByRole('status')).toBeVisible()
+  api.setStatus({ raid_subscription_degraded: false })
+  await page.clock.fastForward(5100)
+  await expect(session.getByRole('status')).toHaveCount(0)
+  await expect(session.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
+})
+
 test('Dashboard status polls switch from current counts to paused and then to the next broadcast', async ({ page }) => {
   await page.clock.install()
   await server(page)
@@ -87,6 +99,7 @@ test('the mode Select commits with Enter and dismisses with Escape', async ({ pa
 })
 
 test('a pending Server operation can be changed to Manual after a failed save', async ({ page }) => {
+  await page.clock.install()
   const api = await server(page, { stream_status: 'unknown', last_known_stream_status: 'offline', pending: true })
   await signIn(page)
   const mode = page.getByRole('combobox', { name: 'Operation mode' })
@@ -97,6 +110,12 @@ test('a pending Server operation can be changed to Manual after a failed save', 
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(mode).toHaveText('Always On')
   api.fail('')
+  // A successful status poll does not hide the action's error.
+  const polls = () => api.calls.filter(({ path }) => path === '/v1/ops/get_snapshot').length
+  const before = polls()
+  await page.clock.fastForward(6000)
+  await expect.poll(polls).toBeGreaterThan(before)
+  await expect(page.getByRole('alert')).toBeVisible()
   await selectOption(mode, 'manual')
   await expect(mode).toHaveText('Manual')
   expect(api.calls.filter(({ path }) => path === '/v1/ops/set_bot_mode').map(({ body }) => body)).toEqual(Array(2).fill({ mode: 'manual' }))
@@ -114,7 +133,7 @@ test('a failed Ask write keeps its value and a successful write reaches Commands
   api.fail('')
   await dashboard.press('Space')
   await expect(dashboard).not.toBeChecked()
-  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_ai_enabled').at(-1)?.body).toEqual({ enabled: false })
+  expect(api.calls.filter(({ path }) => path === '/v1/ops/set_ai_enabled').at(-1)?.body).toEqual({ expected_command_set: '200', enabled: false })
 
   await navigate(page, 'Commands')
   await selectOption(page.getByRole('combobox', { name: 'Status', exact: true }), 'all')
@@ -125,7 +144,23 @@ test('a failed Ask write keeps its value and a successful write reaches Commands
   await navigate(page, 'Dashboard')
   await expect(dashboard).toBeChecked()
   expect(api.calls.find(({ path }) => path === '/v1/ops/save_builtin_enabled')?.body)
-    .toEqual({ command_name: 'ask', enabled: true })
+    .toEqual({ expected_command_set: '200', command_name: 'ask', enabled: true })
+})
+
+test('quick ignore pins the channel on focus before typing', async ({ page }) => {
+  const api = await server(page)
+  await signIn(page)
+  const input = page.getByRole('textbox', { name: 'Ignore user' })
+  await input.focus()
+  api.setStatus({ command_set: '300' })
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await page.waitForResponse('**/v1/ops/get_snapshot')
+  await input.fill('viewer')
+  const saved = page.waitForRequest('**/v1/ops/save_command_restriction')
+  await input.press('Enter')
+  expect((await saved).postDataJSON()).toMatchObject({ expected_command_set: '200' })
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('viewer')
 })
 
 test('quick controls save the main model and ignore a user in every command', async ({ page }) => {
@@ -148,7 +183,7 @@ test('quick controls save the main model and ignore a user in every command', as
   await quick.getByRole('button', { name: 'Ignore', exact: true }).click()
   await expect(quick.getByRole('status')).toContainText('synthetic_viewer')
   expect(api.calls.find(({ path }) => path === '/v1/ops/save_command_restriction')?.body)
-    .toEqual({ data: { username: 'Synthetic_Viewer', command_ids: [], expires_at: null, note: '' } })
+    .toEqual({ expected_command_set: '200', data: { username: 'Synthetic_Viewer', command_ids: [], expires_at: null, note: '' } })
   await quick.getByRole('button', { name: 'Manage ignored users' }).click()
   await expect(page.getByRole('heading', { name: 'Commands', level: 1 })).toBeVisible()
 })

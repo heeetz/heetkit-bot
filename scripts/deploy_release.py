@@ -11,12 +11,14 @@ import ast
 from contextlib import closing, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -37,6 +39,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 BRANCH = re.compile(r"(?!main$)(?!.*\.\.)(?!.*//)[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?<![./])")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 LOCAL = "http://127.0.0.1:8765"
+PROJECT = "heetkit"
 VOLUME = "heetkit_profile"
 MODES = {"manual", "disabled", "always_on", "stream_only"}
 
@@ -75,12 +78,17 @@ def deployment_lock(state):
 
     require(state.is_absolute() and not state.is_symlink(), "Expected an absolute private state directory")
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(state.stat().st_uid == os.getuid() and not stat.S_IMODE(state.stat().st_mode) & 0o077,
+    require(not state.is_symlink() and state.stat().st_uid == os.getuid()
+            and not stat.S_IMODE(state.stat().st_mode) & 0o077,
             "Deployment state must be owned by the operator and mode 700")
-    with (state / "deploy.lock").open("a") as lock:
+    with (state / "deploy.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as host:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            # Linux abstract sockets share a name across users and disappear on close.
+            host.bind(f"\0heetkit-deploy:{PROJECT}:{VOLUME}")
+        except OSError as exc:
+            if exc.errno not in (errno.EAGAIN, errno.EADDRINUSE):
+                raise
             raise DeployError("Another deployment holds the host lock") from None
         yield
 
@@ -184,12 +192,17 @@ def verify_backup(path):
                             "Stopped backup SQLite integrity failed")
         # Profiles from 1.6 and earlier keep application settings in their own file.
         names = {member.name for member in members}
+        document = {}
         if "./config/config.json" in names:
             with archive.extractfile("./config/config.json") as settings:
-                mode = json.load(settings)["app"]["startup"]["operation_mode"]
-        else:
+                document = json.load(settings)
+            document = document.get("app", {}) if isinstance(document, dict) else None
+        elif "./config/app_settings.json" in names:
             with archive.extractfile("./config/app_settings.json") as settings:
-                mode = json.load(settings)["startup"]["operation_mode"]
+                document = json.load(settings)
+        # Missing settings mean the application's defaults, as when it loads the profile.
+        startup = document.get("startup", {}) if isinstance(document, dict) else None
+        mode = startup.get("operation_mode", "always_on") if isinstance(startup, dict) else None
         require(mode in MODES, "Stopped backup operation policy is invalid")
     require(any(PurePosixPath(item["name"]) == PurePosixPath("data/heetkit.db") for item in manifest),
             "Stopped backup lacks the profile database")
@@ -239,7 +252,7 @@ class Deployment:
         return json.loads(run(args))
 
     def compose(self, path, *args):
-        return run(["docker", "compose", "--project-name", "heetkit", "-f", path, *args], timeout=90)
+        return run(["docker", "compose", "--project-name", PROJECT, "-f", path, *args], timeout=90)
 
     def inspect(self, container):
         return self.command_json(["docker", "inspect", container])[0]
@@ -322,7 +335,7 @@ class Deployment:
         env = private_file(Path(self.config["env_file"]))
         files = [Path(path) for path in self.config["compose_files"]]
         require(files and all(path.is_absolute() and path.is_file() for path in files), "Expected existing absolute Compose inputs")
-        args = ["docker", "compose", "--project-name", "heetkit", "--env-file", env]
+        args = ["docker", "compose", "--project-name", PROJECT, "--env-file", env]
         for path in files:
             args.extend(["-f", path])
         model = self.command_json([*args, "config", "--format", "json"])
@@ -372,7 +385,7 @@ class Deployment:
                 info["HostConfig"].get("ReadonlyRootfs", False) == bot.get("read_only", False) and
                 not info["HostConfig"].get("Privileged"), "Running user or filesystem protections differ from Compose")
         labels = info["Config"]["Labels"]
-        require(labels["com.docker.compose.project"] == "heetkit" and labels["com.docker.compose.service"] == "bot",
+        require(labels["com.docker.compose.project"] == PROJECT and labels["com.docker.compose.service"] == "bot",
                 "Existing container project identity mismatch")
         self.was_running = info["State"]["Running"]
         require(set(self.owners()) == ({self.old} if self.was_running else set()), "Another running container shares the profile")
@@ -480,7 +493,10 @@ class Deployment:
         previous = self.attempt / "previous.compose.json"
         if not self.cutover:
             # Only the unchanged original container may resume after a failed backup/stop.
-            if self.was_running and not self.inspect(self.old)["State"]["Running"]:
+            if self.was_running:
+                if self.inspect(self.old)["State"]["Running"]:
+                    # A failed or interrupted stop may still finish later: settle it first.
+                    self.stop(previous, clean=False)
                 self.stopped(self.old)
                 run(["docker", "start", self.old])
                 self.ready(previous, self.old_image, self.before, reconnect=True)
@@ -499,11 +515,20 @@ class Deployment:
         if self.was_running:
             self.compose(previous, "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
             self.ready(previous, self.old_image, self.before, reconnect=True)
-            return "healthy_previous_image_current_profile"
-        self.compose(previous, "create", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
-        self.stopped(self.container(previous))
-        self.check_container(self.inspect(self.container(previous)), self.old_image)
-        return "previous_image_process_stopped"
+            result = "healthy_previous_image_current_profile"
+        else:
+            self.compose(previous, "create", "--no-build", "--pull", "never", "--no-deps", "--force-recreate", "bot")
+            self.stopped(self.container(previous))
+            self.check_container(self.inspect(self.container(previous)), self.old_image)
+            result = "previous_image_process_stopped"
+        # A late failure may already have made the candidate the active configuration: put
+        # back what was active before, so a later compose recreate starts the running image.
+        active = self.state / "active-compose.json"
+        if self.active_before is None:
+            active.unlink(missing_ok=True)
+        else:
+            write_json(active, self.active_before)
+        return result
 
     def preserve_candidate_diagnostics(self):
         """Capture before recreation destroys the failed container; never print logs."""
@@ -533,6 +558,8 @@ class Deployment:
         self.attempt.mkdir(mode=0o700)
         self.save()
         previous, candidate = (self.attempt / name for name in ("previous.compose.json", "candidate.compose.json"))
+        active = self.state / "active-compose.json"
+        self.active_before = json.loads(active.read_text()) if active.is_file() else None
         try:
             self.inputs()
             if self.was_running:
@@ -554,6 +581,9 @@ class Deployment:
             self.stopping = True
             self.stop(previous)
             self.backup()
+            # A secret rotated during the backup would block automatic rollback later.
+            require(all(digest(path) == checksum for path, checksum in self.original_inputs.items()),
+                    "Deployment inputs changed during backup")
             self.save(stage="cutover")
             self.cutover = True  # A failed recreate may already have replaced the old container.
             if self.was_running:

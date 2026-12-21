@@ -26,6 +26,7 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   const [data, setData] = useState<AISetupResponse | null>(null)
   const [saved, setSaved] = useState<AISetupSettings | null>(null)
   const [draft, setDraft] = useState<AISetupSettings | null>(null)
+  const [conflict, setConflict] = useState(false)
   const [editor, setEditor] = useState<ProviderEditor | null>(null)
   const [editorError, setEditorError] = useState('')
   const [instructions, setInstructions] = useState<string | null>(null)
@@ -237,17 +238,30 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
   }
   const saveInstructions = () => void run('instructions', async () => {
     if (!saved) return
-    const result = await (await waitForBridge()).save_ai_setup({ ...saved, shared_instructions: instructions })
-    if (!result.ok) throw new Error(result.error || text.sharedFailed)
-    const settings = await load()
-    if (!settings) return
-    setDraft((current) => current ? { ...current, shared_instructions: settings.shared_instructions } : current)
+    const result = await (await waitForBridge()).save_ai_shared_instructions(instructions)
+    if (!result.ok || !result.settings) throw new Error(result.error || text.sharedFailed)
+    if (!mounted.current) return
+    const settings = result.settings
+    setData(result)
+    setSaved(settings)
+    if (!dirty || !draft) {
+      setDraft(settings)
+      lastFallback.current = settings.fallback
+      setConflict(false)
+    } else {
+      const shared_instructions = settings.shared_instructions
+      const next = { ...draft, shared_instructions }
+      setDraft(next)
+      const changed = JSON.stringify({ ...saved, shared_instructions }) !== JSON.stringify(settings)
+      setConflict((conflict || changed) && JSON.stringify(next) !== JSON.stringify(settings))
+    }
     setInstructions(settings.shared_instructions)
     onSaved?.()
     setInstructionsNotice(text.sharedSaved)
   })
   return <>
     <Accordion id="ai-models" title={text.title} className="ai-setup-panel" badges={dirty && <span className="mini-badge dirty-badge">{text.edited}</span>}>
+      {conflict && <p role="alert">{text.setupConflict}</p>}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       {!draft ? <p>{text.loading}</p> : <>
         <section aria-label={text.providers} className="ai-connections">
@@ -282,8 +296,8 @@ export default function AISetupPanel({ active, onDirtyChange, onSaved, instructi
           <div className="ai-setup-actions">
             <div className="ai-save-status">{dirty && <span role="status">{text.unsaved}</span>}</div>
             <div className="row-actions">
-              <button className="secondary" disabled={Boolean(busy) || !dirty} onClick={() => { setDraft(saved); setError(''); setNotice(text.cancelled) }}>{text.cancelEdits}</button>
-              <button className="primary" disabled={Boolean(busy) || !dirty || Boolean(crossProvider && !draft.cross_provider_acknowledged)} onClick={() => void run('save', async () => { const result = await (await waitForBridge()).save_ai_setup(draft); if (!result.ok) throw new Error(result.error || text.rejected); const settings = await load(); if (!settings) return; setDraft(settings); lastFallback.current = settings.fallback; onSaved?.(); setNotice(text.saved) })}>{text.save}</button>
+              <button className="secondary" disabled={Boolean(busy) || (!dirty && !conflict)} onClick={() => { setDraft(saved); lastFallback.current = saved?.fallback ?? null; setConflict(false); setError(''); setNotice(text.cancelled) }}>{text.cancelEdits}</button>
+              <button className="primary" disabled={Boolean(busy) || !dirty || conflict || Boolean(crossProvider && !draft.cross_provider_acknowledged)} onClick={() => void run('save', async () => { const result = await (await waitForBridge()).save_ai_setup(draft); if (!result.ok) throw new Error(result.error || text.rejected); const settings = await load(); if (!settings) return; setDraft(settings); lastFallback.current = settings.fallback; onSaved?.(); setNotice(text.saved) })}>{text.save}</button>
             </div>
           </div>
         </section>

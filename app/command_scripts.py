@@ -20,12 +20,14 @@ from app.services.custom_ai_network import CustomAddressRefused, public_https_tr
 SCRIPT_TIMEOUT_SECONDS = 5.0
 SCRIPT_MEMORY_BYTES = 32 * 1024 * 1024
 MAX_CONCURRENT_SCRIPTS = 2
+MAX_WAITING_SCRIPTS = 8
 MAX_API_CALLS = 3
 API_TIMEOUT_SECONDS = 4.0
 MAX_API_BYTES = 64 * 1024
 MAX_URL_LENGTH = 2048
 
 _slots = asyncio.Semaphore(MAX_CONCURRENT_SCRIPTS)
+_waiting = 0
 
 # The source is a function body: top-level ``return`` and ``await`` work.
 _WRAPPER = """(async () => {{
@@ -80,15 +82,34 @@ async def _fetch(client: httpx.AsyncClient, url: str) -> str:
 
 async def run_script(code: str, *, user: str, target: str, arguments: str, channel: str) -> str:
     """Run one Script-mode command and return its reply text ('' sends nothing)."""
-    from py_mini_racer import JSEvalException, JSOOMException, JSPromiseError, JSTimeoutException, MiniRacer
-
     inputs = json.dumps({"user": user, "target": target, "args": arguments.split(),
                          "query": arguments, "channel": channel}, ensure_ascii=True)
     source = _WRAPPER.format(inputs=inputs, code=code)
-    calls = 0
+    # The time limit includes waiting for a free slot, so a queue never answers stale chat.
+    global _waiting
+    if _waiting >= MAX_WAITING_SCRIPTS:
+        raise ScriptError("busy")
+    deadline = asyncio.get_running_loop().time() + SCRIPT_TIMEOUT_SECONDS
+    _waiting += 1
+    try:
+        async with asyncio.timeout_at(deadline):
+            await _slots.acquire()
+    except TimeoutError:
+        raise ScriptError("timeout") from None
+    finally:
+        _waiting -= 1
+    try:
+        return await _run(source, deadline)
+    finally:
+        _slots.release()
 
-    async with _slots, httpx.AsyncClient(transport=public_https_transport(), timeout=API_TIMEOUT_SECONDS,
-                                         follow_redirects=False, trust_env=False) as client:
+
+async def _run(source: str, deadline: float) -> str:
+    from py_mini_racer import JSEvalException, JSOOMException, JSPromiseError, JSTimeoutException, MiniRacer
+
+    calls = 0
+    async with httpx.AsyncClient(transport=public_https_transport(), timeout=API_TIMEOUT_SECONDS,
+                                 follow_redirects=False, trust_env=False) as client:
         async def api(url):
             nonlocal calls
             calls += 1
@@ -103,7 +124,7 @@ async def run_script(code: str, *, user: str, target: str, arguments: str, chann
             context.set_hard_memory_limit(SCRIPT_MEMORY_BYTES)
             async with context.wrap_py_function(api) as js_api:
                 context.eval("this")["__heetkit_api"] = js_api
-                async with asyncio.timeout(SCRIPT_TIMEOUT_SECONDS):
+                async with asyncio.timeout_at(deadline):
                     promise = await context.eval_cancelable(source)
                     result = await promise
         except TimeoutError:

@@ -59,8 +59,8 @@ def complete_bridge_coroutine(coroutine) -> Future:
 
 
 @pytest.mark.parametrize("name,payload,outcome,expected", [
-    ("get_announcements", {}, {"ok": True, "announcements": []}, {"ok": True, "announcements": []}),
-    ("save_announcements", {"announcements": []}, {"ok": True}, {"ok": True}),
+    ("get_announcements", {}, {"ok": True, "announcements": []}, {"ok": True, "announcements": [], "command_set": "200"}),
+    ("save_announcements", {"announcements": [], "revision": "abc", "expected_command_set": "200"}, {"ok": True}, {"ok": True, "command_set": "200"}),
     ("save_ai_memory_limits", {"stored": 3, "context": 2}, None, {"ok": True}),
     ("get_profile_info", {}, {"path": "synthetic"}, {"path": "synthetic"}),
     ("update_twitch_settings", {"target_channel": "channel", "target_channel_user_id": "200"}, {"ok": True}, {"ok": True}),
@@ -70,7 +70,7 @@ def complete_bridge_coroutine(coroutine) -> Future:
     ("save_ai_setup", {"settings": {"primary": {"provider": "gemini", "model": "gemini-synthetic", "thinking": "default", "search": False}}}, RuntimeError(), {"ok": False, "error_code": "webview_host.could_not_save_ai_setup_reload", "error_params": {}}),
     ("get_analytics", {"days": 2}, ValueError(), {"ok": False, "error_code": "webview_host.check_selected_window_confirmation_memory_limits", "error_params": {}}),
     ("start_ai_playground", {"prompt": "Hello"}, BridgeOperationTimedOut(), {"ok": False, "error_code": "webview_host.playground_control_timed_out_try_again", "error_params": {}}),
-    ("save_command_restriction", {"data": {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": ""}}, FutureCancelledError(), {"ok": False, "error_code": "webview_host.saving_restriction_timed_out_cancelled_refresh", "error_params": {}}),
+    ("save_command_restriction", {"expected_command_set": "200", "data": {"username": "viewer", "command_ids": ["ask"], "expires_at": None, "note": ""}}, FutureCancelledError(), {"ok": False, "error_code": "webview_host.saving_restriction_timed_out_cancelled_refresh", "error_params": {}}),
     ("get_opt_outs", {}, OSError(), {"ok": False, "error_code": "webview_host.privacy_management_could_not_complete_refresh", "error_params": {}}),
     ("get_profile_info", {"path": "injected"}, None, {"ok": False, "error_code": "validation.unknown_field", "error_params": {"field": "path"}}),
     ("save_announcements", {}, None, {"ok": False, "error_code": "validation.required", "error_params": {"field": "announcements"}}),
@@ -81,7 +81,8 @@ def complete_bridge_coroutine(coroutine) -> Future:
 def test_desktop_registry_call(name, payload, outcome, expected, monkeypatch):
     import inspect
 
-    bridge = WebUIBridge(SimpleNamespace(submit=complete_bridge_coroutine))
+    application = SimpleNamespace(channel_config=SimpleNamespace(key="200"))
+    bridge = WebUIBridge(SimpleNamespace(application=application, submit=complete_bridge_coroutine))
     operation = DESKTOP_OPERATIONS.get(name)
     calls = []
     if operation is not None:
@@ -100,7 +101,7 @@ def test_desktop_registry_call(name, payload, outcome, expected, monkeypatch):
     if expected.get("error_code") in {"validation.unknown_field", "validation.required", "operations.operation_arguments_must_be_a_json_object"}:
         assert calls == []
     elif operation is not None:
-        assert calls == [payload]
+        assert calls == [{key: value for key, value in payload.items() if key != "expected_command_set"}]
 
 
 def test_registry_timeout_uses_operation_deadline_and_observes_late_results(monkeypatch, caplog):
@@ -129,10 +130,9 @@ def test_registry_timeout_uses_operation_deadline_and_observes_late_results(monk
         assert f"{message} after its UI deadline operation=get_announcements" in caplog.text
 
 
-def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path):
+def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
     from app.analytics import Analytics
-    from app.config.privacy import validate_memory_limits
     from app.config.profile_settings import apply_ai_app_settings
     from app.database.database import Database
     from app.database.repository import UserRepository
@@ -142,10 +142,6 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     settings = apply_ai_app_settings(settings, store.snapshot())
     collector = Analytics(None)
 
-    async def configure(stored, context, *, persist):
-        validate_memory_limits(stored, context)
-        persist()
-
     database = Database("sqlite+aiosqlite:///:memory:")
     twitch = SimpleNamespace(chat_connected=False, leaderboard_connection=lambda: (None, None))
     twitch.leaderboards = Leaderboards(UserRepository(database.session_factory), twitch, settings)
@@ -153,7 +149,7 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
     app = SimpleNamespace(settings=settings,
         registry=SimpleNamespace(definitions=lambda: [SimpleNamespace(name="ping")]),
         custom_commands=SimpleNamespace(list=lambda: []),
-        database=SimpleNamespace(configure_memory_limits=configure), services=SimpleNamespace(
+        database=database, services=SimpleNamespace(
             runtime_state=SimpleNamespace(command_namespace_lock=threading.RLock(),
                 get_command_settings=lambda name: SimpleNamespace(primary_name=name)),
             analytics=collector, users=SimpleNamespace(retained_count=AsyncMock(return_value=9)),
@@ -167,6 +163,14 @@ def test_analytics_and_memory_desktop_adapters_share_backend_operations(tmp_path
         assert bridge.call("save_ai_memory_limits", {"stored": 3, "context": 2})["ok"]
         assert bridge.get_ai_memory_limits() == {"ok": True, "stored": 3, "context": 2}
         assert store.snapshot().ai.history_max_entries == 3
+        from app.database.repository import AIMemoryRepository
+        for stored, failure in [(2, RuntimeError()), (4, asyncio.CancelledError())]:
+            with monkeypatch.context() as patch:
+                patch.setattr(AIMemoryRepository, "_prune", AsyncMock(side_effect=failure))
+                result = bridge.call("save_ai_memory_limits", {"stored": stored, "context": 1})
+            assert result == {"ok": True, "stored": stored, "context": 1, "pruning_pending": True}
+            assert bridge.get_ai_memory_limits() == {"ok": True, "stored": stored, "context": 1}
+            assert store.snapshot().ai.history_max_entries == database.memory_policy.stored == stored
         assert not bridge.call("save_ai_memory_limits", {"stored": 1, "context": 2})["ok"]
         assert not bridge.call("save_ai_memory_limits", {"stored": True, "context": 1})["ok"]
         assert not bridge.call("get_analytics", {"days": 2})["ok"]
@@ -197,20 +201,24 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     twitch = TwitchAPIService()
     state = RuntimeState()
     scheduler = AnnouncementScheduler(store, twitch, Settings(), state)
-    application = SimpleNamespace(announcements=store, announcement_scheduler=scheduler)
+    application = SimpleNamespace(announcements=store, announcement_scheduler=scheduler, channel_config=SimpleNamespace(key="200"))
     bridge = WebUIBridge(cast(AsyncioBackendHost, SimpleNamespace(
         application=application, submit=complete_bridge_coroutine)))
     assert {"get_announcements", "save_announcements"} <= set(DESKTOP_OPERATIONS)
-    assert bridge.call("get_announcements", {}) == {"ok": True, "announcements": []}
+    loaded = bridge.call("get_announcements", {})
+    assert loaded["ok"] and loaded["announcements"] == [] and len(loaded["revision"]) == 64
     raw = {"id": str(uuid4()), "name": "Community", "enabled": True, "messages": ["Join us"],
         "message_mode": "single", "interval_seconds": 900, "min_messages": 2,
         "stream_availability": "live_only", "delivery_mode": "highlighted"}
-    assert bridge.call("save_announcements", {"announcements": [raw]}) == {"ok": True}
+    for payload in ({"announcements": [raw]}, {"announcements": [raw], "revision": None}):
+        assert not bridge.call("save_announcements", {**payload, "expected_command_set": loaded["command_set"]})["ok"]
+        assert not store.list()
+    assert bridge.call("save_announcements", {"expected_command_set": loaded["command_set"], "announcements": [raw], "revision": loaded["revision"]}) == {"ok": True, "command_set": "200"}
     result = bridge.call("get_announcements", {})["announcements"][0]
     assert {key: value for key, value in result.items() if key != "status"} == raw
     assert result["status"]["next_run_at"] is None
     assert AnnouncementStore(store._section.file).list() == store.list()
-    assert not bridge.call("save_announcements", {"announcements": [{**raw, "interval_seconds": 1}]})["ok"]
+    assert not bridge.call("save_announcements", {"expected_command_set": loaded["command_set"], "announcements": [{**raw, "interval_seconds": 1}], "revision": store.revision()})["ok"]
     assert bridge.call("get_announcements", {})["announcements"][0] == result
 
 
@@ -225,11 +233,15 @@ def test_desktop_auto_replies_save_before_activation(tmp_path, monkeypatch):
                                   dispatcher=SimpleNamespace(auto_replies=AutoReplies(CooldownManager())))
     store = AppSettingsStore(ConfigFile(tmp_path / "config.json"))
     bridge = WebUIBridge(SimpleNamespace(application=application, submit=complete_bridge_coroutine), app_settings=store)
-    result = bridge.call("save_auto_replies", {"settings": {"replies": True}})
+    for guard in ({}, {"expected_command_set": None}, {"expected_command_set": "200"}):
+        rejected = bridge.call("save_auto_replies", {"settings": {"replies": True}, **guard})
+        assert not rejected["ok"] and not read_auto_replies(config).replies
+    assert rejected["error_code"] == "management.command_set_changed"
+    result = bridge.call("save_auto_replies", {"settings": {"replies": True}, "expected_command_set": "300"})
     assert result["ok"] and result["command_set"] == "300" and read_auto_replies(config).replies
-    assert not bridge.call("save_auto_replies", {"settings": {"max_replies": 31}})["ok"]
+    assert not bridge.call("save_auto_replies", {"expected_command_set": "300", "settings": {"max_replies": 31}})["ok"]
     monkeypatch.setattr("app.config_file.write_atomic", Mock(side_effect=OSError))
-    assert not bridge.call("save_auto_replies", {"settings": {"replies": False}})["ok"]
+    assert not bridge.call("save_auto_replies", {"expected_command_set": "300", "settings": {"replies": False}})["ok"]
     assert bridge.call("get_auto_replies", {}) == result
 
 
@@ -252,6 +264,8 @@ def test_desktop_ai_setup_and_guidance_share_atomic_profile_operations(tmp_path)
     bad = {**asdict(setup), "max_answer_length": 0}
     assert not bridge.call("save_ai_setup", {"settings": bad})["ok"]
     assert bridge.get_ai_setup()["settings"] == asdict(setup)
+    result = bridge.call("save_ai_shared_instructions", {"text": "Updated"})
+    assert result["ok"] and result["settings"] == {**asdict(setup), "shared_instructions": "Updated"}
 
 
 def test_desktop_adds_several_providers_with_distinct_keys(tmp_path):
@@ -306,6 +320,14 @@ def test_desktop_adds_several_providers_with_distinct_keys(tmp_path):
     assert add(connection_id="custom", base_url="https://LLM.example.com:443/v2")["key_removed"] is False
     assert add(connection_id="custom", base_url="https://other.example.com/v1")["key_removed"] is True
     assert application.settings.custom_api_key is None
+    assert application.settings.ai_connections[-1].base_url == "https://other.example.com/v1"
+    # A failed save keeps the old key with the old address: a new key never goes to the old endpoint.
+    assert add(connection_id="custom", base_url="https://other.example.com/v1", api_key="KEY-A")["ok"] is True
+    save = store.save_ai_connection
+    store.save_ai_connection = lambda connection: (_ for _ in ()).throw(OSError())
+    assert add(connection_id="custom", base_url="https://third.example.com/v1", api_key="KEY-B")["ok"] is False
+    store.save_ai_connection = save
+    assert application.settings.custom_api_key.get_secret_value() == "KEY-A"
     assert application.settings.ai_connections[-1].base_url == "https://other.example.com/v1"
     assert bridge.call("remove_ai_connection", {"connection_id": "custom"}) == {"ok": True}
     assert [item.id for item in AppSettingsStore(store._section.file).snapshot().ai.connections] == ["deepseek"]
@@ -493,7 +515,8 @@ def test_backend_host_timeout_uses_bounded_degraded_shutdown(
 
 def test_bridge_reads_shared_runtime_status() -> None:
     runtime_state = SimpleNamespace(
-        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None
+        status=lambda: (True, 42), twitch_connected=True, twitch_connection_state="connected", twitch_recovery=None,
+        raid_subscription_degraded=True,
     )
     application = SimpleNamespace(
         services=SimpleNamespace(runtime_state=runtime_state),
@@ -509,6 +532,7 @@ def test_bridge_reads_shared_runtime_status() -> None:
         "twitch_connected": True,
         "twitch_connection_state": "connected",
         "twitch_recovery": None,
+        "raid_subscription_degraded": True,
         "uptime_seconds": 42,
         "channel": "channel",
         "command_set": "300",

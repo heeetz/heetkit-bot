@@ -164,4 +164,9 @@ test('analytics collection and chat counting use separate operations', async ({ 
     ['/v1/ops/configure_leaderboard_counting', { enabled: false }],
     ['/v1/ops/configure_analytics', { enabled: true }],
   ])
+  // A saved toggle keeps its new state when the reload after it fails.
+  api.failNextQuery()
+  await collect.press('Space')
+  await expect(collect).not.toBeChecked()
+  await expect(page.getByRole('alert')).toBeVisible()
 })

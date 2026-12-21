@@ -142,6 +142,9 @@ def _move_global_data(config_dir: Path, target: Path) -> None:
     sections = {name: document[name] for name in CHANNEL_SECTIONS if name in document}
     if not sections and not legacy_filters.is_dir():
         return
+    if profile.path.exists():
+        # Refuse a profile the final save would refuse before copying anything out of it.
+        profile.checked(profile.path.read_bytes(), {})
     backup = new_backup_dir(config_dir, BACKUP_NAME)
     if profile.path.exists():
         shutil.copy2(profile.path, backup / CONFIG_NAME)
@@ -152,7 +155,12 @@ def _move_global_data(config_dir: Path, target: Path) -> None:
     if not (target / CONFIG_NAME).exists():
         write_atomic(target / CONFIG_NAME, encode({"schema_version": CONFIG_VERSION, **sections}))
     if legacy_filters.is_dir() and not (target / "filters").exists():
-        shutil.copytree(legacy_filters, target / "filters")
+        # Copy beside the target and rename, so an interrupted copy is never taken as done.
+        staging = target / "filters.migrating"
+        if staging.exists():
+            shutil.rmtree(staging)
+        shutil.copytree(legacy_filters, staging)
+        staging.rename(target / "filters")
     if sections:
         profile.save({}, recovered={}, drop=CHANNEL_SECTIONS)
     if legacy_filters.is_dir():
@@ -182,15 +190,34 @@ def save_selection(root: Path, connected: str, key: str) -> None:
     write_atomic(root / SELECTION_NAME, encode({"connected": connected, "set": key}))
 
 
-def copy_channel_set(config_dir: Path, source: str, target: str) -> None:
-    """Replace ``target`` with a copy of ``source``; the replaced set goes to a backup."""
+def copy_channel_set(config_dir: Path, source: str, target: str):
+    """Replace ``target`` with a copy of ``source``; the replaced set goes to a backup.
+
+    Returns a callable that puts the replaced set back, for a caller whose next step fails.
+    """
     root = config_dir / CHANNELS_DIR
     staged = root / f".{target}.copy"
     shutil.rmtree(staged, ignore_errors=True)
     shutil.copytree(root / source, staged)
+    backup = None
     if (root / target).exists():
         backup = new_backup_dir(config_dir, f"{BACKUP_NAME}-{target}")
         backup.rmdir()
         (root / target).rename(backup)
-    staged.rename(root / target)
+
+    def undo() -> None:
+        # The copy moves aside (never deleted) so a failed restore loses nothing.
+        if (root / target).exists():
+            shutil.rmtree(staged, ignore_errors=True)
+            (root / target).rename(staged)
+        if backup is not None:
+            backup.rename(root / target)
+        logger.warning("Restored command set %s after a failed copy", target)
+
+    try:
+        staged.rename(root / target)
+    except BaseException:
+        undo()
+        raise
     logger.info("Copied command set %s to %s", source, target)
+    return undo

@@ -69,7 +69,7 @@ export default function CommandSetControls({ onChanged, onError, onNotice }: {
     const names = { target: name(target), source: name(active) }
     if (!await confirm({ title: fmt(text.confirmCopy.title, names), description: fmt(text.confirmCopy.description, names),
       confirmLabel: text.confirmCopy.confirm, danger: true })) return
-    await run(async () => (await waitForBridge()).copy_command_set(key, true), fmt(text.copied, names))
+    await run(async () => (await waitForBridge()).copy_command_set(key, true, active.key), fmt(text.copied, names))
   }
 
   return <div className="command-set-controls">

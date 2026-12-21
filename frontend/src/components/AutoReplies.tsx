@@ -52,13 +52,14 @@ export default function AutoReplies() {
       }
     })()
     return () => { active = false }
-  }, [text.loadFailed])
+  }, [])
 
   // A field can blur just before a switch changes. Merge each edit into the last successful save.
   const save = (patch: Partial<AutoReplySettings>, preset?: string) => {
+    if (!data) return
     queue.current = queue.current.then(async () => {
       try {
-        const result = await (await waitForBridge()).save_auto_replies({ ...saved.current!, ...patch })
+        const result = await (await waitForBridge()).save_auto_replies({ ...saved.current!, ...patch }, data.command_set)
         if (!result.ok) throw new Error(result.error ?? text.saveFailed)
         saved.current = result.settings
         setData(result)

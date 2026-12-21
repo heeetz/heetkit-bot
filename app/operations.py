@@ -11,7 +11,7 @@ from app.errors import UserError, validation_error
 import inspect
 from dataclasses import dataclass
 from functools import cache
-from typing import Annotated, Any, Callable, Iterable, get_type_hints
+from typing import Annotated, Any, Callable, Iterable, Literal, get_args, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictFloat, ValidationError, create_model
 
@@ -19,13 +19,27 @@ DESKTOP = "desktop"
 SERVER = "server"
 BOTH = frozenset({DESKTOP, SERVER})
 MAX_BODY = 64 * 1024
+OperationAccess = Literal["read", "write", "admin"]
+
+CHANNEL_WRITES = {
+    "apply_command_settings", "save_command_settings", "reset_command_settings",
+    "save_builtin_enabled", "remove_builtin_command", "restore_builtin_command",
+    "reset_all_builtin_commands", "set_ai_enabled", "save_custom_command", "delete_custom_command",
+    "save_message_triggers", "save_announcements", "save_auto_replies", "apply_filters", "save_filters",
+    "set_reply_interval", "set_cooldown_priority", "save_command_restriction", "remove_command_restriction",
+}
+CHANNEL_READS = {
+    "get_commands", "get_custom_commands", "get_message_triggers", "get_announcements",
+    "get_auto_replies", "get_filters", "get_ai_status", "get_reply_interval",
+    "get_cooldown_priority", "get_command_restrictions",
+}
 
 
 @dataclass(frozen=True)
 class Operation:
     name: str
     attribute: str
-    write: bool
+    access: OperationAccess
     hosts: frozenset[str]
     max_body: int
     # Server returns a failed result's own fields only for these; others get a generic text.
@@ -36,6 +50,28 @@ class Operation:
     validation_failure: str | None
     cancelled_failure: str | None
     arguments: type[BaseModel]
+
+    @property
+    def write(self) -> bool:
+        return self.access != "read"
+
+    def invoke(self, method, arguments, service):
+        if self.name in CHANNEL_WRITES or self.name in CHANNEL_READS or self.name == "select_command_set":
+            return self._invoke_channel(method, arguments, service)
+        return method(**arguments)
+
+    async def _invoke_channel(self, method, arguments, service):
+        # Desktop calls arrive on separate threads. Run selection, reads and writes
+        # on the same backend loop as Twitch channel changes, including the key check.
+        key = service._backend.application.channel_config.key
+        if self.name in CHANNEL_WRITES and arguments.pop("expected_command_set") != key:
+            return {"ok": False, "error_code": "management.command_set_changed", "error_params": {}}
+        result = method(**arguments)
+        if inspect.isawaitable(result):
+            result = await result
+        if self.name != "select_command_set" and result.get("ok", True):
+            result = {**result, "command_set": key}
+        return result
 
     def bind(self, payload: object) -> dict[str, Any]:
         """Validate a JSON object against the signature; raise ValueError on mismatch."""
@@ -48,14 +84,16 @@ class Operation:
         return parsed.model_dump(mode="json", exclude_unset=True)
 
 
-def operation(name: str | None = None, *, write: bool, hosts: Iterable[str] = BOTH,
+def operation(name: str | None = None, *, access: OperationAccess, hosts: Iterable[str] = BOTH,
               max_body: int = MAX_BODY, passthrough_errors: bool = False,
               failure: str | None = None, timeout: float = 10.0,
               timeout_failure: str | None = None, validation_failure: str | None = None,
               cancelled_failure: str | None = None) -> Callable:
     def decorate(function: Callable) -> Callable:
+        if access not in get_args(OperationAccess):
+            raise ValueError(f"Invalid operation access {access!r}.")
         function.__operation__ = {
-            "name": name or function.__name__.lstrip("_"), "write": write, "hosts": frozenset(hosts),
+            "name": name or function.__name__.lstrip("_"), "access": access, "hosts": frozenset(hosts),
             "max_body": max_body, "passthrough_errors": passthrough_errors,
             "failure": failure, "timeout": timeout, "timeout_failure": timeout_failure,
             "validation_failure": validation_failure, "cancelled_failure": cancelled_failure,
@@ -118,6 +156,8 @@ def _arguments_model(name: str, function: Callable) -> type[BaseModel]:
             fields[parameter.name] = (annotation, default)
         elif parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
             raise TypeError(f"Operation {name} must use named parameters.")
+    if name in CHANNEL_WRITES:
+        fields["expected_command_set"] = (str, ...)
     return create_model(f"{name}_arguments", __config__=ConfigDict(extra="forbid"), **fields)
 
 

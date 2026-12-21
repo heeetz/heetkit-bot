@@ -15,6 +15,7 @@ import secrets
 import stat
 import time
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -42,7 +43,7 @@ CONNECTION_SECONDS = 35
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43,128}\Z")
 SESSION_SECONDS = 3600
 # A remembered session slides forward at most once a day while it is used.
-REMEMBER_SECONDS = 30 * 86400
+REMEMBER_SECONDS = 7 * 86400
 RENEW_AFTER_SECONDS = 86400
 MAX_SESSIONS = 8
 MAX_ASSET = 4 * 1024 * 1024
@@ -191,28 +192,29 @@ class ServerOperations:
     def service(self) -> ApplicationManagement:
         return self.api.service
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_app_status(self) -> dict:
         return self.api.app_status()
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     async def block_ai_user(self, username: object) -> dict:
         await self.service._block_ai_user(username)
         return self.service.get_blocked_ai_users()
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     async def block_ai_user_only(self, username: object) -> None:
         await self.service._block_ai_user(username)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_snapshot(self) -> dict:
-        return {"status": self.api.app_status(), "ai_status": self.service.get_ai_status()}
+        status = self.api.app_status()
+        return {"status": status, "ai_status": {**self.service.get_ai_status(), "command_set": status["command_set"]}}
 
-    @operation(write=False, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     def get_management_setup(self, *, owner: bytes) -> dict:
         return self.api.setup_status(owner)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_diagnostics(self) -> dict:
         policy = self.api.policy
         return {"ok": True, "process_uptime_seconds": int(time.monotonic() - self.api.started),
@@ -224,7 +226,7 @@ class ServerOperations:
                     "deepseek_key": "immediate",
                     "privacy_api_bind": "process_restart (configure outside API)"}}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def discover_ai_models(self, provider: object = None) -> dict:
         from app.config.ai_models import validate_ai_provider
         from app.services.ai_provider import AIModelDiscoveryError
@@ -236,16 +238,16 @@ class ServerOperations:
             return {**error_result(error), "provider_id": provider}
         return {"ok": True, "models": models, "provider_id": provider}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def start_bot(self) -> dict:
         self.api.setup.require_ready()
         return {"ok": True, "changed": self.api.policy.connect(), "operation": self.api.policy.snapshot()}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def stop_bot(self) -> dict:
         return {"ok": True, "changed": self.api.policy.disconnect(), "operation": self.api.policy.snapshot()}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="write", hosts=SERVER_ONLY)
     def set_bot_mode(self, mode: object) -> dict:
         return {"ok": True, "changed": self.api.policy.set_mode(mode), "operation": self.api.policy.snapshot()}
 
@@ -258,24 +260,24 @@ class ServerOperations:
                     "invalid_rule": {"category": error.category, "index": error.index}}
         return {"ok": True}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def save_filters(self, payload: object) -> dict:
         return await self._change_filters(payload, save=True)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def apply_filters(self, payload: object) -> dict:
         return await self._change_filters(payload, save=False)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def test_filters(self, text: object, source: object, payload: object) -> dict:
         return await self.service._test_filters(text, source, payload)
 
-    @operation(write=False, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_recent_commands(self) -> dict:
         buffer = self.api.log_buffer
         return {"ok": True, "entries": buffer.recent_commands() if buffer else []}
 
-    @operation(write=True, hosts=SERVER_ONLY)
+    @operation(access="read", hosts=SERVER_ONLY)
     def get_recent_logs(self, after_id: object = 0, limit: object = 100, snapshot: object = False) -> dict:
         if (type(after_id) is not int or after_id < 0 or type(limit) is not int or not 1 <= limit <= 200
                 or type(snapshot) is not bool or (snapshot and after_id != 0)):
@@ -284,62 +286,62 @@ class ServerOperations:
         return {"ok": True, **(buffer.activity(after_id=after_id, limit=limit, snapshot=snapshot)
                                if buffer else {"entries": [], "next_after_id": after_id})}
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def start_ai_playground(self, prompt: object, *, owner: bytes) -> dict:
         return await self.service._start_ai_playground(prompt, owner=owner, expires_at=self.api.sessions.get(owner))
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def get_ai_playground_result(self, request_id: object, *, owner: bytes) -> dict:
         return await self.service._get_ai_playground_result(request_id, owner=owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def cancel_ai_playground(self, request_id: object, *, owner: bytes) -> dict:
         return await self.service._cancel_ai_playground(request_id, owner=owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def update_server_twitch_settings(self, client_id, bot_username, bot_user_id, channel, channel_user_id):
         return await self.api.setup.save_twitch(client_id=client_id, bot_username=bot_username,
             bot_user_id=bot_user_id, channel=channel, channel_user_id=channel_user_id)
 
-    @operation(write=False, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def lookup_twitch_user_ids(self, client_id, logins):
         return await self.api.setup.lookup_user_ids(client_id=client_id, logins=logins)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     def save_twitch_preset(self, preset_id, display_name, channel, channel_user_id):
         return self.api.setup.save_preset(preset_id=preset_id, display_name=display_name,
                                           channel=channel, channel_user_id=channel_user_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     def delete_twitch_preset(self, preset_id):
         return self.api.setup.delete_preset(preset_id=preset_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="write", hosts=SERVER_ONLY, passthrough_errors=True)
     async def switch_server_twitch_preset(self, preset_id):
         return await self.api.setup.switch_preset(preset_id=preset_id)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def replace_credential(self, name, value):
         # Fixed fields: no caller may smuggle the internal remove flag.
         return await self.api.setup.change_credential(name, value)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def remove_credential(self, name):
         return await self.api.setup.change_credential(name, remove=True)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="read", hosts=SERVER_ONLY, passthrough_errors=True)
     async def test_credential(self, name):
         return await self.api.setup.test_credential(name)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def begin_twitch_authorization(self, *, owner: bytes):
         return await self.api.setup.begin(owner)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     async def complete_twitch_authorization(self, callback_url, *, owner: bytes):
         return await self.api.setup.complete(owner, callback_url)
 
-    @operation(write=True, hosts=SERVER_ONLY, passthrough_errors=True)
+    @operation(access="admin", hosts=SERVER_ONLY, passthrough_errors=True)
     def cancel_twitch_authorization(self, *, owner: bytes):
         return self.api.setup.cancel(owner)
 
@@ -438,6 +440,14 @@ class ManagementAPI:
     def _administrator_digest(self) -> str:
         return hashlib.sha256(self.config.token.encode("ascii")).hexdigest()
 
+    def _session_identity(self, _digest: bytes) -> str:
+        # shortcut: every session belongs to the sole administrator, add identities with task 43.
+        return self._administrator_digest()
+
+    def _sessions_for_identity(self, digest: bytes) -> list[bytes]:
+        identity = self._session_identity(digest)
+        return [owner for owner in self.sessions if self._session_identity(owner) == identity]
+
     def _load_remembered(self) -> None:
         """Restore unexpired remembered sessions; anything unreadable means sign in again."""
         try:
@@ -457,6 +467,9 @@ class ManagementAPI:
                 if wall < expiry <= wall + REMEMBER_SECONDS:
                     self.sessions[digest] = monotonic + expiry - wall
                     self.remembered.add(digest)
+            # A legacy 30-day expiry must not become valid again on a later restart.
+            if len(self.remembered) != len(data["sessions"]):
+                self._save_remembered()
         except FileNotFoundError:
             pass
         except (OSError, ValueError, UnicodeError):
@@ -524,10 +537,10 @@ class ManagementAPI:
                 async with asyncio.timeout(REQUEST_SECONDS):
                     async with self.lock:
                         await self.setup.complete_callback(*attempt)
-            except Exception:
+            except Exception as error:
                 # Details are visible only as fixed status in the initiating tab.
                 # A cancelled/timed-out exchange must never be retried automatically.
-                pass
+                _log_failure("oauth_callback", error)
             finally:
                 self.callback_active = False
         response = self.response(303, {"ok": True})
@@ -667,11 +680,11 @@ class ManagementAPI:
         try:
             async with asyncio.timeout(REQUEST_SECONDS):
                 payload = {}
+                operation = self.operation_for(request.method, request.path)
                 if request.method == "POST":
                     if request.content_type != "application/json":
                         return reject(415, "management_api.use_application_json")
                     length = request.content_length
-                    operation = self.operation_for(request.method, request.path)
                     maximum = operation.max_body if operation is not None else MAX_BODY
                     if length is None or length < 2 or length > maximum:
                         return reject(413, "management_api.json_body_exceeds_this_operation_s_size_limit")
@@ -683,11 +696,14 @@ class ManagementAPI:
                         return reject(400, "management_api.json_body_must_be_an_object")
                 elif request.content_length not in (None, 0):
                     return reject(400, "management_api.get_does_not_accept_a_body")
-                # The lock spans awaited lifecycle/block operations as well as
-                # synchronous store transactions. All mutations run on the core loop.
-                async with self.lock:
+                lock_required = operation.write if operation is not None else request.method == "POST"
+                lock = self.lock if lock_required else nullcontext()
+                # Mutations serialize synchronous store transactions. Reads, including
+                # provider discovery and credential tests, may wait on network I/O.
+                async with lock:
                     # A queued request must not outlive logout/session expiry.
-                    if session and self.sessions.get(digest, 0) <= time.monotonic():
+                    now = time.monotonic()
+                    if session and self.sessions.get(digest, 0) <= now:
                         return reject(401, "management_api.session_expired_sign_again")
                     if (session and digest in self.remembered
                             and self.sessions[digest] - now < REMEMBER_SECONDS - RENEW_AFTER_SECONDS):
@@ -699,11 +715,12 @@ class ManagementAPI:
                             raise ValueError
                         result = {"ok": True}
                         if request.method == "POST":
-                            token = secrets.token_urlsafe(32)
+                            for owner, expiry in list(self.sessions.items()):
+                                if expiry <= now:
+                                    self._end_session(owner)
                             if len(self.sessions) >= MAX_SESSIONS:
-                                # The session closest to expiry goes first, so short tab
-                                # sessions never push out a remembered device.
-                                self._end_session(min(self.sessions, key=self.sessions.__getitem__))
+                                return reject(400, "management_api.session_limit_reached_sign_out_first")
+                            token = secrets.token_urlsafe(32)
                             created = hashlib.sha256(token.encode("ascii")).digest()
                             seconds = REMEMBER_SECONDS if remember else SESSION_SECONDS
                             self.sessions[created] = now + seconds
@@ -721,24 +738,29 @@ class ManagementAPI:
                     elif request.method == "POST" and request.path == "/v1/session/logout_all":
                         if payload:
                             raise ValueError
-                        for owner in list(self.sessions):
+                        for owner in self._sessions_for_identity(digest):
                             self._end_session(owner)
                         result = {"ok": True}
                     else:
-                        result = await self.dispatch(request.method, request.path, payload, owner=digest)
+                        async with asyncio.timeout(operation.timeout):
+                            result = await self.call(operation, payload, owner=digest)
                 status = 200 if result.get("ok", True) else 400
                 return self.response(status, result)
         except TimeoutError:
-            return reject(504, "management_api.management_operation_timed_out_inspect_current")
+            operation = OPERATIONS.get(request.path.removeprefix(OPERATIONS_PREFIX)) if request.method == "POST" else None
+            return reject(504, getattr(operation, "timeout_failure", None)
+                          or "management_api.management_operation_timed_out_inspect_current")
         except LookupError:
             return reject(404, "management_api.unknown_management_resource")
         except (CredentialError, TwitchConfigurationError) as error:
             return self.response(400, error_result(error))
         except (ValueError, TypeError, RecursionError, UnicodeError, asyncio.IncompleteReadError):
             return reject(400, "management_api.invalid_management_input")
-        except Exception:
+        except Exception as error:
             # Domain errors may contain provider secrets or paths; never serialize
             # exception strings/tracebacks, even for authenticated administrators.
+            operation = OPERATIONS.get(request.path.removeprefix(OPERATIONS_PREFIX)) if request.method == "POST" else None
+            _log_failure(operation.name if operation is not None else "session", error)
             return reject(500, "management_api.management_operation_failed_check_private_profile")
         finally:
             self.active -= 1
@@ -748,7 +770,7 @@ class ManagementAPI:
         """The operation a request addresses, or None for session paths; LookupError if unknown."""
         if path.startswith(OPERATIONS_PREFIX):
             operation = OPERATIONS.get(path.removeprefix(OPERATIONS_PREFIX)) if method == "POST" else None
-        elif path in ("/v1/session", "/v1/session/logout", "/v1/session/logout_all"):
+        elif path == "/v1/session" or (method == "POST" and path in ("/v1/session/logout", "/v1/session/logout_all")):
             return None
         else:
             operation = None
@@ -756,15 +778,12 @@ class ManagementAPI:
             raise LookupError
         return operation
 
-    async def dispatch(self, method: str, path: str, payload: dict, *, owner: bytes = b"") -> dict:
-        return await self.call(self.operation_for(method, path), payload, owner=owner)
-
     async def call(self, operation, payload: dict, *, owner: bytes = b"") -> dict:
         server_owned = operation.name in SERVER_OPERATIONS
         try:
             arguments = operation.bind(payload)
             method = getattr(self.operations if server_owned else self.service, operation.attribute)
-            result = method(**arguments, **private_context(method, owner=owner))
+            result = operation.invoke(method, arguments | private_context(method, owner=owner), self.service)
             if inspect.isawaitable(result):
                 result = await result
         except UserError as error:
@@ -774,7 +793,8 @@ class ManagementAPI:
         # Domain validators remain authoritative; never echo their exception
         # text (some legacy validators interpolate supplied values).
         if result.get("ok") is False:
-            if operation.passthrough_errors or result.get("code") == "command_name_conflict":
+            if (operation.passthrough_errors or result.get("code") == "command_name_conflict"
+                    or result.get("error_code") == "management.command_set_changed"):
                 return result
             return {"ok": False, "error_code": "management_api.operation_rejected_check_input_profile_storage", "error_params": {}}
         if operation.write and not server_owned:
@@ -793,6 +813,12 @@ class ManagementAPI:
         return self.setup.server_status(state, credentials, provider, owner,
             management_url=self.config.trusted_origin or "http://" + sorted(self.config.authorities)[0],
             authorization_mode="redirect" if self.config.oauth_callback_enabled else "paste")
+
+
+def _log_failure(operation: str, error: BaseException) -> None:
+    """Record which operation failed and the exception type, never its text."""
+    logger.error("Management operation failed", extra={
+        "event_kind": "management.failed", "event_operation": operation, "event_error": type(error).__name__})
 
 
 class _BoundedServer(web.Server):

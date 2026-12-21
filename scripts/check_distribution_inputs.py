@@ -130,7 +130,7 @@ def require_dependencies(declarations: list[str], pins: dict[str, str], platform
 
 
 def check_dependencies(root: Path, tracked: set[str], project: dict) -> None:
-    windows = read_pins(require_source(root, tracked, WINDOWS_DIR + "requirements.txt"))
+    windows = read_pins(require_source(root, tracked, WINDOWS_DIR + "requirements.txt"), hashes_required=True)
     linux = read_pins(require_source(root, tracked, "packaging/linux/requirements.txt"), hashes_required=True)
     read_pins(require_source(root, tracked, "packaging/python-bootstrap.txt"), hashes_required=True)
     require_dependencies(project["dependencies"], linux, "Linux")

@@ -51,7 +51,7 @@ export const shell = defineCatalog({
       help: [
         'Forgot the token? On the server, run bash scripts/heetkit-token.sh show, or reset for a new one.',
         'Without Remember me, the session ends after one hour or when this tab closes.',
-        'Remember me keeps this device signed in for 30 days after the last visit, even across restarts. Not for shared computers.',
+        'Remember me keeps this device signed in for 7 days after the last visit, even across restarts. Not for shared computers.',
         'Sign out on all devices, or a new token, ends every session.',
       ],
       remember: 'Remember me on this device',
@@ -62,6 +62,7 @@ export const shell = defineCatalog({
       failed: 'Sign in failed. Retry.',
       expired: 'Your session expired. Sign in again.',
       signedOut: 'Signed out.',
+      signedOutUnconfirmed: 'Signed out here, but the server did not confirm. Other sessions may still be active; try again after signing in.',
     },
     transport: {
       insecure: 'Open this panel using HTTPS or a loopback address.',
@@ -135,7 +136,7 @@ export const shell = defineCatalog({
       help: [
         'Забули токен? На сервері виконайте bash scripts/heetkit-token.sh show, або reset для нового.',
         'Без «Запам\'ятати» сесія завершується через годину або після закриття вкладки.',
-        '«Запам\'ятати» зберігає вхід на цьому пристрої 30 днів після останнього візиту, навіть після перезапуску. Не для спільних комп\'ютерів.',
+        '«Запам\'ятати» зберігає вхід на цьому пристрої 7 днів після останнього візиту, навіть після перезапуску. Не для спільних комп\'ютерів.',
         '«Вийти на всіх пристроях» або новий токен завершують усі сесії.',
       ],
       remember: 'Запам\'ятати на цьому пристрої',
@@ -146,6 +147,7 @@ export const shell = defineCatalog({
       failed: 'Не вдалося увійти. Спробуйте ще раз.',
       expired: 'Сесія завершилась. Увійдіть знову.',
       signedOut: 'Ви вийшли.',
+      signedOutUnconfirmed: 'Ви вийшли тут, але сервер не підтвердив. Інші сеанси можуть бути активні; увійдіть і спробуйте ще раз.',
     },
     transport: {
       insecure: 'Відкрийте панель через HTTPS або loopback-адресу.',
@@ -219,7 +221,7 @@ export const shell = defineCatalog({
       help: [
         'Забыли токен? На сервере выполните bash scripts/heetkit-token.sh show, или reset для нового.',
         'Без «Запомнить» сессия завершается через час или после закрытия вкладки.',
-        '«Запомнить» сохраняет вход на этом устройстве 30 дней после последнего визита, даже после перезапуска. Не для общих компьютеров.',
+        '«Запомнить» сохраняет вход на этом устройстве 7 дней после последнего визита, даже после перезапуска. Не для общих компьютеров.',
         '«Выйти на всех устройствах» или новый токен завершают все сессии.',
       ],
       remember: 'Запомнить на этом устройстве',
@@ -230,6 +232,7 @@ export const shell = defineCatalog({
       failed: 'Не удалось войти. Попробуйте еще раз.',
       expired: 'Сессия истекла. Войдите снова.',
       signedOut: 'Вы вышли.',
+      signedOutUnconfirmed: 'Вы вышли здесь, но сервер не подтвердил. Другие сеансы могут быть активны; войдите и попробуйте еще раз.',
     },
     transport: {
       insecure: 'Откройте панель через HTTPS или loopback-адрес.',

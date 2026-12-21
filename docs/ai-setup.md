@@ -174,8 +174,11 @@ Each eligible message gets one draw (1% by default). Skips use no reply budget.
 Choose **Custom** to edit these numbers under **Advanced**. Only sent replies
 start the channel pause and count toward the limit; an AI error, a filtered
 answer or a generation that takes longer than 15 seconds does not. The viewer
-pause starts with every attempt. Sent `!ask` answers count toward the channel limits. Only the latest
-mention or reply to the bot can wait for a busy channel, for up to 30 seconds.
+pause starts with every attempt, including one that waited. Sent `!ask` answers count toward
+the channel limits; an auto-reply ready after the limit was reached is dropped. Only the latest
+mention or reply to the bot can wait for a busy channel, for up to 30 seconds. Context lines
+are checked against the current filters before each request. Auto-reply AI requests appear
+in Analytics as anonymous counts; their logs stay hidden.
 
 **Advanced** also controls ignored bots, web search (off by default) and
 context (0–20 earlier lines from the last five minutes, default 10). The AI
@@ -195,7 +198,8 @@ chat configured. One pair is a question and its successfully delivered answer.
 3. Set **Stored pairs** to 1–500 per viewer per channel. The default is 100.
 4. Set **Pairs in context** to 1–50, up to the stored-pair limit. The default is 5.
 5. Select **Save memory limits**. **A lower stored-pair limit immediately deletes older pairs
-   above the new limit, including in recovery copies.**
+   above the new limit, including in recovery copies.** The limit is saved first; if it cannot
+   be saved, nothing is deleted.
 
 **Check:** Reopen the AI page and check that the switch and both limits show your saved
 values. In chat, try an allowed follow-up about an earlier answer from the same

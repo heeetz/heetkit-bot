@@ -75,8 +75,10 @@ def chat():
         ai_request_policy=AIRequestPolicy())
     session = ChatSendSession(active=True)
 
-    async def send(text, **kwargs):
+    async def send(text, *, transport=None, **kwargs):
         message = event(text, **kwargs)
+        if transport:
+            message.broadcaster.send_message.side_effect = transport
         await process_twitch_message(message, services, dispatcher, logger, send_session=session)
         return message
 
@@ -571,3 +573,76 @@ async def test_failed_or_slow_generation_does_not_pause_the_channel(chat, monkey
     chat.now[0] = 1
     await chat.send("cohost four", user="10")
     assert chat.generate.await_count == 3
+
+
+async def test_opt_out_during_generation_drops_an_immediate_reply(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True))
+
+    async def opt_out_while_generating(**kwargs):
+        chat.services.users.logs_suppressed = lambda uid: uid == "7"
+        return AIReply("Hello!", True)
+
+    chat.generate.side_effect = opt_out_while_generating
+    message = await chat.send("cohost hi")
+    await chat.advance(1)
+    chat.generate.assert_awaited_once()
+    message.broadcaster.send_message.assert_not_awaited()
+    message.respond.assert_not_awaited()
+
+
+async def test_failed_deferred_reply_still_starts_the_viewer_pause(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, viewer_cooldown_seconds=100, max_replies=1,
+                                                period_seconds=30))
+    await chat.send("cohost first", user="8", sent=True)
+    chat.generate.return_value = AIReply("", False, "api_error")
+    await chat.send("cohost deferred")
+    await chat.advance(30)
+    assert chat.generate.await_count == 2
+    await chat.send("cohost again")
+    assert chat.generate.await_count == 2
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_pending_ask_holds_the_last_reply_slot(chat, confirmed):
+    from app.utils.output_limiter import OutputLimiter
+
+    chat.services.memory.format_context = Mock(return_value=None)
+    chat.limiter.try_acquire.side_effect = OutputLimiter(interval=0).try_acquire
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1))
+    chat.state.apply_command_settings("ask", send_as="reply")
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(**kwargs):
+        started.set()
+        await release.wait()
+        return SimpleNamespace(sent=confirmed, id="ask")
+
+    ask = asyncio.create_task(chat.send("!ask question", transport=delayed))
+    await asyncio.wait_for(started.wait(), 2)
+    auto = asyncio.create_task(chat.send("cohost hello", user="8", login="other"))
+    await asyncio.sleep(0)
+    release.set()
+    _, message = await asyncio.gather(ask, auto)
+    assert message.broadcaster.send_message.await_count == int(not confirmed)
+
+
+async def test_ask_answer_during_generation_takes_the_reply_budget(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True, max_replies=1, period_seconds=60))
+
+    async def ask_answered_meanwhile(**kwargs):
+        chat.controller._completed["20"].append(chat.now[0])
+        return AIReply("Hello!", True)
+
+    chat.generate.side_effect = ask_answered_meanwhile
+    message = await chat.send("cohost hi")
+    chat.generate.assert_awaited_once()
+    message.respond.assert_not_awaited()
+    message.broadcaster.send_message.assert_not_awaited()
+
+
+async def test_lines_blocked_after_buffering_stay_out_of_context(chat):
+    chat.controller.configure(AutoReplySettings(mentions=True))
+    await chat.send("newly bad words", user="8")
+    chat.services.filter_manager.add_blocked_word("bad")
+    await chat.send("cohost hi")
+    assert chat.generate.await_args.kwargs["chat_context"] == ()

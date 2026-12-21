@@ -272,13 +272,13 @@ class AIMemoryRepository:
     async def configure_limits(self, stored, context, *, persist=None):
         stored, context = validate_memory_limits(stored, context)
         async with self.policy.lock, self._session_factory() as session:
-            await self._prune(session, stored)
-            # A saved lower cap must never precede the actual deletion. If the
-            # settings save fails, the old policy remains; removed history stays removed.
-            await session.commit()
+            # Save first: a failed save must not cost history. If pruning fails after
+            # the save, the periodic retention pass enforces the saved cap.
             if persist is not None:
                 persist()
             self.policy.stored, self.policy.context = stored, context
+            await self._prune(session, stored)
+            await session.commit()
 
     async def append(self, twitch_user_id: str, request_text: str, response_text: str, *, channel_id: str) -> None:
         if not valid_channel_id(channel_id):

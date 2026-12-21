@@ -224,7 +224,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
               ? operation?.mode === 'disabled' ? text.hints.disabled : operation?.mode === 'manual' ? text.hints.manualFailed : text.hints.automaticFailed
               : status.running ? text.hints.runningFailed : text.hints.failed
             : connectionState === 'connected'
-              ? ''
+              ? status.raid_subscription_degraded ? text.hints.raidSubscriptionDegraded : ''
               : isBrowserMode()
                 ? operation?.mode === 'disabled' ? text.hints.disabled : operation?.paused ? text.hints.paused : operation?.mode === 'manual' ? text.hints.manualReady : text.hints.automaticWaiting
                 : text.hints.startToConnect
@@ -254,7 +254,7 @@ function Dashboard({ status, aiStatus, onChangeBotState, onChangeAIState, onRefr
         </div>
         {(connectionHint || connectionState === 'failed' || connectionState === 'reconnecting'
           || (connectionState === 'auth_required' && !isBrowserMode())) && <div className="dashboard-connection-actions">
-          {connectionHint && <p>{status?.running && connectionState !== 'connected' && <strong>{text.sessionRunning}</strong>}{connectionHint}</p>}
+          {connectionHint && <p role="status">{status?.running && connectionState !== 'connected' && <strong>{text.sessionRunning}</strong>}{connectionHint}</p>}
           {connectionState === 'auth_required' && !isBrowserMode() && (
             <button className="primary" disabled={Boolean(busy) || !status?.running || pendingRestart || needsTwitchSetup} onClick={onAuthorizeTwitch}>
               {busy === 'twitch:authorize' ? text.opening : text.authorizeTwitch}
@@ -556,6 +556,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [notice, setNotice] = useState('')
   const [aiStatus, setAIStatus] = useState<AIStatus | null>(null)
+  const [pollError, setPollError] = useState('')
   const [error, setError] = useState('')
   const [actionBusy, setActionBusy] = useState('')
   const updates = useUpdateCheck(windowsDesktop)
@@ -654,11 +655,12 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         if (active) {
           setStatus(nextStatus)
           setAIStatus(nextAIStatus)
-          setError('')
+          // A successful poll clears only its own error, never an action's.
+          setPollError('')
         }
       } catch (reason) {
         if (active) {
-          setError(reason instanceof Error ? reason.message : commonText.backendFailed)
+          setPollError(reason instanceof Error ? reason.message : commonText.backendFailed)
         }
       } finally {
         if (active) {
@@ -674,7 +676,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
         }
       } catch (reason) {
         if (active) {
-          setError(reason instanceof Error ? reason.message : commonText.backendFailed)
+          setPollError(reason instanceof Error ? reason.message : commonText.backendFailed)
         }
       }
     }
@@ -734,7 +736,7 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
     try {
       const api = await waitForBridge()
       const result = kind === 'enabled'
-        ? await api.set_ai_enabled(enabled)
+        ? await api.set_ai_enabled(enabled, aiStatus!.command_set)
         : await api.set_ai_memory_enabled(enabled)
       if (!result.ok) {
         throw new Error(result.error ?? dashboardText.errors.aiState)
@@ -807,11 +809,11 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
             {section === 'Dashboard' && windowsDesktop && updates.result?.update_available && <button type="button" className="secondary dashboard-update"
               onClick={() => navigate('About', 'desktop-updates')}>{dashboardText.updateAvailable}</button>}
             {section === 'Commands' && <div className="page-header-actions">
-              <Suspense fallback={null}><CommandSetControls onChanged={refreshStatus} onError={setError} onNotice={setNotice} /></Suspense>
+              <Suspense fallback={null}><CommandSetControls key={status?.command_set} onChanged={refreshStatus} onError={setError} onNotice={setNotice} /></Suspense>
               <button type="button" className="secondary" aria-haspopup="dialog"
                 onClick={() => setLimitsOpen(true)}>{shellText.commandLimits}</button></div>}</header>
           {limitsOpen && <PageLoading><CommandLimitsDialog onClose={() => setLimitsOpen(false)} /></PageLoading>}
-          <FeedbackToast error={error} notice={notice} onDismiss={() => { setError(''); setNotice('') }} />
+          <FeedbackToast error={error || pollError} notice={notice} onDismiss={() => { setError(''); setPollError(''); setNotice('') }} />
           {section === 'Dashboard' && (
             <Dashboard
               status={status}
@@ -825,8 +827,8 @@ function ManagementApp({ windowsDesktop = false }: { windowsDesktop?: boolean })
               onNavigate={navigate}
             />
           )}
-          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage key={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
-          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage key={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
+          {visited.has('Commands') && <div hidden={section !== 'Commands'}><PageLoading><CommandsPage commandSet={status?.command_set} active={section === 'Commands'} revealCommand={navigationTarget?.id === 'command-editor-ask' ? 'ask' : undefined} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
+          {visited.has('Filters') && <div hidden={section !== 'Filters'}><PageLoading><FiltersPage commandSet={status?.command_set} active={section === 'Filters'} /></PageLoading></div>}
           {visited.has('AI') && <div hidden={section !== 'AI'}><PageLoading><AIPage commandSet={status?.command_set} active={section === 'AI'} onOpenPlayground={() => navigate('AI', 'ai-playground')} onAIEnabledChanged={synchronizeAIEnabled} /></PageLoading></div>}
           {section === 'Logs' && <LogsPage />}
           {section === 'Analytics' && <PageLoading><AnalyticsPage leaderboardChannel={status?.leaderboard_channel_id} /></PageLoading>}
