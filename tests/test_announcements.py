@@ -11,6 +11,7 @@ import pytest
 from twitchio.exceptions import HTTPException
 
 from app.announcements import AnnouncementScheduler, AnnouncementStore, parse_announcements
+from app.services.filter_manager import FilterManager
 from app.services.twitch import TwitchAPIService
 from app.twitch.events import ChatAuthor, IncomingChatMessage
 from app.utils.output_limiter import OutputLimiter
@@ -59,7 +60,8 @@ async def rig(tmp_path):
     store.save([entry()])
     responder = AsyncMock(return_value=SimpleNamespace(id="sent", sent=True))
     client = SimpleNamespace(create_partialuser=lambda channel: SimpleNamespace(send_message=responder, send_announcement=responder))
-    twitch = TwitchAPIService(output_limiter=OutputLimiter(interval=0, clock=lambda: now[0]))
+    filters = FilterManager()
+    twitch = TwitchAPIService(output_limiter=OutputLimiter(interval=0, clock=lambda: now[0]), filter_manager=filters)
     twitch.bind(client, "200", "100", channel_name="channel")
     state = SimpleNamespace(server_runtime=False, server_stream_status=None)
     scheduler = AnnouncementScheduler(store, twitch, SimpleNamespace(), state,
@@ -75,9 +77,23 @@ async def rig(tmp_path):
         store.save([{**store.list()[0].to_json(), **changes}])
         scheduler.reset()
     yield SimpleNamespace(now=now, store=store, scheduler=scheduler, twitch=twitch, client=client,
-                          responder=responder, state=state, human=human, save=save)
+                          responder=responder, state=state, human=human, save=save, filters=filters)
     await scheduler.close()
     await twitch.unbind(client)
+
+
+@pytest.mark.parametrize("mode", ["regular", "highlighted"])
+async def test_announcement_uses_current_filters_without_marking_blocked_text_sent(rig, mode):
+    rig.save(delivery_mode=mode)
+    rig.filters.add_blocked_phrase("our community")
+    rig.now[0] = 60
+    await rig.scheduler.tick()
+    rig.responder.assert_not_awaited()
+    assert rig.scheduler.snapshot()[0]["status"]["last_sent_at"] is None
+    rig.filters.replace_blocked_phrases([])
+    rig.now[0] = 120
+    await rig.scheduler.tick()
+    rig.responder.assert_awaited_once()
 
 
 async def test_full_interval_no_backlog_restart_and_random_choice(rig):

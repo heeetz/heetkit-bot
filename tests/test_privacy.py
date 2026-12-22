@@ -374,7 +374,8 @@ async def test_storage_never_infers_channel_identity_from_a_nickname(channel_id,
     assert await stored(database, AIMemoryEntry) == []
 
 
-async def test_optout_precedes_filters_bans_cooldowns_and_never_targets_arguments(database):
+@pytest.mark.parametrize("block_reply", [False, True])
+async def test_optout_precedes_filters_bans_cooldowns_and_never_targets_arguments(database, block_reply):
     from app.utils.logging import OperatorActivityHandler
     users = UserRepository(database.session_factory)
     memory = AIMemoryService(AIMemoryRepository(database.session_factory))
@@ -382,7 +383,10 @@ async def test_optout_precedes_filters_bans_cooldowns_and_never_targets_argument
         for channel in ("100", "200"):
             await users.upsert_seen(viewer, "viewer" + viewer, channel_id=channel)
             await memory.save_exchange(viewer, "question", "answer", channel_id=channel)
-    filters = SimpleNamespace(filter_message=lambda _: pytest.fail("Filter ran before opt-out"))
+    filters = FilterManager()
+    filters.filter_message = lambda _: pytest.fail("Input filter ran before opt-out")
+    if block_reply:
+        filters.add_blocked_word("provider")
     services = SimpleNamespace(users=users, filter_manager=filters, settings=SimpleNamespace(command_prefix="?"), ai_user_blocks=object())
     dispatcher = SimpleNamespace(dispatch=AsyncMock(), is_ai_request_blocked=lambda *_: pytest.fail("Access policy ran before opt-out"))
     buffer = RecentLogBuffer()
@@ -397,7 +401,10 @@ async def test_optout_precedes_filters_bans_cooldowns_and_never_targets_argument
     assert {row.twitch_user_id for row in await stored(database, User)} == {"456"}
     assert {row.twitch_user_id for row in await stored(database, AIMemoryEntry)} == {"456"}
     assert buffer.activity()["entries"] == []
-    assert "provider" in incoming.respond.await_args.args[0]
+    if block_reply:
+        incoming.respond.assert_not_awaited()
+    else:
+        assert "provider" in incoming.respond.await_args.args[0]
     repeated.respond.assert_not_awaited()
     dispatcher.dispatch.assert_not_awaited()
 

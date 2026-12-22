@@ -13,6 +13,7 @@ from twitchio.exceptions import HTTPException
 from app.bot_runtime import BotRuntime
 from app.commands.registry import CommandContext, CommandDispatcher, CommandRegistry
 from app.config.settings import Settings
+from app.services.filter_manager import FilterManager
 from app.services.twitch import TwitchAPIService
 from app.twitch.client import TwitchChatBot
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -148,6 +149,49 @@ async def test_independent_send_preserves_delivery_results_and_safe_activity(res
     assert bool(service.chat_messages.uncertain_until) is (
         outcome == "uncertain_send" and getattr(result, "id", None) is None)
     await service.unbind(client)
+
+
+async def test_new_command_cannot_send_a_thread_reply_when_filter_times_out(monkeypatch, caplog):
+    filters = FilterManager()
+    filters.add_blocked_pattern("pattern")
+    monkeypatch.setattr("app.services.filter_manager.REGEX_MATCH_BUDGET_SECONDS", 0)
+    registry = CommandRegistry()
+
+    @registry.command("example", default_send_as="reply")
+    async def example(context, arguments):
+        await context.reply("reply")
+
+    plain, thread = AsyncMock(), AsyncMock()
+    message = IncomingChatMessage("channel", "!example", ChatAuthor("1", "viewer"), plain,
+                                  message_id="parent", respond_in_thread=thread)
+    dispatcher = CommandDispatcher(registry, CooldownManager(), logging.getLogger(__name__), "!")
+    with caplog.at_level(logging.INFO):
+        assert await dispatcher.dispatch(message, SimpleNamespace(filter_manager=filters))
+    assert any(getattr(r, "event_reason", None) == "output_filter_timeout" for r in caplog.records)
+    plain.assert_not_awaited()
+    thread.assert_not_awaited()
+
+
+async def test_filter_checks_the_final_mention_and_each_delayed_send(caplog):
+    filters = FilterManager()
+    filters.add_blocked_pattern(r"^@viewer secret$")
+    limiter = OutputLimiter(interval=60)
+
+    async def send(text):
+        filters.add_blocked_word("repeat")
+        return SimpleNamespace(sent=True)
+
+    respond = AsyncMock(side_effect=send)
+    message = IncomingChatMessage("channel", "!ping", ChatAuthor("1", "viewer"), respond)
+    command = CommandContext(message, SimpleNamespace(filter_manager=filters), logging.getLogger(__name__), limiter)
+    with caplog.at_level(logging.INFO):
+        assert not await command.reply("secret", legacy_mention=True)
+    respond.assert_not_awaited()
+    assert any(getattr(r, "event_stage", None) == "output_filter" for r in caplog.records)
+    assert all("secret" not in str(vars(r)) for r in caplog.records)
+    assert limiter.try_acquire()
+    await command.reply_burst("repeat", 3, interval_ms=50)
+    respond.assert_awaited_once_with("repeat")
 
 
 async def test_commands_and_independent_sends_share_limiter_but_bursts_keep_existing_bypass():

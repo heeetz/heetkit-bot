@@ -11,6 +11,7 @@ from twitchio import Client
 from twitchio.exceptions import HTTPException
 from app.config.settings import Settings
 from app.ai_user_blocks import verified_user_id
+from app.services.filter_manager import FilterManager
 from app.twitch.message_correlation import ChatMessageCorrelation
 from app.twitch.sending import ChatSender, ChatSendSession, ChatSessionClosedError
 from app.utils.output_limiter import OutputLimiter
@@ -80,6 +81,7 @@ class TwitchAPIService:
         category_cache_ttl: float = CATEGORY_CACHE_TTL_SECONDS,
         clock: Callable[[], float] = monotonic,
         output_limiter: OutputLimiter | None = None,
+        filter_manager: FilterManager | None = None,
     ) -> None:
         self._client: Any | None = None
         self._channel_user_id: str | None = None
@@ -92,6 +94,7 @@ class TwitchAPIService:
         # Application-owned: preserve echo/replay protection across session binds.
         self.chat_messages = ChatMessageCorrelation()
         self.output_limiter = output_limiter if output_limiter is not None else OutputLimiter()
+        self._filter_manager = filter_manager
         self._send_session = ChatSendSession()
         self._retiring_sends: set[asyncio.Task] = set()
         self._channel_name: str | None = None
@@ -237,7 +240,7 @@ class TwitchAPIService:
 
             return await self.chat_messages.send(account, channel, respond, content)
 
-        return ChatSender(send, logger, self.output_limiter, session,
+        return ChatSender(send, logger, self.output_limiter, session, filter_manager=self._filter_manager,
                           context={"source": "announcement", "channel": channel_name})
 
     async def begin_authorization(self) -> str:
@@ -264,7 +267,7 @@ class TwitchAPIService:
             )
             return _AcceptedAnnouncement()
 
-        return ChatSender(send, logger, self.output_limiter, session,
+        return ChatSender(send, logger, self.output_limiter, session, filter_manager=self._filter_manager,
                           context={"source": "announcement", "channel": channel_name})
 
     async def get_stream_info(self) -> StreamInfo | None:
