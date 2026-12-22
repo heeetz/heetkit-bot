@@ -118,7 +118,8 @@ class CommandContext:
         return self._sender(responder)
 
     def _sender(self, responder=None) -> ChatSender:
-        return ChatSender(responder or self.message.respond, self.logger, self.output_limiter, self.message.send_session)
+        return ChatSender(responder or self.message.respond, self.logger, self.output_limiter,
+                          self.message.send_session, filter_manager=getattr(self.services, "filter_manager", None))
 
     async def reply_burst(
         self,
@@ -430,14 +431,14 @@ class CommandDispatcher:
                 return
         else:
             response = await self._render_template(command, context, arguments, sender)
-        # Viewer text substituted into {args}/{argN}/{target} only passed the ingress
-        # filter as a whole message; check what the bot itself would post.
-        match = context.services.filter_manager.evaluate_message(response)
-        if not match.allowed:
-            reason = "custom_output_filter_timeout" if match.timed_out else "custom_output_blocked"
-            context.skip(reason, stage="output_filter")
-            operator_event(self._logger, "command.outcome", "filters", reason=reason)
-            return
+        # A leading mention must not hide a match anchored to the start of the body.
+        if context.send_as == "mention" and command.response_mode != "burst":
+            match = context.services.filter_manager.evaluate_message(response)
+            if not match.allowed:
+                reason = "custom_output_filter_timeout" if match.timed_out else "custom_output_blocked"
+                context.skip(reason, stage="output_filter")
+                operator_event(self._logger, "command.outcome", "filters", reason=reason)
+                return
         if response:
             if command.response_mode == "burst":
                 await context.reply_burst(response, count, interval_ms=command.burst_interval_ms)

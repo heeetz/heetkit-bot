@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from uuid import uuid4
 
 from app.command_settings import validate_burst_interval, validate_burst_max_count
+from app.services.filter_manager import FilterManager
 from app.twitch.message_correlation import send_error_outcome
 from app.utils.logging import operator_event, operator_event_scope, send_outcome
 from app.utils.output_limiter import OutputLimiter
@@ -57,12 +58,15 @@ class ChatSender:
         logger: logging.Logger,
         output_limiter: OutputLimiter | None = None,
         session: ChatSendSession | None = None,
+        *,
+        filter_manager: FilterManager | None,
         context: dict | None = None,
     ) -> None:
         self._responder = responder
         self._logger = logger
         self._output_limiter = output_limiter
         self._session = session
+        self._filter_manager = filter_manager
         self._context = context
         self.last_outcome: str | None = None
         self.last_message_id: str | None = None
@@ -83,18 +87,27 @@ class ChatSender:
         self.last_message_id = None
         plan_sends(1)
         async def send() -> bool:
-            if self._output_limiter is not None and not self._output_limiter.try_acquire():
-                self.last_outcome = "limiter_skip"
-                skip_outcome("output_limiter")
-                operator_event(self._logger, "chat.outgoing", "limiter_skip", response_id=uuid4().hex)
-                return False
-            result = await self._send_response(content)
+            result = await self._send_response(content, limited=True)
             return send_outcome(result) == "confirmed_send"
 
         return await self._run(send)
 
-    async def _send_response(self, content: str) -> object:
+    async def _send_response(self, content: str, *, limited: bool) -> object:
         with operator_event_scope(response_id=uuid4().hex):
+            # Each delayed send must see the current rules before consuming capacity.
+            if self._filter_manager is not None:
+                match = self._filter_manager.evaluate_message(content.strip())
+                if not match.allowed:
+                    self.last_outcome = "filters"
+                    skip_outcome("filters", stage="output_filter")
+                    operator_event(self._logger, "command.outcome", "filters", stage="output_filter",
+                                   reason="output_filter_timeout" if match.timed_out else "output_blocked")
+                    return None
+            if limited and self._output_limiter is not None and not self._output_limiter.try_acquire():
+                self.last_outcome = "limiter_skip"
+                skip_outcome("output_limiter")
+                operator_event(self._logger, "chat.outgoing", "limiter_skip")
+                return None
             send_started()
             operator_event(self._logger, "chat.send", "attempt")
             try:
@@ -129,7 +142,7 @@ class ChatSender:
             async def send(index: int, content: str) -> object:
                 if index and interval_ms:
                     await asyncio.sleep(index * interval_ms / 1000)
-                return await self._send_response(content)
+                return await self._send_response(content, limited=False)
 
             return await asyncio.gather(*(send(index, content) for index, content in enumerate(contents)),
                                         return_exceptions=True)

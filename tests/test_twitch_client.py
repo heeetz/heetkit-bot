@@ -18,7 +18,7 @@ from twitch_fakes import established_socket
 from app.commands.registry import CommandDispatcher
 from app.config.settings import Settings, TwitchConfigurationError
 from app.services.facade import ApplicationServices
-from app.services.filter_manager import FilterEvaluation
+from app.services.filter_manager import FilterEvaluation, FilterManager
 from app.runtime_state import RuntimeState
 from app.twitch.client import (
     CHAT_SCOPES,
@@ -258,7 +258,10 @@ async def test_activity_captures_commands_and_replies_but_not_ordinary_chat(opte
     from app.utils.logging import RecentLogBuffer, OperatorActivityHandler
     users = RecordingUserRepository()
     users.is_storage_opted_out = AsyncMock(return_value=opted_out)
-    services = SimpleNamespace(users=users, filter_manager=SimpleNamespace(filter_message=lambda text: not filtered))
+    filters = FilterManager()
+    if filtered:
+        filters.add_blocked_pattern(".+")
+    services = SimpleNamespace(users=users, filter_manager=filters)
     buffer = RecentLogBuffer()
     logger = logging.Logger("tests.activity", logging.INFO)
     logger.addHandler(OperatorActivityHandler(buffer))

@@ -15,6 +15,7 @@ from app.database.models import utcnow
 from app.database.repository import UserRepository
 from app.leaderboards import Leaderboards, month_window
 from app.runtime_state import RuntimeState
+from app.services.filter_manager import FilterManager
 from app.services.twitch import TwitchAPIService
 from app.twitch.client import TwitchChatBot
 from app.twitch.events import ChatAuthor, IncomingChatMessage
@@ -156,7 +157,7 @@ async def test_explicit_exclusion_keeps_verified_id_when_sending_account_changes
     assert (await board.monthly("100", user="999"))[0]["messages"] == 1
 
 
-async def test_rank_answers_with_and_without_counted_messages(setup, tmp_path):
+async def test_rank_answers_with_and_without_counted_messages(setup, tmp_path, caplog):
     board, users, _, connect, record = setup
     connect("100")
     await record("1", "viewer")
@@ -179,7 +180,7 @@ async def test_rank_answers_with_and_without_counted_messages(setup, tmp_path):
         assert loaded.get_command_settings("rank").entry_limit is None
     clock = [0.0]
     dispatcher = CommandDispatcher(registry, CooldownManager(lambda: clock[0]), logging.getLogger("leaderboards-test"), "!", runtime_state=state)
-    services = SimpleNamespace(users=users, twitch=board.twitch, runtime_state=state)
+    services = SimpleNamespace(users=users, twitch=board.twitch, runtime_state=state, filter_manager=FilterManager())
     responses = []
 
     async def reply(text):
@@ -190,6 +191,17 @@ async def test_rank_answers_with_and_without_counted_messages(setup, tmp_path):
         await dispatcher.dispatch(IncomingChatMessage("100", "!rank", ChatAuthor(user, name), reply, channel_id="100"), services)
         clock[0] += 60
     assert responses == ["unknown, no counted messages this month yet.", "viewer, you’re #1 this month with 1 messages."]
+
+    state.apply_command_settings("rank", aliases=["mrank"])
+    services.filter_manager.add_blocked_word("1")
+    responses.clear()
+    with caplog.at_level(logging.INFO):
+        for command in ("!mrank", "!top"):
+            await dispatcher.dispatch(IncomingChatMessage("100", command, ChatAuthor("1", "viewer"), reply,
+                                                          channel_id="100"), services)
+    assert responses == []
+    terminals = [r for r in caplog.records if getattr(r, "event_kind", None) == "command.terminal"]
+    assert [(r.event_outcome, r.event_stage) for r in terminals[-2:]] == [("skipped", "output_filter")] * 2
 
 
 async def test_restart_preserves_confirmed_counts_and_discards_the_open_interval(setup):

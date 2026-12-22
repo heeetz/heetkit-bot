@@ -76,5 +76,5 @@ async def raid_shoutout(services, raider_id: str, raider_login: str, raider_name
                                                "game": game, "link": f"https://twitch.tv/{raider_login}"})
     results = await sender.reply_sequence([text] * raid.repeat, RAID_MESSAGE_INTERVAL_MS)
     # Twitch can refuse a message without an exception (dropped: sent=False).
-    return "sent" if all(not isinstance(result, BaseException) and send_outcome(result) != "failed_send"
+    return "sent" if all(result is not None and not isinstance(result, BaseException) and send_outcome(result) != "failed_send"
                          for result in results) else "send_failed"

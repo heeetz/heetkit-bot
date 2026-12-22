@@ -386,9 +386,16 @@ for data and backup details.
 
 ## Filters
 
-Stop HeetKit from processing matching chat messages or posting matching AI
-replies. You can edit and test rules with the bot stopped. New profiles start
-with empty rules. Filters control the bot's behavior in chat.
+HeetKit checks incoming chat and every outgoing chat message against the
+channel's filters. This includes command replies, scripts, AI replies, reactions,
+raid greetings and both regular and highlighted announcements. Each repeat is
+checked just before sending, after substitutions and mentions are added.
+
+A match or a regex timeout suppresses the whole message. For example, if
+`1234` is a blocked word and `!rank` reports 1234 messages, the bot skips
+that reply. Filtering the reply does not undo an action such as `!optout`
+or a Twitch shoutout. You can edit and test filters with the bot stopped.
+New profiles start with empty rules.
 
 **In HeetKit:** **Filters > Bot filters > Edit filters** on Desktop or Server.
 
