@@ -222,6 +222,42 @@ def test_desktop_announcements_use_shared_saved_settings_and_backend_status(tmp_
     assert bridge.call("get_announcements", {})["announcements"][0] == result
 
 
+def test_desktop_priority_viewers_persist_only_verified_accounts(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from app.priority_viewers import PriorityViewers
+    from app.services.twitch import TwitchAPIService
+
+    path = tmp_path / "priority_viewers.json"
+    services = SimpleNamespace(priority_viewers=PriorityViewers(path), twitch=TwitchAPIService())
+    application = SimpleNamespace(services=services, limits=Settings(), channel_config=SimpleNamespace(key="200"))
+    bridge = WebUIBridge(SimpleNamespace(application=application, submit=complete_bridge_coroutine),
+                         app_settings=AppSettingsStore(ConfigFile(tmp_path / "config.json")))
+    request = {"expected_command_set": "200", "viewers": ["alice"], "expected_viewers": []}
+    assert not bridge.call("set_priority_viewers", request)["ok"] and not path.exists()
+    services.twitch.resolve_user_ids = AsyncMock(return_value={"alice": "123"})
+    assert bridge.call("set_priority_viewers", request)["ok"]
+    services.priority_viewers = PriorityViewers(path)
+    assert bridge.call("get_cooldown_priority", {})["viewers"] == ["alice"]
+    assert services.priority_viewers.allows("200", "123")
+    monkeypatch.setattr("app.priority_viewers.write_atomic", Mock(side_effect=OSError))
+    assert not bridge.call("set_priority_viewers", {**request, "viewers": [], "expected_viewers": ["alice"]})["ok"]
+    assert services.priority_viewers.allows("200", "123")
+    assert PriorityViewers(path).allows("200", "123")
+
+
+def test_ambiguous_priority_logins_never_grant_invisible_exemptions(tmp_path):
+    from app.priority_viewers import PriorityViewers
+
+    path = tmp_path / "priority_viewers.json"
+    original = b'{"version":1,"channels":{"200":{"123":"alice","456":"Alice"}}}'
+    path.write_bytes(original)
+    store = PriorityViewers(path)
+    assert not store.allows("200", "123") and not store.allows("200", "456")
+    with pytest.raises(ValueError):
+        store.save("200", {})
+    assert path.read_bytes() == original
+
+
 def test_desktop_auto_replies_save_before_activation(tmp_path, monkeypatch):
     from unittest.mock import Mock
     from app.auto_replies import AutoReplies

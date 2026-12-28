@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from threading import RLock
@@ -11,7 +10,7 @@ from threading import RLock
 from app.errors import UserError
 from typing import Annotated
 from pydantic import AfterValidator, BeforeValidator, Field, StrictBool, StrictInt, StrictStr, StringConstraints, model_validator
-from app.settings_models import (SettingsModel, InterfaceLanguage, OperationMode,
+from app.settings_models import (SettingsModel, InterfaceLanguage, OperationMode, UserId,
     field_value, parse)
 from app.config.ai_models import (AIConnection, MAX_AI_CONNECTIONS, provider_type, validate_ai_provider,
                                   validate_custom_base_url, validate_provider_models)
@@ -79,8 +78,8 @@ class AISettings:
     providers: dict[str, AIModelPair] = field(default_factory=dict)
     # Added provider connections; a first connection of a type may also exist only as its key.
     connections: tuple[AIConnection, ...] = ()
-    # Optional per-account policy; internal AI/output bounds remain code-owned.
-    cooldown_bypass_user_id: str | None = None
+    # Legacy profile exception, never a channel-wide command exemption.
+    ask_cooldown_bypass_user_id: str | None = None
     response_language: ResponseLanguageSettings = field(default_factory=ResponseLanguageSettings)
     setup: AISetup | None = None
     setup_guide_dismissed: bool = False
@@ -168,7 +167,7 @@ class AISettingsModel(AIMemoryLimitsModel, AIFlagsModel):
     provider: Annotated[StrictStr, AfterValidator(validate_ai_provider)] | None = None
     providers: dict[str, AIModelPair] = {}
     connections: tuple[AIConnection, ...] = ()
-    cooldown_bypass_user_id: StrictStr | None = None
+    ask_cooldown_bypass_user_id: UserId | None = None
     response_language: ResponseLanguageSettings
     setup: AISetup | None = None
 
@@ -478,10 +477,15 @@ def load_app_settings(section: ConfigSection) -> AppSettings:
         except ValueError:
             logger.warning("Ignoring invalid or incomplete Twitch identity override")
 
-    cooldown_bypass_user_id = _read_optional_string(ai_payload, "ai", "cooldown_bypass_user_id")
-    if cooldown_bypass_user_id is not None and re.fullmatch(r"[0-9]+", cooldown_bypass_user_id) is None:
-        logger.warning("Ignoring invalid application setting name=ai.cooldown_bypass_user_id")
-        cooldown_bypass_user_id = None
+    # Migrate on read and retire the old key on the next profile save.
+    ask_key = "ask_cooldown_bypass_user_id" if "ask_cooldown_bypass_user_id" in ai_payload else "cooldown_bypass_user_id"
+    ask_user = _read_optional_string(ai_payload, "ai", ask_key)
+    if ask_user is not None:
+        try:
+            ask_user = field_value(UserId, ask_user, ask_key)
+        except ValueError:
+            logger.warning("Ignoring invalid application setting name=ai.%s", ask_key)
+            ask_user = None
     response_language = ResponseLanguageSettings()
     try:
         provider = validate_ai_provider(ai_payload["provider"]) if ai_payload.get("provider") is not None else None
@@ -523,7 +527,7 @@ def load_app_settings(section: ConfigSection) -> AppSettings:
             provider=provider,
             providers=_read_providers(ai_payload),
             connections=_read_connections(ai_payload),
-            cooldown_bypass_user_id=cooldown_bypass_user_id,
+            ask_cooldown_bypass_user_id=ask_user,
             response_language=response_language,
             setup=setup,
         ),

@@ -978,6 +978,125 @@ async def test_priority_roles_share_a_role_cooldown_and_still_start_the_global_o
     assert await answered("viewer")
 
 
+async def test_priority_viewers_bypass_custom_and_role_windows_without_starting_them(tmp_path) -> None:
+    store = CustomCommandStore(ConfigFile(tmp_path / "custom.json"), set())
+    store.save({"name": "hello", "aliases": ["hi"], "enabled": True, "responses": ["Hi"], "permission": "USER",
+                "per_user_seconds": 60, "global_seconds": 30})
+    store.save({"name": "staff", "aliases": [], "enabled": True, "responses": ["Staff"], "permission": "MODERATOR",
+                "per_user_seconds": 60, "global_seconds": 30})
+    now = 100.0
+    dispatcher = CommandDispatcher(CommandRegistry(), CooldownManager(clock=lambda: now),
+                                   logging.getLogger("tests.commands"), "!", custom_commands=store)
+    priority = CooldownPriority(moderator=PriorityRole(enabled=True, cooldown_seconds=10))
+    viewers = SimpleNamespace(allows=lambda channel, user: (channel, user) == ("1", "priority"))
+    services = SimpleNamespace(filter_manager=FilterManager(), settings=SimpleNamespace(cooldown_priority=priority),
+                               priority_viewers=viewers)
+
+    async def answered(viewer, command="hi", channel="1", moderator=False):
+        transport = weather_viewer(f"!{command}", viewer, channel=channel)
+        transport.message = replace(transport.message, author=replace(transport.message.author, is_moderator=moderator))
+        await dispatcher.dispatch(transport.message, services)
+        return bool(transport.replies)
+
+    assert await answered("priority", moderator=True)
+    assert await answered("priority", command="hello", moderator=True)
+    assert await answered("mod", moderator=True)  # No role or global window was started.
+    now += 5
+    assert await answered("priority", moderator=True)  # Bypasses the existing role and global windows.
+    assert not await answered("other", moderator=True)
+    assert not await answered("other")
+    assert await answered("priority", channel="2")  # Another channel uses normal cooldowns.
+    assert not await answered("priority", channel="2")
+    assert not await answered("priority", command="staff")  # Permissions still apply.
+    now += 5
+    assert await answered("other", moderator=True)  # The bypass did not extend the role window.
+    now += 30
+    assert await answered("other")  # The bypass did not extend the global window.
+
+
+@pytest.mark.parametrize("command", ["ask", "weather"])
+async def test_priority_viewers_do_not_record_deferred_global_cooldowns(command) -> None:
+    registry = CommandRegistry()
+    register_ai_commands(registry)
+    register_weather_commands(registry)
+    state = RuntimeState()
+    state.configure_commands(registry.definitions())
+    state.apply_command_settings(command, cooldown=CooldownPolicy(per_user_seconds=60, global_seconds=30),
+                                 aliases=["alternate"])
+    now = 100.0
+    dispatcher = build_dispatcher(registry, runtime_state=state, cooldowns=CooldownManager(clock=lambda: now))
+    services = weather_services(FakeWeatherService(WeatherReport("London", 17.0, "clear", 14.0)),
+                                ai=FakeAIService("Answer"), ai_request_policy=AIRequestPolicy(),
+                                priority_viewers=SimpleNamespace(allows=lambda channel, user:
+                                    (channel, user) == ("123", "priority")))
+
+    async def answered(viewer, name=command):
+        transport = weather_viewer(f"!{name} London", viewer)
+        await dispatcher.dispatch(transport.message, services)
+        return bool(transport.replies)
+
+    assert await answered("priority", "alternate")
+    assert await answered("normal")
+    now += 15
+    assert await answered("priority")
+    assert not await answered("other")
+    now += 15
+    assert await answered("other")  # The priority request did not extend the normal global window.
+    assert await answered("priority")  # Personal cooldown is also bypassed.
+
+
+@pytest.mark.parametrize("command", ["ask", "weather"])
+async def test_priority_viewers_still_respect_in_flight_requests(command) -> None:
+    registry = CommandRegistry()
+    register_ai_commands(registry)
+    register_weather_commands(registry)
+    entered, release = asyncio.Event(), asyncio.Event()
+    ai = FakeAIService("Answer")
+    generate = ai.generate_reply
+
+    async def slow_generate(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await generate(*args, **kwargs)
+
+    async def slow_weather(_):
+        entered.set()
+        await release.wait()
+        return WeatherReport("London", 17.0, "clear", 14.0)
+
+    ai.generate_reply = slow_generate
+    services = weather_services(SimpleNamespace(get_current_weather=slow_weather), ai=ai,
+                                ai_request_policy=AIRequestPolicy(),
+                                priority_viewers=SimpleNamespace(allows=lambda channel, user: user == "priority"))
+    dispatcher = build_dispatcher(registry)
+    first = weather_viewer(f"!{command} London", "normal")
+    second = weather_viewer(f"!{command} London", "priority")
+    task = asyncio.create_task(dispatcher.dispatch(first.message, services))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        await dispatcher.dispatch(second.message, services)
+        assert not second.replies
+    finally:
+        release.set()
+        await task
+    assert first.replies
+
+
+async def test_priority_viewers_still_respect_the_reply_interval() -> None:
+    registry = CommandRegistry()
+    register_fun_commands(registry)
+    limiter = OutputLimiter(interval=60, clock=lambda: 100.0)
+    dispatcher = build_dispatcher(registry, output_limiter=limiter)
+    services = SimpleNamespace(priority_viewers=SimpleNamespace(allows=lambda channel, user: user == "priority"))
+    first = weather_viewer("!ping", "normal")
+    second = weather_viewer("!ping", "priority")
+    first.message = replace(first.message, author=replace(first.message.author, is_moderator=True))
+    second.message = replace(second.message, author=replace(second.message.author, is_moderator=True))
+    await dispatcher.dispatch(first.message, services)
+    await dispatcher.dispatch(second.message, services)
+    assert first.replies == ["pong"] and not second.replies
+
+
 async def test_output_limiter_blocks_until_the_interval_has_passed() -> None:
     now = 100.0
     limiter = OutputLimiter(interval=5.0, clock=lambda: now)

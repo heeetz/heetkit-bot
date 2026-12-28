@@ -534,6 +534,60 @@ async def test_reply_interval_saves_and_spaces_every_bot_message(api):
     assert status == 400 and result["error_code"] == "validation.maximum" and limiter.interval == 0
 
 
+async def test_priority_viewers_pin_verified_ids_and_keep_channel_boundaries(api):
+    server, call = api
+    app = server.runtime.application
+    client = Mock()
+    client.fetch_users = AsyncMock(return_value=[Mock(id="555"), Mock(id="556")])
+    for user, name in zip(client.fetch_users.return_value, ("alice", "bob")):
+        user.name = name
+    app.services.twitch.bind(client, "200", "100")
+    path = "/v1/ops/set_priority_viewers"
+    data = {"viewers": [" @Alice ", "ALICE", "bob"], "expected_viewers": []}
+    status, result, _ = await call("POST", path, json=data)
+    assert status == 200 and result == {"ok": True, "command_set": "200", "viewers": ["alice", "bob"]}
+    client.fetch_users.assert_awaited_once_with(logins=["alice", "bob"], token_for="100")
+    store = app.services.priority_viewers
+    assert store.allows("200", "555") and not store.allows("300", "555")
+    assert not store.allows(None, "555") and not store.allows("200", "alice")
+    # A stale panel cannot restore removed entries or overwrite a concurrent edit.
+    assert (await call("POST", path, json=data))[1]["error_code"] == "priority_viewers.changed"
+    data["expected_viewers"] = result["viewers"]
+    data["viewers"] = ["alice", "unknown"]
+    client.fetch_users.return_value[0].id = "777"
+    assert (await call("POST", path, json=data))[1]["error_code"] == "priority_viewers.unverified"
+    client.fetch_users.assert_awaited_with(logins=["unknown"], token_for="100")
+    assert store.allows("200", "556") and not store.allows("200", "777")
+    data["viewers"] = ["alice"]
+    assert (await call("POST", path, json=data))[1]["ok"]
+    assert client.fetch_users.await_count == 2
+    assert store.allows("200", "555") and not store.allows("200", "556")
+    assert (await call("POST", "/v1/ops/copy_command_set",
+                       json={"source": "200", "target": "300", "confirmed": True}))[1]["ok"]
+    app.load_command_set("300")
+    assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["viewers"] == []
+    assert not store.allows("300", "555")
+    assert (await call("POST", path, json=data))[1]["error_code"] == "management.command_set_changed"
+    app.use_channel("300")
+    app.use_channel("200")
+    assert (await call("POST", "/v1/ops/get_cooldown_priority"))[1]["viewers"] == ["alice"]
+
+
+async def test_priority_viewers_recheck_channel_after_twitch_lookup(api):
+    server, call = api
+    app = server.runtime.application
+
+    async def switch(logins):
+        app.load_command_set("300")
+        return {"alice": "555"}
+
+    app.services.twitch.resolve_user_ids = switch
+    _, result, _ = await call("POST", "/v1/ops/set_priority_viewers",
+                              json={"viewers": ["alice"], "expected_viewers": []})
+    assert result["error_code"] == "management.command_set_changed"
+    assert not any(app.services.priority_viewers.allows(key, "555") for key in ("200", "300"))
+
+
 async def test_role_cooldowns_save_and_apply_to_the_running_dispatcher(api):
     server, call = api
     settings = server.runtime.application.settings

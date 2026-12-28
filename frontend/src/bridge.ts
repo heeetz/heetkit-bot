@@ -812,8 +812,9 @@ export interface PythonApi {
   get_command_sets(): Promise<CommandSetsResponse>
   select_command_set(key: string): Promise<CommandSetsResponse>
   copy_command_set(target: string, confirmed: boolean, source?: string): Promise<CommandSetsResponse>
-  get_cooldown_priority(): Promise<ActionResult & { command_set: string; roles?: CooldownPriority }>
+  get_cooldown_priority(): Promise<ActionResult & { command_set: string; roles?: CooldownPriority; viewers?: string[] }>
   set_cooldown_priority(roles: CooldownPriority, expectedCommandSet: string): Promise<ActionResult & { roles?: CooldownPriority }>
+  set_priority_viewers(viewers: string[], expectedViewers: string[], expectedCommandSet: string): Promise<ActionResult & { viewers?: string[] }>
   save_ai_connection(connection: AIConnectionInput): Promise<ActionResult & { id?: AIProviderId; key_removed?: boolean }>
   remove_ai_connection(connectionId: AIProviderId): Promise<ActionResult>
   get_setup_guide(): Promise<ActionResult & { dismissed?: boolean; ai_skipped?: boolean }>

@@ -641,11 +641,11 @@ class CommandDispatcher:
                     self._outcome("no_data")
                     return True
 
-            # Check if this is the ask command and user has bypass permission
-            should_skip_cooldown = False
-            if definition.name == "ask" and self._ai_cooldown_bypass_user_id is not None:
-                if message.author.twitch_user_id == self._ai_cooldown_bypass_user_id:
-                    should_skip_cooldown = True
+            viewers = getattr(services, "priority_viewers", None)
+            should_skip_cooldown = (
+                viewers is not None and viewers.allows(message.channel_id, message.author.twitch_user_id)
+            ) or (is_ask and self._ai_cooldown_bypass_user_id is not None
+                  and message.author.twitch_user_id == self._ai_cooldown_bypass_user_id)
 
             weather_channel = None
             ask_channel = None
@@ -664,7 +664,7 @@ class CommandDispatcher:
                 # Cooldowns of one channel never block the same command in another channel.
                 cooldown_key = f"{message.channel_id or message.channel.casefold()}|{cooldown_key}"
 
-            # Only perform cooldown check if not bypassed
+            # Priority viewers neither consume nor wait for any command or role window.
             if not should_skip_cooldown:
                 priority = getattr(getattr(services, "settings", None), "cooldown_priority", None)
                 roles = priority.roles_for(message.author) if priority is not None else ()
@@ -711,7 +711,7 @@ class CommandDispatcher:
                 if weather_channel is not None:
                     self._weather_in_flight.remove(weather_channel)
                     outcome = current_outcome()
-                    if outcome is not None and outcome.confirmed:
+                    if outcome is not None and outcome.confirmed and not should_skip_cooldown:
                         self._cooldowns.record_global(cooldown_key, settings.cooldown)
                 if ask_channel is not None:
                     self._ask_in_flight.remove(ask_channel)

@@ -229,7 +229,8 @@ def test_profile_cooldown_exception_is_preserved_on_unrelated_saves(tmp_path):
     })
     store.update_desktop(start_minimized=False, minimize_to_tray=False, close_to_tray=False, auto_start_bot=False)
     saved = AppSettingsStore(ConfigFile(path)).snapshot()
-    assert saved.ai.cooldown_bypass_user_id == "123"
+    assert saved.ai.ask_cooldown_bypass_user_id == "123"
+    assert "cooldown_bypass_user_id" not in read_section(path, "app")["ai"]
     settings = webview_host.apply_ai_app_settings(Settings(_env_file=None), saved)
     assert settings.ai_cooldown_bypass_user_id == "123"
 
@@ -238,4 +239,4 @@ def test_profile_cooldown_exception_is_preserved_on_unrelated_saves(tmp_path):
 def test_invalid_profile_cooldown_exception_is_ignored(tmp_path, value):
     path = tmp_path / "app_settings.json"
     write_section(path, "app", {"version": 1, "ai": {"cooldown_bypass_user_id": value}})
-    assert AppSettingsStore(ConfigFile(path)).snapshot().ai.cooldown_bypass_user_id is None
+    assert AppSettingsStore(ConfigFile(path)).snapshot().ai.ask_cooldown_bypass_user_id is None

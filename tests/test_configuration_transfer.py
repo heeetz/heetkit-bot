@@ -677,6 +677,7 @@ async def test_unrelated_sections_and_app_policy_fields_are_preserved(profiles):
     transfer.settings.update_ai_memory(enabled=True)
     path = transfer.settings._section.path
     existing = read_section(path, "app")
+    existing["ai"].pop("ask_cooldown_bypass_user_id")
     existing["ai"]["cooldown_bypass_user_id"] = "999"
     write_section(path, "app", existing)
     transfer.settings = AppSettingsStore(transfer.settings._section.file)
@@ -685,12 +686,17 @@ async def test_unrelated_sections_and_app_policy_fields_are_preserved(profiles):
     token = transfer.preview(encoded)["preview_token"]
     transfer.apply(encoded, token, True)
     assert read_section(path, "future_section")["future_option"] == "keep"
-    assert transfer.settings.snapshot().ai.cooldown_bypass_user_id == "999"
-    assert read_section(path, "app")["ai"]["cooldown_bypass_user_id"] == "999"
+    assert transfer.settings.snapshot().ai.ask_cooldown_bypass_user_id == "999"
+    assert read_section(path, "app")["ai"]["ask_cooldown_bypass_user_id"] == "999"
+    assert "cooldown_bypass_user_id" not in read_section(path, "app")["ai"]
+    assert not transfer.app.services.priority_viewers.allows("200", "999")
+    assert "999" not in json.dumps(unpack_configuration(encoded)[0]["ai"])
 
 
 async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(profiles):
     source, target = profiles("priority-source"), profiles("priority-target")
+    for profile, name, account in ((source, "source_viewer", "777"), (target, "local_viewer", "888")):
+        profile.app.services.priority_viewers.save("200", {account: name})
     roles = {"moderator": {"enabled": True, "cooldown_seconds": 15.0},
              "vip": {"enabled": True, "cooldown_seconds": 0.0},
              "subscriber": {"enabled": False, "cooldown_seconds": 0.0}}
@@ -702,6 +708,9 @@ async def test_role_cooldowns_transfer_and_older_archives_keep_the_destination(p
     assert target.app.channel_config.load("limits")["cooldown_priority"] == roles
 
     payload, _, _ = unpack_configuration(source.export()["archive_base64"])
+    assert "source_viewer" not in json.dumps(payload)
+    assert target.app.services.priority_viewers.allows("200", "888")
+    assert not target.app.services.priority_viewers.allows("200", "777")
     del payload["cooldown_priority"]  # An archive from 1.7.1 or earlier.
     other = profiles("priority-older")
     other.app.apply_limits(parse_limits(5, {"subscriber": {"enabled": True, "cooldown_seconds": 5}}))

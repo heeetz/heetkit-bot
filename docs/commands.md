@@ -11,6 +11,7 @@ view. Use the question-mark buttons for field help.
 - [Create a custom reply](#custom-commands)
 - [Edit a built-in command](#permissions-cooldowns-and-responses)
 - [Let moderators, VIPs or subscribers skip cooldowns](#role-cooldowns)
+- [Let individual viewers skip cooldowns](#user-whitelist)
 - [Schedule an announcement](#scheduled-announcements)
 - [Restrict a user](#user-restrictions)
 - [Set up and test filters](#filters)
@@ -205,6 +206,27 @@ with [configuration transfer](data-and-privacy.md#portable-configuration-transfe
 **Check:** From a moderator account, run a command twice within its global
 cooldown. With no role cooldown, both replies arrive, and another viewer still
 waits for the global cooldown.
+
+### User whitelist
+
+Open **Commands > Limits > User whitelist** for the channel you want to edit.
+Enter a Twitch login and press Enter or comma, or paste several logins separated
+by spaces, commas or newlines. Select **Save**. HeetKit checks new logins with
+Twitch while connected. If any cannot be verified, correct the draft and retry.
+To revoke an exemption, remove the tag and save. Removal also works offline.
+
+The exemption follows the verified account even if its login changes. Tags show
+the login at the time of verification. To grant access to a new owner of the same
+login, remove the old tag, save, then add and verify the login again.
+
+Listed viewers skip per-user, global and role cooldowns for all commands and
+aliases, including `!ask` and `!weather`. Their requests leave those timers unchanged.
+The reply interval, permissions, blocks, filters, concurrent request checks and
+provider limits still apply. AI requests can still cost tokens.
+
+Each chat uses its own whitelist even when another channel's commands are loaded.
+**Copy to…** and configuration transfers leave both whitelists intact. The legacy
+profile exception for `!ask` stays limited to that command.
 
 ### Delivery options
 
