@@ -41,7 +41,7 @@ def test_saved_twitch_and_ai_settings_take_precedence() -> None:
         ai=AISettings(
             providers={"gemini": AIModelPair("gemini-saved", "gemini-saved-fallback")},
             connections=(AIConnection("custom", base_url="http://localhost:1234/v1"),),
-            cooldown_bypass_user_id="600",
+            ask_cooldown_bypass_user_id="600",
             response_language=language,
         ),
     )

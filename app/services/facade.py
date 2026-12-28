@@ -13,6 +13,7 @@ from app.services.twitch import TwitchAPIService
 from app.ai_user_blocks import AIUserBlocklist
 from app.custom_commands import CustomCommandStore
 from app.command_restrictions import CommandRestrictionStore
+from app.priority_viewers import PriorityViewers
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,3 +31,4 @@ class ApplicationServices:
     custom_commands: CustomCommandStore | None = None
     command_restrictions: CommandRestrictionStore | None = None
     analytics: object | None = None
+    priority_viewers: PriorityViewers | None = None

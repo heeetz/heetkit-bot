@@ -1092,6 +1092,15 @@ nav button.active, .sidebar-subnav button.active { color: var(--text); backgroun
 .command-limits-roles { display: grid; gap: var(--space-3); }
 .command-limits-role { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
 .command-limits-role .switch-control { margin: 0; }
+.viewer-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--control-height); max-height: calc(5 * var(--space-6) + 6 * var(--space-1) + 2px); overflow-y: auto; padding: var(--space-1) var(--space-2); border: 1px solid var(--input-border); border-radius: var(--radius-md); background: var(--page); }
+.viewer-tags:focus-within { border-color: var(--primary); }
+.viewer-tags .viewer-tag { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--hover); color: var(--text); font-size: var(--font-sm); overflow-wrap: anywhere; }
+.viewer-tag button { width: var(--space-6); height: var(--space-6); margin-right: calc(-1 * var(--space-1)); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--font-lg); cursor: pointer; }
+.viewer-tag button:hover { color: var(--text); }
+.viewer-tags input { flex: 1 1 11em; width: 11em; height: var(--space-6); padding: 0 var(--space-1); border: 0; background: transparent; scroll-margin-block: var(--space-1); }
+.viewer-tags input::placeholder { color: var(--muted); }
+.viewer-tags input:focus-visible { outline: none; }
+.viewer-tags:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
 .interface-language-copy h2 { margin: 0 0 var(--space-1); font-size: var(--font-lg); }
 .interface-language-copy p { margin: 0; }
 @media (max-width: 760px) {

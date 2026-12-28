@@ -115,7 +115,7 @@ def test_app_settings_store_saves_atomically_and_reloads(tmp_path) -> None:
             "history_max_entries": 100, "context_max_entries": 5,
             "provider": None, "providers": {}, "connections": [],
             "setup": None, "setup_guide_dismissed": False, "setup_guide_ai_skipped": False,
-            "cooldown_bypass_user_id": None,
+            "ask_cooldown_bypass_user_id": None,
             "memory_enabled": False,
             "response_language": {
                 "mode": "auto", "allowed_languages": ["en", "uk", "ru"],

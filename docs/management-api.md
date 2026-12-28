@@ -359,7 +359,7 @@ or `{"remember": true}` (7 days, sliding); `GET` returns the session's remaining
 Channel editors receive `command_set` with their data. Send that same string as
 `expected_command_set` when applying, saving, deleting, enabling or resetting commands
 (including Ask), reactions, announcements, filters, auto-replies, command restrictions,
-reply intervals or cooldown priorities. A missing or invalid key returns HTTP 400.
+reply intervals, cooldown priorities or the user whitelist. A missing or invalid key returns HTTP 400.
 If the loaded set changed, the operation returns `management.command_set_changed`
 before writing. Keep the draft and switch back to its channel before retrying.
 Copy uses the confirmed `source` and `target` keys.
@@ -427,6 +427,8 @@ Copy uses the confirmed `source` and `target` keys.
 | `block_ai_user` | `username` | legacy AI block, migrated at once into a visible channel `!ask` restriction; returns the compatibility view |
 | `block_ai_user_only`, `unblock_ai_user` | Legacy `username` compatibility operations | creation migrates into visible channel AI restrictions |
 | `get_command_restrictions` | Private authenticated list, configured numeric `channel_id`, and current stable command IDs/labels | ? |
+| `get_cooldown_priority` | `{}` | Returns role settings, the loaded `command_set` and its `viewers` list of login labels. |
+| `set_priority_viewers` | `viewers` (up to 1,000 logins), `expected_viewers` (last loaded list), `expected_command_set` | New logins require Twitch verification. Existing logins keep their verified IDs. A stale edit or unresolved login leaves the list unchanged. |
 | `save_command_restriction` | `data`: `username`, `command_ids` (empty means all), `expires_at` (UTC-offset ISO date or null), `note` | optional `scope` (`channel` default or `global_ai`, which requires exactly `["ask"]`), optional `id` edits while preserving identity/scope; unresolved legacy edits retry verification |
 | `remove_command_restriction` | `restriction_id` | immediate removal, with other rules/global AI blocks still effective |
 | `get_opt_outs` | Optional `query` (stored username, up to 100 characters), `offset` (nonnegative integer), `limit` (1-100, default 50). Returns bounded `users`, `total`, `offset`, `limit` | each user has internal `twitch_user_id`, nullable stored `username` and nullable UTC `opted_out_at`. |

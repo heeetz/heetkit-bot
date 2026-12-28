@@ -26,8 +26,8 @@ def apply_ai_app_settings(settings: Settings, app_settings: AppSettings) -> Sett
         overrides.update({provider + "_model": models.selected_model,
                           provider + "_fallback_model": models.fallback_model})
     overrides["ai_connections"] = ai.connections
-    if ai.cooldown_bypass_user_id is not None:
-        overrides["ai_cooldown_bypass_user_id"] = ai.cooldown_bypass_user_id
+    if ai.ask_cooldown_bypass_user_id is not None:
+        overrides["ai_cooldown_bypass_user_id"] = ai.ask_cooldown_bypass_user_id
     if ai.setup is not None:
         overrides["ai_provider"] = ai.setup.primary.provider
     return settings.model_copy(update=overrides) if overrides else settings

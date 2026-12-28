@@ -672,6 +672,7 @@ class ConfigurationTransfer:
         channel_document = self.channel_file.checked(channel_original, versions)
         app_payload = document.get("app", {"version": APP_SETTINGS_VERSION, **asdict(old_app)})
         legacy = {name for fields in LEGACY_AI_MODEL_FIELDS.values() for name in fields}
+        legacy.add("cooldown_bypass_user_id")
         stored_ai = {key: value for key, value in app_payload.get("ai", {}).items() if key not in legacy}
         app_payload = {**app_payload, "ai": {**stored_ai, **asdict(new_ai)}}
         limits = parsed.limits

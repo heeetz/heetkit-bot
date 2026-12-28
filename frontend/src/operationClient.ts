@@ -91,6 +91,7 @@ export const createOperationClient = (call: OperationTransport): PythonApi => ({
   copy_command_set: (target, confirmed, source) => call('copy_command_set', { target, confirmed, source }),
   get_cooldown_priority: () => call('get_cooldown_priority'),
   set_cooldown_priority: (roles, expected_command_set) => call('set_cooldown_priority', { roles, expected_command_set }),
+  set_priority_viewers: (viewers, expected_viewers, expected_command_set) => call('set_priority_viewers', { viewers, expected_viewers, expected_command_set }),
   save_ai_setup: (settings) => call('save_ai_setup', { settings }),
   save_ai_shared_instructions: (text) => call('save_ai_shared_instructions', { text }),
   save_ai_connection: (connection) => call('save_ai_connection', connection),

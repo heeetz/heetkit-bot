@@ -328,15 +328,25 @@ class TwitchAPIService:
 
     async def resolve_user_id(self, username: str) -> str | None:
         """Resolve an offline-capable login through the existing authenticated client."""
+        return (await self.resolve_user_ids([username])).get(username)
+
+    async def resolve_user_ids(self, usernames: list[str]) -> dict[str, str]:
+        """Resolve current logins in batches at edit time, without relying on stale chat history."""
         if self._client is None:
-            return None
+            return {}
+        resolved = {}
         try:
-            users = await self._client.fetch_users(logins=[username], token_for=self._token_user_id)
-            user = next((user for user in users if getattr(user, "name", "").lower() == username), None)
-            return verified_user_id(getattr(user, "id", None))
+            for start in range(0, len(usernames), 100):
+                batch = usernames[start:start + 100]
+                users = await self._client.fetch_users(logins=batch, token_for=self._token_user_id)
+                for user in users:
+                    login = getattr(user, "name", "").lower()
+                    if login in batch and (uid := verified_user_id(getattr(user, "id", None))):
+                        resolved[login] = uid
         except Exception as error:
-            logger.warning("Could not resolve Twitch login for AI block error_type=%s", type(error).__name__)
-            return None
+            logger.warning("Could not resolve Twitch logins error_type=%s", type(error).__name__)
+            return {}
+        return resolved
 
     async def get_shoutout_target(self, login: str) -> ShoutoutTarget | None:
         """The channel of ``login`` with its last category; None when it does not exist."""

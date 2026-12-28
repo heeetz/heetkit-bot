@@ -26,7 +26,8 @@ CHANNEL_WRITES = {
     "save_builtin_enabled", "remove_builtin_command", "restore_builtin_command",
     "reset_all_builtin_commands", "set_ai_enabled", "save_custom_command", "delete_custom_command",
     "save_message_triggers", "save_announcements", "save_auto_replies", "apply_filters", "save_filters",
-    "set_reply_interval", "set_cooldown_priority", "save_command_restriction", "remove_command_restriction",
+    "set_reply_interval", "set_cooldown_priority", "set_priority_viewers",
+    "save_command_restriction", "remove_command_restriction",
 }
 CHANNEL_READS = {
     "get_commands", "get_custom_commands", "get_message_triggers", "get_announcements",

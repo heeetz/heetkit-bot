@@ -58,6 +58,7 @@ The local profile guard does not prevent duplicate bots on separate hosts or cop
 | --- | --- | --- |
 | `config/config.json` | Profile settings (including the manual stop), AI personalities and prompts | Until changed/deleted; review personal text separately |
 | `config/channels/<set>/config.json` | Commands and their `{count}` counters, reactions (triggers), announcements, AI auto-reply rules and ignored logins, reply interval and role cooldowns | Until edited or deleted. Included in channel transfers; review personal text separately |
+| `config/priority_viewers.json` | Per-channel Twitch IDs, verified account IDs and login labels. New logins are sent to Twitch for verification on save | Until removed. Channel copies and portable transfers exclude these exemptions |
 | `config/channels/<set>/filters/` | That channel's filter word, phrase and pattern lists | Until changed/deleted |
 | `config/` (other files) | Filters, private access policy | Until changed/deleted |
 | `data/heetkit.db` | Presence, AI exchanges, leaderboard counts, opt-outs, schema metadata | Personal retention below; opt-outs until withdrawal/retirement |
@@ -191,6 +192,11 @@ Small anonymous buckets may still identify people in combination with other data
 keep them private. Totals have no per-viewer contribution ledger.
 
 ## Private command restrictions
+
+The separate cooldown whitelist never overrides a restriction. The legacy profile
+field `ai.cooldown_bypass_user_id` becomes `ai.ask_cooldown_bypass_user_id` on the
+next profile save. It remains local and applies only to `!ask`. It does not add
+accounts to any channel's whitelist.
 
 `config/command_restrictions.json` stores user/channel IDs, a creation-time login label,
 command IDs, expiry or permanent status, and optional private notes. Rules stop matching

@@ -29,6 +29,22 @@ class FakeTwitchClient:
         return [SimpleNamespace(title="Offline title", game_name="Offline game")]
 
 
+async def test_login_verification_batches_and_discards_unrequested_or_invalid_accounts():
+    batches = []
+
+    async def fetch_users(*, logins, token_for):
+        batches.append(logins)
+        return [SimpleNamespace(name=name.upper(), id=name.removeprefix("user")) for name in logins] + [
+            SimpleNamespace(name="unrequested", id="777")]
+
+    service = TwitchAPIService()
+    service.bind(SimpleNamespace(fetch_users=fetch_users), "200", "100")
+    names = [f"user{i}" for i in range(1, 101)]
+    assert await service.resolve_user_ids([*names, "invalid"]) == {name: name[4:] for name in names}
+    assert batches == [names, ["invalid"]]
+    assert await service.resolve_user_id("user123") == "123"
+
+
 async def test_authorization_delegates_only_to_the_bound_bot() -> None:
     service = TwitchAPIService()
     with pytest.raises(ValueError, match="not ready"):

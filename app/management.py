@@ -24,6 +24,7 @@ from app.channel_sets import ChannelLimits, channel_key, channel_set_keys, copy_
 from app.container import Application
 from app.custom_commands import OPTION_VARIABLES, VARIABLES
 from app.message_triggers import trigger_revision
+from app.priority_viewers import ViewerNames
 from app.filter_settings import (get_filter_settings, validate_filter_input,
     save_filter_settings, apply_filter_settings, evaluate_filter_settings)
 from app.twitch.permissions import Permission
@@ -1412,7 +1413,44 @@ class ApplicationManagement:
 
     @operation(access="read", passthrough_errors=True)
     def get_cooldown_priority(self) -> dict[str, object]:
-        return {"ok": True, "roles": asdict(self._backend.application.limits.cooldown_priority)}
+        app = self._backend.application
+        try:
+            viewers = app.services.priority_viewers.by_name(app.channel_config.key)
+        except UserError as error:
+            return error_result(error)
+        return {"ok": True, "roles": asdict(app.limits.cooldown_priority), "viewers": list(viewers)}
+
+    @operation(access="write", passthrough_errors=True)
+    async def set_priority_viewers(self, viewers: ViewerNames, expected_viewers: ViewerNames) -> dict[str, object]:
+        app = self._backend.application
+        channel = verified_user_id(app.channel_config.key)
+        if channel is None:
+            return error_result("management.configure_verified_numeric_twitch_channel_id")
+        store = app.services.priority_viewers
+        try:
+            current = store.by_name(channel)
+            if list(current) != expected_viewers:
+                raise UserError("priority_viewers.changed")
+            names = list(dict.fromkeys(viewers))
+            added = [name for name in names if name not in current]
+            if added:
+                resolved = await app.services.twitch.resolve_user_ids(added)
+                if channel != app.channel_config.key:
+                    raise UserError("management.command_set_changed")
+                if current != store.by_name(channel):
+                    raise UserError("priority_viewers.changed")
+                for name in added:
+                    if name not in resolved:
+                        raise UserError("priority_viewers.unverified", username=name)
+                    current[name] = resolved[name]
+            # An account added under its new login replaces its old display label.
+            accounts = {current[name]: name for name in names}
+            store.save(channel, accounts)
+        except OSError:
+            return error_result("priority_viewers.storage")
+        except ValueError as error:
+            return error_result(error)
+        return {"ok": True, "viewers": list(accounts.values())}
 
     @operation(access="write", passthrough_errors=True)
     def set_cooldown_priority(self, roles: object) -> dict[str, object]:

@@ -19,6 +19,7 @@ from app.announcements import AnnouncementStore, AnnouncementScheduler
 from app.ai_user_blocks import AIUserBlocklist, verified_user_id
 from app.utils.output_limiter import OutputLimiter
 from app.command_restrictions import CommandRestrictionStore
+from app.priority_viewers import PriorityViewers
 from app.message_triggers import MessageTriggerStore
 from app.runtime_paths import RuntimePaths
 from app.config_file import ConfigFile
@@ -240,6 +241,7 @@ def build_application(settings: Settings) -> Application:
         ai_user_blocks=AIUserBlocklist(paths.config / "ai_user_blocks.json"),
         custom_commands=custom_commands,
         command_restrictions=CommandRestrictionStore(paths.config / "command_restrictions.json"),
+        priority_viewers=PriorityViewers(paths.config / "priority_viewers.json"),
         analytics=analytics,
     )
     services.command_restrictions.migrate_ai_blocks(services.ai_user_blocks, settings.twitch_channel_user_id)

@@ -165,8 +165,13 @@ def message(content="!question PRIVATE PROMPT", **changes):
 
 
 @pytest.mark.parametrize("invocation", ["!question PRIVATE PROMPT", "!q PRIVATE PROMPT", "!newask PRIVATE PROMPT"])
-async def test_alias_and_account_rename_guard_precedes_every_execution_boundary(core, invocation):
+@pytest.mark.parametrize("priority", [False, True])
+async def test_alias_and_account_rename_guard_precedes_every_execution_boundary(core, invocation, priority, tmp_path):
+    from app.priority_viewers import PriorityViewers
     rules, services, dispatcher, state, _, _, buffer = core
+    if priority:
+        services.priority_viewers = PriorityViewers(tmp_path / "viewers.json")
+        services.priority_viewers.save("200", {"123": "old_login"})
     save(rules)
     state.apply_command_settings("ask", primary_name="newask", aliases=["question", "q"])
     services.ai_request_policy.check = Mock(wraps=services.ai_request_policy.check)
